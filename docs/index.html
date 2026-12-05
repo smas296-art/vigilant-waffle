@@ -193,6 +193,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .wc{font-size:12px;color:var(--mut);margin-top:8px;display:flex;justify-content:space-between;gap:8px}
 .w{display:flex;gap:9px;align-items:flex-start;width:100%;text-align:left;font-size:12.5px;color:var(--warn);background:var(--warnbg);border:0;border-radius:10px;padding:8px 11px;margin-top:8px;cursor:pointer;line-height:1.45;animation:pin .25s ease both}
 .w svg{margin-top:1px}
+.w.fix{color:var(--mut);background:var(--soft)}
 .bar{display:flex;gap:8px;margin-top:14px;align-items:center;flex-wrap:wrap}
 .btn{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;border-radius:10px;padding:9px 15px;cursor:pointer;border:1px solid var(--bd);background:var(--panel);transition:border-color .15s,background .15s,transform .1s,filter .15s}
 .btn:hover{border-color:var(--acc3);background:var(--acc2)}
@@ -610,13 +611,19 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
-const ui={mode:"t2va",len:124,shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
-let cfg=DEF,locks=new Set(),restoring=false,last={plain:"",blocks:[],W:[],words:0},INIT=null,batch=[],bopt={n:20,f:"sep",u:true};
+const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
+let cfg=DEF,locks=new Set(),restoring=false,last={plain:"",blocks:[],W:[],words:0},INIT=null,batch=[],bopt={n:20,f:"sep",u:true,mode:"rand",start:1};
 const range=n=>Array.from({length:n},(_,k)=>k+1);
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
 const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
-const flat=g=>[""].concat(Object.entries(g||{}).flatMap(([k,a])=>a.map(x=>k+SEP+x)));
+const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entries(x||{}).map(([k,w])=>[k,typeof w==="number"?w:1]);
+const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
+const flat=g=>flatP(g).map(p=>p[0]);
+const snapLen=n=>Math.min(17*Math.max(1,Math.floor((n-5)/17+0.5))+5,481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
+const ASPECTS={"16:9 \u00b7 1344\u00d7768 (native)":[1344,768],"9:16 \u00b7 768\u00d71344":[768,1344],"1:1 \u00b7 1024\u00d71024":[1024,1024],"4:3 \u00b7 1152\u00d7864":[1152,864],"3:4 \u00b7 864\u00d71152":[864,1152],"21:9 \u00b7 1536\u00d7640":[1536,640],"custom":null};
+const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
+function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Use the spoken-line box so it goes in <d> tags; quotation marks are for on-screen text.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
 const strip=x=>x&&typeof x==="string"?x.split(SEP).slice(-1)[0].trim():"";
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const mmss=t=>{const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,"0")+":"+s.toFixed(3).padStart(6,"0")};
@@ -630,10 +637,10 @@ async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(
 
 /* ---------- form widgets ---------- */
 function sel(id,opts,label,o={}){
-  const list=Array.isArray(opts)?opts:Object.keys(opts);
+  const list=pairs(opts);
   const s=h("select",{id,onchange:()=>{o.onchange&&o.onchange();render()}});
   const groups=new Map();
-  for(const x of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x},it))}else s.append(h("option",{value:x},x===""?"(none)":x))}
+  for(const[x,w]of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x,data:{w}},it))}else s.append(h("option",{value:x,data:{w}},x===""?"(none)":x))}
   if(o.def!=null)s.value=o.def;
   if(o.shuf)s.dataset.shuf="1";
   const lk=o.shuf?h("button",{type:"button",class:"lock",title:"Lock: Shuffle and Batch leave this field alone","aria-label":"Lock "+label,onclick:()=>toggleLock(id)},svg("unlock")):null;
@@ -672,7 +679,14 @@ function build(){
   const mkp=id=>{const d=h("div",{class:"panel gen"+(ui.tab===id?" on":""),id:"p_"+id});P.insertBefore(d,$("p_opts"));return d};
   /* clip */
   mkp("clip").append(note("modeNote"),
-    card("Length",[],h("div",{class:"seg",id:"lenSeg"}),h("div",{class:"hint",id:"lenInfo"})),
+    card("Length",[],h("div",{class:"seg",id:"lenSeg"}),
+      h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom"){ui.len=snapLen(+v("customLen")||124);fixCuts()}render()}})),
+      h("div",{class:"hint",id:"lenInfo"})),
+    card("Video size",[],h("div",{class:"grid"},sel("aspect",Object.keys(ASPECTS),"aspect"),
+      h("div",{class:"f",id:"cwF"},h("div",{class:"fl"},h("label",{htmlFor:"cw"},"width")),h("input",{id:"cw",type:"number",min:256,max:4096,step:32,value:1344,oninput:render})),
+      h("div",{class:"f",id:"chF"},h("div",{class:"fl"},h("label",{htmlFor:"ch"},"height")),h("input",{id:"ch",type:"number",min:256,max:4096,step:32,value:768,oninput:render}))),
+      h("div",{class:"hint",id:"sizeInfo"})),
+    card("Style embedding",[],txt("emb","embedding name (file name, no extension)",false,"","e.g. film_grain"),h("div",{class:"hint"},"Added as embedding:name at the start of Shot 1. Put the file in ComfyUI/models/embeddings/. In the node this is a dropdown of the embeddings you have installed.")),
     card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Set where each shot starts by dragging the markers on the Shots tab.")));
   /* references */
   const pr=mkp("refs");pr.append(note("refNote"));
@@ -694,7 +708,7 @@ function build(){
     h("div",{class:"card",style:"padding:12px 16px"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(filterSubj))));
   for(const j of range(ms)){
     const body=h("div",{class:"sbody"},
-      h("div",{class:"grid"},...["identity","appearance","attire","state","prop"].map(a=>sel(`subj${j}_${a}`,flat(S[a]),a,{shuf:true,onchange:a==="identity"?()=>filterSubj(j):null}))),
+      h("div",{class:"grid"},...["identity","appearance","attire","state","prop"].map(a=>sel(`subj${j}_${a}`,flatP(S[a]),a,{shuf:true,onchange:a==="identity"?()=>filterSubj(j):null}))),
       h("div",{class:"sec"},"Reference · Full reference mode"),
       h("div",{class:"grid",id:"refrow"+j},sel(`subj${j}_source`,SRC,"source"),sel(`subj${j}_retention`,RET,"retention")));
     const clr=h("button",{type:"button",class:"mini",title:"Clear this subject",onclick:()=>{["identity","appearance","attire","state","prop"].forEach(a=>$(`subj${j}_${a}`).value="");filterSubj(j);render();toast(`Subject ${j} cleared`)}},svg("trash"));
@@ -718,7 +732,7 @@ function build(){
       h("div",{class:"sec"},"Place and conditions"),
       h("div",{class:"grid"},...cond.map(k=>sel(`s${i}_${k}`,F[k],k.replace(/_/g," "),{shuf:true}))),
       h("div",{class:"sec"},"Subjects in this shot"),
-      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flat(S.action),"action",{shuf:true})))),
+      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true})))),
       h("div",{class:"sec"},"Dialogue and notes"),
       h("div",{class:"dlg"},sel(`s${i}_spk`,SPK,"speaker"),txt(`s${i}_lang`,"language",false,"English"),txt(`s${i}_line`,"spoken line, word for word",true)),
       txt(`s${i}_extra`,"extra text for this shot",true,"","Anything the dropdowns don't cover"));
@@ -731,7 +745,7 @@ function build(){
   paintSegs();showShot();tlKey="";paintLocks();
 }
 function paintSegs(){
-  seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]),()=>ui.len,x=>{ui.len=x;fixCuts();render()});
+  seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
   seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;fixCuts();showShot();render()});
 }
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
@@ -764,6 +778,9 @@ function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd
 function cam(m,a,s){const vb=MOTIONS[m];if(!vb)return"";return`The camera${{slow:" slowly",fast:" quickly"}[s]||""} ${vb}${{small:" by a small amount",large:" by a large amount"}[a]||""}.`}
 function compose(){
   const W=[],n=ui.shots,frames=ui.len,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
+  if(ui.lenMode==="custom"&&+v("customLen")!==frames)W.push(["clip",`Custom length ${v("customLen")} snapped to ${frames} frames (lengths must be 17k+5).`,"fix"]);
+  let wh=ASPECTS[v("aspect")];if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
+  const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
   if(mode==="fl2va"&&n>1)W.push(["clip","First + last usually uses a single shot (official guide)."]);
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Subjects tab."]);
@@ -783,18 +800,25 @@ function compose(){
       intro.add(j);const act=strip(g(`subj${j}_action`));
       subs.push(cap((t+(!ref&&(t.includes(", ")||t.includes(" in the "))?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
-    const head=i===1?((style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
+    const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
     if(ref&&anchor.startsWith("Picture")){parts.push(`This shot opens on the frame shown in <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
+    checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
-    const line=g("line").trim(),spk=g("spk");
-    if(line&&spk.startsWith("("))W.push(["shots",`Shot ${i} has a spoken line but no speaker, so the line is left out.`]);
+    let line=g("line").trim();const spk=g("spk");
+    if(line){
+      if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=line.slice(1,-1).trim();W.push(["shots",`Shot ${i}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
+      if(/\.\.\.|\u2026/.test(line))W.push(["shots",`Shot ${i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !`]);
+      if(EMO.test(line))W.push(["shots",`Shot ${i}: the spoken line has an emoji, which can make speech harder to understand.`]);
+      if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`Shot ${i}: added a full stop to the end of the spoken line.`,"fix"])}
+      if(spk.startsWith("("))W.push(["shots",`Shot ${i} has a spoken line but no speaker, so the line is left out.`])}
     if(line&&!spk.startsWith("(")){let who=`(${spk})`;if(ref&&/^S\d$/.test(spk)&&lab[+spk[1]])who=`<Subject ${lab[+spk[1]]}> (${spk})`;parts.push(`${who} says `+cfg.dialogue_format.replace("{lang}",g("lang")||"English").replace("{line}",line))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
   let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
+  checkText("Extra soundscape",v("exsnd"),W,"audio");
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
   const desc=shots.join(" "),blocks=[];let plain;
   if(!ref){
@@ -820,7 +844,7 @@ function compose(){
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur};
+  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh};
 }
 
 /* ---------- painting ---------- */
@@ -846,21 +870,23 @@ function render(){
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`;
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths snap to 17k+5 frames (22, 39, 56 \u2026 481).":"");
+  $("customLenRow").hidden=ui.lenMode!=="custom";const cust=!ASPECTS[v("aspect")];$("cwF").hidden=!cust;$("chF").hidden=!cust;
   const u=USED[mode];for(const p of range(4)){const on=u.includes(p);$("picUse"+p).textContent=on?"used":"not used in "+mode;$("picUse"+p).className="pill"+(on?"":" off");$("picCard"+p).classList.toggle("dim",!on);$(`f_pic${p}_role`).classList.toggle("dim",!ref)}
   $("vaCard").classList.toggle("dim",!ref);$("taskCard").classList.toggle("dim",!ref);
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}>`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically. Roles only apply in Full reference.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(cfg.max_shots))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=compose();last=r;paintOutput(r);
-  $("warns").replaceChildren(...r.W.map(([tab,m])=>h("button",{type:"button",class:"w",onclick:()=>setTab(tab),title:"Go to "+tab},svg("alert"),h("span",{},m))));
-  document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t)});
+  $("warns").replaceChildren(...r.W.map(([tab,m,kind])=>h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m))));
+  document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
+  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other presets keep a similar pixel count.`;
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
-  $("words").textContent=`${r.words} words in the description`+(r.ref?" \u00b7 aim for 350\u2013500":"");
+  $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${ui.len} frames`;
   drawTimeline();snapshot();
 }
 
 /* ---------- state, undo, shuffle ---------- */
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file")vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,shots:ui.shots},vals,locks:[...locks]}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file")vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
 function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox")e.checked=x;else e.value=x};
   if("matchType" in s.vals)set("matchType",s.vals.matchType);
@@ -872,7 +898,9 @@ function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}
-function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(o.length)s.value=o[Math.floor(Math.random()*o.length)].value}
+function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(!o.length)return;
+  const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0){s.value=o[Math.floor(Math.random()*o.length)].value;return}
+  let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
   const root=scope||$("panels");
   const sels=[...root.querySelectorAll("select[data-shuf]")].filter(s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)});
@@ -882,41 +910,77 @@ function shuffleCore(scope){
 }
 function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
-function onCfg(){try{const c=JSON.parse($("cfg").value);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
+const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
+function onCfg(){try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
 
 /* ---------- drawer: batch, presets, history, shortcuts ---------- */
 function openDrawer(t){ui.dtab=t;$("drawer").classList.add("on");$("scrim").classList.add("on");paintDrawer();setTimeout(()=>$("dclose").focus(),50)}
 function closeDrawer(){$("drawer").classList.remove("on");$("scrim").classList.remove("on")}
 function fmtBatch(arr,f){return f==="json"?JSON.stringify(arr,null,2):f==="num"?arr.map((p,i)=>`${i+1}.\n${p}`).join("\n\n"):f==="line"?arr.map(p=>p.replace(/\n/g,"\\n")).join("\n"):arr.join("\n\n---\n\n")}
+function comboSpace(){
+  const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[];
+  const live=os=>{const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+  const ok=s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)};
+  for(const j of range(ms)){
+    const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)continue;
+    const attrs=["appearance","attire","state","prop"].map(a=>$(`subj${j}_${a}`));
+    let ids=[cur];
+    if(ok(idS)){const fx=attrs.find(s=>locks.has(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
+    const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])}));
+    const counts=per.map(p=>p.lists.reduce((a,l)=>a*BigInt(Math.max(1,l.length)),1n));
+    dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));attrs[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});
+  }
+  for(const s of $("panels").querySelectorAll("select[data-shuf]")){
+    if(/^subj\d+_/.test(s.id)||!ok(s))continue;
+    const am=s.id.match(/^s(\d+)_subj(\d+)_action$/);if(am&&(!v(`subj${am[2]}_identity`)||!v(`s${am[1]}_subj${am[2]}_here`)))continue;
+    const vals=live([...s.options]).map(o=>o.value);if(vals.length<2)continue;
+    dims.push({n:BigInt(vals.length),apply:i=>{s.value=vals[Number(i)]}});
+  }
+  const total=dims.reduce((a,d)=>a*d.n,1n);
+  return{total,decode(idx){for(let k=dims.length-1;k>=0;k--){const d=dims[k];d.apply(idx%d.n);idx/=d.n}}};
+}
+function readBopt(){if($("bN"))bopt.n=Math.min(Math.max(parseInt($("bN").value)||1,1),1000);if($("bF"))bopt.f=$("bF").value;if($("bU"))bopt.u=$("bU").checked;if($("bS"))bopt.start=Math.max(1,parseInt($("bS").value)||1)}
 function runBatch(){
-  const N=Math.min(Math.max(parseInt($("bN").value)||1,1),1000);bopt.n=N;bopt.f=$("bF").value;bopt.u=$("bU").checked;
-  const saved=getState(),seen=new Set(),out=[];let tries=0;restoring=true;
+  readBopt();const N=bopt.n,saved=getState(),out=[];restoring=true;
+  if(bopt.mode==="all"){
+    const sp=comboSpace(),start=BigInt(bopt.start)-1n;
+    for(let k=0n;k<BigInt(N)&&k<sp.total;k++){const idx=(start+k)%sp.total;sp.decode(idx);const r=compose();out.push({plain:r.plain,state:getState(),mode:ui.mode,no:idx+1n})}
+    setState(saved);batch=out;paintDrawer();
+    toast(`Made ${out.length} combinations from #${out.length?out[0].no.toLocaleString():0} (of ${sp.total.toLocaleString()})`,"layers");return;
+  }
+  const seen=new Set();let tries=0;
   while(out.length<N&&tries<N*6){tries++;shuffleCore();const r=compose();if(bopt.u&&seen.has(r.plain))continue;seen.add(r.plain);out.push({plain:r.plain,state:getState(),mode:ui.mode})}
   setState(saved);batch=out;paintDrawer();
   toast(out.length<N?`Made ${out.length} of ${N}; the rest would repeat`:`Made ${out.length} prompts`,"layers");
 }
 function confirmBtn(label,icon,fn){const b=h("button",{type:"button",class:"mini",title:label},svg(icon));b.onclick=()=>{if(b.dataset.arm){fn();return}b.dataset.arm=1;b.replaceChildren("Sure?");b.style.color="var(--err)";setTimeout(()=>{if(!b.isConnected)return;delete b.dataset.arm;b.replaceChildren(svg(icon));b.style.color=""},2200)};return b}
 function item(title,meta,mode,text,acts){return h("div",{class:"it"},h("div",{class:"ih"},h("span",{class:"nm"},title),h("span",{class:"pill"},mode),h("small",{},meta),h("span",{class:"sp"}),...acts),h("div",{class:"ip"},text))}
+function fill(el,...k){el.replaceChildren(...k.flat().filter(x=>x!=null&&x!==""))}
 function paintDrawer(){
   seg($("dtabs"),[["batch","Batch"],["presets","Presets"],["history","History"],["keys","Shortcuts"]],()=>ui.dtab,x=>{ui.dtab=x;paintDrawer()});
   const b=$("dbody");b.scrollTop=0;
   if(ui.dtab==="batch"){
-    const n=h("input",{type:"number",id:"bN",min:1,max:1000,value:bopt.n});
+    const n=h("input",{type:"number",id:"bN",min:1,max:1000,value:bopt.n}),all=bopt.mode==="all",modeSeg=h("div",{class:"seg"});
+    seg(modeSeg,[["rand","Random"],["all","Every combination"]],()=>bopt.mode,x=>{readBopt();bopt.mode=x;batch=[];paintDrawer()});
+    const sp=all?comboSpace():null;
     const f=h("select",{id:"bF"},...[["sep","Separated by --- lines"],["num","Numbered"],["json","JSON array"],["line","One per line (line breaks as \\n)"]].map(([x,l])=>h("option",{value:x},l)));f.value=bopt.f;
-    b.replaceChildren(h("p",{class:"dsub"},"Make many variations at once. Every unlocked dropdown is shuffled within the current mode, shot count and length; locked fields stay fixed. Your setup comes back afterwards."),
+    fill(b,h("div",{class:"dfield"},modeSeg),
+      h("p",{class:"dsub"},all?"Steps through every combination of the unlocked dropdowns in a fixed order, so nothing repeats and nothing is skipped. Weights don't apply here; options with weight 0 are left out. Your setup comes back afterwards.":"Every unlocked dropdown is shuffled within the current mode, shot count and length, using the weights in the config. Locked fields stay fixed. Your setup comes back afterwards."),
+      all?h("div",{class:"note"},svg("layers"),h("span",{},`${sp.total.toLocaleString()} combinations with the current locks. Make them in chunks of up to 1,000 by moving "Start at".`)):null,
       h("div",{class:"dfield"},h("div",{class:"fl"},h("label",{htmlFor:"bN"},"How many (up to 1000)")),h("div",{class:"row"},n,...[10,50,100,500].map(k=>h("button",{type:"button",class:"chip",onclick:()=>{n.value=k}},k)))),
+      all?h("div",{class:"dfield"},h("div",{class:"fl"},h("label",{htmlFor:"bS"},"Start at combination #")),h("div",{class:"row"},h("input",{type:"number",id:"bS",min:1,value:bopt.start}),h("button",{type:"button",class:"chip",onclick:()=>{readBopt();$("bS").value=bopt.start+bopt.n}},"Next chunk"))):null,
       h("div",{class:"dfield"},h("div",{class:"fl"},h("label",{htmlFor:"bF"},"Format for Copy all")),f),
-      h("div",{class:"dfield"},h("label",{class:"tg"},h("input",{type:"checkbox",id:"bU",checked:bopt.u}),h("i"),h("span",{},"Skip duplicates"))),
+      all?null:h("div",{class:"dfield"},h("label",{class:"tg"},h("input",{type:"checkbox",id:"bU",checked:bopt.u}),h("i"),h("span",{},"Skip duplicates"))),
       h("div",{class:"note"},svg("lock"),h("span",{},locks.size?`${locks.size} field(s) locked. Lock more by hovering a dropdown and clicking its padlock.`:"Nothing is locked, so every dropdown varies. Hover a dropdown and click its padlock to keep it fixed.")),
       h("button",{type:"button",class:"btn p wide",onclick:runBatch},svg("layers"),"Generate"),
       h("div",{id:"bRes"}));
     if(batch.length){const show=batch.slice(0,60);
-      $("bRes").append(h("div",{class:"rhead"},h("b",{},`${batch.length} prompts`),h("span",{class:"sp"}),h("button",{type:"button",class:"btn p",onclick:()=>copyText(fmtBatch(batch.map(x=>x.plain),$("bF").value),`Copied ${batch.length} prompts`)},svg("copy"),"Copy all")),
-        ...show.map((x,k)=>item(`#${k+1}`,"",x.mode,x.plain,[h("button",{type:"button",class:"mini",title:"Copy",onclick:()=>copyText(x.plain,`Prompt #${k+1} copied`)},svg("copy")),h("button",{type:"button",class:"mini",title:"Open in the editor",onclick:()=>{setState(x.state);closeDrawer();toast(`Opened #${k+1}`,"open")}},svg("open"))])),
+      fill($("bRes"),h("div",{class:"rhead"},h("b",{},`${batch.length} prompts`),h("span",{class:"sp"}),h("button",{type:"button",class:"btn p",onclick:()=>copyText(fmtBatch(batch.map(x=>x.plain),$("bF").value),`Copied ${batch.length} prompts`)},svg("copy"),"Copy all")),
+        ...show.map((x,k)=>item(x.no!=null?`#${x.no.toLocaleString()}`:`#${k+1}`,"",x.mode,x.plain,[h("button",{type:"button",class:"mini",title:"Copy",onclick:()=>copyText(x.plain,`Prompt #${k+1} copied`)},svg("copy")),h("button",{type:"button",class:"mini",title:"Open in the editor",onclick:()=>{setState(x.state);closeDrawer();toast(`Opened #${k+1}`,"open")}},svg("open"))])),
         batch.length>show.length?h("div",{class:"hint",style:"text-align:center"},`+${batch.length-show.length} more, included in Copy all`):null)}
   }else if(ui.dtab==="presets"){
     const list=store.get(PK,[]),name=h("input",{type:"text",id:"pName",placeholder:"Name this setup",onkeydown:e=>{if(e.key==="Enter")savePreset()}});
-    b.replaceChildren(h("p",{class:"dsub"},"Save the current setup, including locks, and load it again later."+(lsOK?" Presets stay in this browser.":" This browser blocks storage here, so presets last until you close the page; use Copy all as JSON to keep them.")),
+    fill(b,h("p",{class:"dsub"},"Save the current setup, including locks, and load it again later."+(lsOK?" Presets stay in this browser.":" This browser blocks storage here, so presets last until you close the page; use Copy all as JSON to keep them.")),
       h("div",{class:"row",style:"margin-bottom:14px"},name,h("button",{type:"button",class:"btn p",onclick:savePreset},svg("bookmark"),"Save")),
       list.length?h("div",{},...list.map((p,k)=>item(p.name,new Date(p.t).toLocaleDateString(),p.state.ui.mode,p.plain||"",[h("button",{type:"button",class:"mini",title:"Load",onclick:()=>{setState(p.state);closeDrawer();toast(`Loaded "${p.name}"`,"bookmark")}},svg("open")),confirmBtn("Delete","trash",()=>{const l=store.get(PK,[]);l.splice(k,1);store.set(PK,l);paintDrawer()})]))):h("div",{class:"empty"},"No presets yet. Set things up, name it above and press Save."),
       h("div",{class:"sec"},"Move presets to another browser"),
@@ -925,11 +989,11 @@ function paintDrawer(){
       h("div",{class:"row",style:"margin-top:8px"},h("button",{type:"button",class:"btn",onclick:importPresets},"Import")));
   }else if(ui.dtab==="history"){
     const hs=store.get(HK,[]);
-    b.replaceChildren(h("p",{class:"dsub"},"Every prompt you copy is kept here, newest first (up to 40)."),
+    fill(b,h("p",{class:"dsub"},"Every prompt you copy is kept here, newest first (up to 40)."),
       hs.length?h("div",{},h("div",{class:"row",style:"justify-content:flex-end;margin-bottom:8px"},confirmBtn("Clear history","trash",()=>{store.set(HK,[]);paintDrawer()})),...hs.map(x=>item(new Date(x.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),new Date(x.t).toLocaleDateString(),x.mode,x.plain,[h("button",{type:"button",class:"mini",title:"Copy",onclick:()=>copyText(x.plain)},svg("copy")),h("button",{type:"button",class:"mini",title:"Restore in the editor",onclick:()=>{setState(x.state);closeDrawer();toast("Restored","clock")}},svg("open"))]))):h("div",{class:"empty"},"Nothing yet. Prompts appear here when you press Copy."));
   }else{
     const M=MAC?"\u2318":"Ctrl";
-    b.replaceChildren(h("p",{class:"dsub"},"Single-letter shortcuts work when you're not typing in a box."),...[[M+" Enter","Copy the prompt"],["S","Shuffle unlocked dropdowns"],[M+" Z","Undo"],[M+" Shift Z","Redo"],["1 to 5","Switch mode"],["[ and ]","Previous / next tab"],["B","Batch"],["P","Presets"],["H","History"],["?","This list"],["Esc","Close this panel"]].map(([k,d])=>h("div",{class:"kr"},h("span",{},d),h("span",{class:"kbd"},k))));
+    fill(b,h("p",{class:"dsub"},"Single-letter shortcuts work when you're not typing in a box."),...[[M+" Enter","Copy the prompt"],["S","Shuffle unlocked dropdowns"],[M+" Z","Undo"],[M+" Shift Z","Redo"],["1 to 5","Switch mode"],["[ and ]","Previous / next tab"],["B","Batch"],["P","Presets"],["H","History"],["?","This list"],["Esc","Close this panel"]].map(([k,d])=>h("div",{class:"kr"},h("span",{},d),h("span",{class:"kbd"},k))));
   }
 }
 function savePreset(){const nm=($("pName").value||"").trim()||`Preset ${store.get(PK,[]).length+1}`;const l=store.get(PK,[]).filter(p=>p.name!==nm);l.unshift({name:nm,t:Date.now(),state:getState(),plain:last.plain});store.set(PK,l);paintDrawer();toast(`Saved "${nm}"`,"bookmark")}
