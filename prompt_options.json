@@ -1,0 +1,289 @@
+{
+  "max_shots": 3,
+  "dialogue_format": "<d>[{lang}] {line}</d>",
+  "headers": {
+    "i2va": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+    "fl2va": "How the reference pictures align with the target video. <Picture 1> (from [Shot 1]) is at 0.00 seconds. <Picture 2> (from [Shot {last_shot}]) is at {end_time} seconds.",
+    "l2va": "How the reference pictures align with the target video. <Picture 1> (from [Shot {last_shot}]) is at {end_time} seconds."
+  },
+  "fields": {
+    "style": [
+      "cinematic live-action",
+      "35mm film look",
+      "documentary handheld look",
+      "3D animated",
+      "anime",
+      "stop-motion"
+    ],
+    "composition": [
+      "wide establishing shot",
+      "medium shot",
+      "close-up",
+      "extreme close-up",
+      "over-the-shoulder shot",
+      "low-angle shot",
+      "high-angle shot",
+      "aerial shot"
+    ],
+    "setting": [
+      "in a misty forest",
+      "on a rainy city street",
+      "in a cozy cafe",
+      "on a quiet beach",
+      "in a crowded night market",
+      "inside a cluttered workshop",
+      "on a snowy mountain ridge",
+      "in an empty subway station",
+      "on a desert highway"
+    ],
+    "time_of_day": [
+      "",
+      "at dawn",
+      "in the morning",
+      "at midday",
+      "in the late afternoon",
+      "at dusk",
+      "at night",
+      "just before sunrise"
+    ],
+    "weather": [
+      "",
+      "under clear skies",
+      "in light rain",
+      "in heavy rain",
+      "in thick fog",
+      "in falling snow",
+      "in strong wind",
+      "under heavy clouds"
+    ],
+    "atmosphere": [
+      "",
+      "with floating dust motes",
+      "with drifting steam",
+      "with sparks in the air",
+      "with falling leaves",
+      "with a hazy, dreamlike feel",
+      "with a tense, quiet mood"
+    ],
+    "lighting": [
+      "",
+      "with warm golden-hour light",
+      "under soft overcast light",
+      "lit by neon signs",
+      "in dim candlelight",
+      "with hard backlight",
+      "with cold moonlight",
+      "under harsh fluorescent light"
+    ]
+  },
+  "subjects": {
+    "max_subjects": 3,
+    "identity": {
+      "human": [
+        "woman",
+        "man",
+        "elderly fisherman",
+        "child",
+        "dancer",
+        "athlete",
+        "chef",
+        "courier",
+        "street musician"
+      ],
+      "animal": [
+        "red fox",
+        "horse",
+        "crow",
+        "stray dog",
+        "whale",
+        "black cat"
+      ],
+      "creature/robot": [
+        "maintenance robot",
+        "humanoid android",
+        "forest spirit",
+        "small dragon"
+      ],
+      "object/vehicle": [
+        "vintage car",
+        "sailboat",
+        "delivery drone",
+        "steam train",
+        "paper lantern"
+      ],
+      "crowd": [
+        "crowd of festival-goers",
+        "group of commuters",
+        "flock of birds"
+      ]
+    },
+    "appearance": {
+      "human": [
+        "tall",
+        "petite",
+        "weathered",
+        "young",
+        "middle-aged",
+        "elderly"
+      ],
+      "animal": [
+        "sleek",
+        "scruffy",
+        "massive",
+        "tiny"
+      ],
+      "creature/robot": [
+        "battered",
+        "polished chrome",
+        "glowing",
+        "ancient"
+      ],
+      "object/vehicle": [
+        "rusted",
+        "gleaming",
+        "weathered",
+        "brand-new"
+      ]
+    },
+    "attire": {
+      "human": [
+        "in a long red wool coat",
+        "in a yellow raincoat",
+        "in a white chef's uniform",
+        "in a worn denim jacket",
+        "in a formal black suit",
+        "in a flowing summer dress"
+      ],
+      "animal": [
+        "with a thick russet coat",
+        "with glossy black fur",
+        "with ruffled grey feathers"
+      ],
+      "creature/robot": [
+        "with scratched yellow plating",
+        "with faintly glowing seams",
+        "covered in moss"
+      ],
+      "object/vehicle": [
+        "with peeling paint",
+        "with beads of water on its surface",
+        "with warm light inside"
+      ]
+    },
+    "state": {
+      "human": [
+        "with a calm expression",
+        "looking exhausted",
+        "smiling faintly",
+        "wide-eyed with surprise",
+        "looking determined"
+      ],
+      "animal": [
+        "ears alert",
+        "moving cautiously",
+        "relaxed and unhurried"
+      ],
+      "creature/robot": [
+        "its eye-light flickering",
+        "humming softly",
+        "standing perfectly still"
+      ],
+      "object/vehicle": [
+        "idling quietly",
+        "swaying gently",
+        "moving steadily"
+      ]
+    },
+    "prop": {
+      "human": [
+        "holding a paper lantern",
+        "carrying a worn leather satchel",
+        "holding a steaming cup",
+        "clutching a folded map",
+        "holding a violin"
+      ],
+      "animal": [
+        "carrying a small branch in its mouth"
+      ],
+      "creature/robot": [
+        "holding a glowing orb"
+      ]
+    },
+    "action": {
+      "locomotion": [
+        "walks slowly forward",
+        "runs through the frame",
+        "glides smoothly across the scene",
+        "drifts slowly past"
+      ],
+      "stillness": [
+        "stands motionless",
+        "sits and watches",
+        "waits patiently"
+      ],
+      "interaction": [
+        "turns to look at the camera",
+        "reaches out toward the camera",
+        "hands an object to the other subject",
+        "looks at the other subject"
+      ],
+      "emotive": [
+        "laughs quietly",
+        "smiles faintly",
+        "lets out a long breath",
+        "shouts something unheard"
+      ]
+    }
+  },
+  "soundscape": {
+    "ambient": [
+      "steady rain",
+      "light wind through trees",
+      "distant city traffic",
+      "quiet room tone",
+      "crowd murmur",
+      "crashing waves"
+    ],
+    "action_sfx": [
+      "",
+      "soft footsteps on wet ground",
+      "pages turning",
+      "a cup set on a saucer",
+      "fabric rustling",
+      "metal clinking"
+    ],
+    "human_nonverbal": [
+      "",
+      "a quiet breath",
+      "a soft laugh",
+      "a short sigh"
+    ]
+  },
+  "music": {
+    "instrumentation": [
+      "solo piano",
+      "soft strings",
+      "acoustic guitar",
+      "low synth pads",
+      "sparse percussion"
+    ],
+    "tempo": [
+      "",
+      "slow tempo",
+      "moderate tempo",
+      "fast tempo"
+    ],
+    "rhythm": [
+      "",
+      "sparse rhythm",
+      "steady pulse",
+      "gentle waltz rhythm"
+    ],
+    "dynamics": [
+      "",
+      "quiet and restrained",
+      "gradually building",
+      "steady volume"
+    ]
+  }
+}
