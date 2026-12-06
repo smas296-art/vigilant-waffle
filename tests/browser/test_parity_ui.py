@@ -1,0 +1,71 @@
+"""The embedded builder's preview and the queued prompt from H3PromptBuilderUI must be identical.
+60 random setups across all modes. Needs Playwright:  python tests/browser/test_parity_ui.py"""
+import difflib
+import importlib
+import json
+import os
+import sys
+
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+from serve import serve  # noqa: E402
+from _load import load_core, load_package, PKG  # noqa: E402
+from test_embed import open_embedded, wait_msg  # noqa: E402
+
+core = load_core()
+load_package()
+UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+ASPECTS = list(core.ASPECTS)
+LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
+N = 60
+
+
+def setup_js(t):
+    """Randomise every dropdown (as Batch does), then fix a few fields so each case covers something specific."""
+    return f"""(()=>{{
+      ui.mode=MODES[{t}%5][0]; ui.shots=1+{t}%3;
+      if({t}%4==0){{ui.lenMode='custom';$('customLen').value=150+{t};ui.len=snapLen(150+{t})}}
+      else{{ui.lenMode='preset';ui.len=[124,243,362,481][{t}%4]}}
+      fixCuts();
+      locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id)); shuffleCore(); locks=new Set(); paintLocks();
+      $('s1_spk').value='S1'; $('s1_line').value={json.dumps(LINES[t % 4])};
+      $('aspect').value={json.dumps(ASPECTS[t % len(ASPECTS)])}; $('cw').value=1350; $('ch').value=770;
+      $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
+      if({t}%5==4){{$('subj1_source').value='Picture 2';$('pic2_role').value='reference sheet (multi-panel)';
+                    $('s1_anchor').value='Picture 1';$('pic1_role').value='frame anchor'}}
+      paintSegs(); fixCuts(); render(); }})()"""
+
+
+def test_preview_equals_queued_prompt(page, base):
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    bad = 0
+    for t in range(N):
+        fr.evaluate(setup_js(t))
+        preview, wh, frames = fr.evaluate("last.plain"), fr.evaluate("last.wh"), fr.evaluate("ui.len")
+        frame.locator("#bSave").click()
+        state = wait_msg(page, "h3pb:save", t + 1)["state"]
+        assert state["vary"] == [], state["vary"]
+        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0])
+        if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames:
+            bad += 1
+            if bad <= 2:
+                print(f"MISMATCH case {t} ({state['ui']['mode']}):")
+                print("\n".join(difflib.unified_diff(preview.split("\n"), out[0].split("\n"), "builder", "node", lineterm="", n=0)))
+                print("size/len builder", wh, frames, "node", out[4], out[5], out[1])
+    print(f"parity: {N - bad}/{N} identical")
+    assert bad == 0
+
+
+if __name__ == "__main__":
+    errors = []
+    with serve() as base, sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1340, "height": 920})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        test_preview_equals_queued_prompt(page, base)
+        browser.close()
+    assert not errors, errors
+    print("\n1 tests passed")
