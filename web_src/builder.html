@@ -136,6 +136,9 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
 @media (max-width:620px){.pg{grid-template-columns:1fr}}
 .pg .card{margin:0}
+.rrow{padding:10px 0 2px;border-top:1px solid var(--bd)}.hint+.rrow{border-top:0}
+.rh{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-bottom:6px}.rh b{color:var(--lab);font:600 13px var(--mono)}
+.sock{font:600 11px var(--mono);color:var(--mut)}
 .drop{border:1.5px dashed var(--bd);border-radius:11px;aspect-ratio:16/10;display:grid;place-items:center;cursor:pointer;overflow:hidden;background:var(--bg);transition:border-color .2s,background .2s;position:relative;margin-bottom:10px;outline:none}
 .drop:hover,.drop.hov,.drop:focus-visible{border-color:var(--acc);background:var(--acc2)}
 .drop.has{border-style:solid}
@@ -275,18 +278,25 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 const DEF=__CFG__;
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
 const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"],SPK=["(none)","S1","S2","S3","S1,S2"];
-const PICS=["(none)","Picture 1","Picture 2","Picture 3","Picture 4"];
+const NP=10,NV=4,NA=4,upto=(n,f)=>Array.from({length:n},(_,k)=>f(k+1));
+const PICS=["(none)"].concat(upto(NP,n=>"Picture "+n));
 const PIC_ROLES=["(unused)","frame anchor","subject definition","style reference","reference sheet (multi-panel)"];
 const RET=["fully_preserved","partially_preserved","attribute_transfer","weak_reference"];
 const AUD=["(unused)","fully_copy","partially_copy","reference","weak_reference"];
 const VID=["(unused)","editing source","continuation source","structure reference"];
+const SOUNDTRACK=["(none)","fully_copy","partially_copy","reference","weak_reference"];
 const TASKS=["reference generation","video editing","video continuation","audio reuse"];
-const SRC=["(none)","Picture 1","Picture 2","Picture 3","Picture 4","Video 1"];
+const SRC=PICS.concat(upto(NV,k=>"Video "+k));
 const LENS=[[124,"5s"],[243,"10s"],[362,"15s"],[481,"20s"]];
 const MODES=[["t2va","Text only"],["i2va","First frame"],["fl2va","First + last"],["l2va","Last frame"],["ref2va","Full reference"]];
 const TABS=[["clip","Clip"],["refs","References"],["subjects","Subjects"],["shots","Shots"],["audio","Audio"],["opts","Config"]];
 const MODE_NOTE={t2va:"Text only: no reference images. Each subject is described in full the first time it appears.",i2va:"First frame: <Picture 1> is the opening frame. Subject 1 is referenced from it, so only its state and prop are added.",fl2va:"First + last: <Picture 1> and <Picture 2> are the first and last frames. One shot is the default.",l2va:"Last frame: <Picture 1> is the final frame, and the last shot ends on it.",ref2va:"Full reference: the six-section format. Subjects, pictures, video and audio get labels and retention markers."};
-const USED={t2va:[],i2va:[1],fl2va:[1,2],l2va:[1],ref2va:[1,2,3,4]};
+/* Which socket each picture goes to outside Full reference (MiniMax H3 Image to Video). */
+const FRAMES={t2va:{},i2va:{1:"first_frame"},fl2va:{1:"first_frame",2:"last_frame"},l2va:{1:"last_frame"},ref2va:{}};
+/* How many pictures/videos/audio files are plugged into the reference node. Not saved: on load it comes from
+   the highest slot in use, and a newly shown slot gets a default role so "shown" and "in use" stay the same. */
+let refs={pics:0,videos:0,audios:0};
+const REF_MAX={pics:NP,videos:NV,audios:NA},DEF_ROLE={pics:"subject definition",videos:"structure reference",audios:"reference"};
 const TYPEI={human:"person",animal:"paw","creature/robot":"robot","object/vehicle":"box",crowd:"crowd"};
 const SEP=" \u00b7 ",PK="h3pb.presets",HK="h3pb.history",MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
 const I={
@@ -342,7 +352,7 @@ const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
 const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entries(x||{}).map(([k,w])=>[k,typeof w==="number"?w:1]);
 const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
 const flat=g=>flatP(g).map(p=>p[0]);
-const snapLen=n=>Math.min(17*Math.max(1,Math.floor((n-5)/17+0.5))+5,481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
+const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
 const ASPECTS={"16:9 \u00b7 1344\u00d7768 (native)":[1344,768],"9:16 \u00b7 768\u00d71344":[768,1344],"1:1 \u00b7 1024\u00d71024":[1024,1024],"4:3 \u00b7 1152\u00d7864":[1152,864],"3:4 \u00b7 864\u00d71152":[864,1152],"21:9 \u00b7 1536\u00d7640":[1536,640],"custom":null};
 const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
 function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Use the spoken-line box so it goes in <d> tags; quotation marks are for on-screen text.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
@@ -378,6 +388,30 @@ function toggleLock(id){locks.has(id)?locks.delete(id):locks.add(id);paintLocks(
 function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});$("lockInfo").textContent=locks.size?(EMBED?`${locks.size} vary per run`:`${locks.size} locked`):""}
 
 /* ---------- subjects: type-aware options ---------- */
+const roleId=(k,n)=>({pics:"pic",videos:"video",audios:"audio"}[k])+n+"_role",inUse=id=>v(id)!=="(unused)";
+const refCount=k=>refs[k];
+function setRefCount(k,c){const max=REF_MAX[k];c=Math.min(Math.max(Math.trunc(+c)||0,0),max);
+  for(const n of range(max)){const e=$(roleId(k,n));if(!e)continue;
+    if(n>c){e.value="(unused)";if(k==="videos")$(`video${n}_soundtrack`).value="(none)"}
+    else if(n>refs[k]&&e.value==="(unused)")e.value=DEF_ROLE[k]}
+  refs[k]=c;const s=$("cnt_"+k);if(s)s.value=String(c)}
+function derivedCounts(){const top=(max,f)=>range(max).filter(f).pop()||0,
+    src=range(cfg.subjects.max_subjects).map(j=>v(`subj${j}_source`)),anc=range(cfg.max_shots).map(i=>v(`s${i}_anchor`));
+  return{pics:top(NP,n=>inUse(`pic${n}_role`)||src.includes("Picture "+n)||anc.includes("Picture "+n)),
+    videos:top(NV,k=>inUse(`video${k}_role`)||v(`video${k}_soundtrack`)!=="(none)"||src.includes("Video "+k)),
+    audios:top(NA,a=>inUse(`audio${a}_role`))}}
+function syncCounts(){const d=derivedCounts();for(const k in refs){refs[k]=Math.max(refs[k],d[k]);const s=$("cnt_"+k);if(s)s.value=String(refs[k])}}
+/* <Audio j> the way the reference node numbers them: in-use videos' soundtracks first, then in-use audio slots (h3_core.ref_labels). */
+function refLabels(){const st={},au={};let j=0;
+  for(const k of range(NV))if(inUse(`video${k}_role`)&&v(`video${k}_soundtrack`)!=="(none)")st[k]=++j;
+  for(const a of range(NA))if(inUse(`audio${a}_role`))au[a]=++j;
+  return{st,au,next:a=>Object.keys(st).length+range(a-1).filter(x=>au[x]).length+1}}
+function gapNotes(){const out=[];
+  for(const[key,max,what,sock]of[["pic{}_role",NP,"<Picture {}>","ref_image_"],["video{}_role",NV,"<Video {}>","ref_video_"],["audio{}_role",NA,"audio slot {}","ref_audio_"]]){
+    const used=range(max).filter(n=>inUse(key.replace("{}",n)));
+    if(used.length&&Math.max(...used)>used.length){const gap=range(max).find(n=>!used.includes(n));
+      out.push(`${what.replace("{}",gap)} is unused but a later one is set. The node numbers connected inputs in order, so leave no gaps: connect them to ${sock}0, ${sock}1, \u2026 in order.`)}}
+  return out}
 function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.split(SEP)[0]:""}
 function filterSubj(j){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}}
 function full(j){const at={};for(const a of["appearance","attire","state","prop"])at[a]=strip(v(`subj${j}_${a}`));let t=art2([at.appearance,strip(v(`subj${j}_identity`))].filter(Boolean).join(" "));if(at.attire)t+=" "+at.attire;return t+[at.state,at.prop].filter(Boolean).map(x=>", "+x).join("")}
@@ -412,8 +446,11 @@ function build(){
     card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Set where each shot starts by dragging the markers on the Shots tab.")));
   /* references */
   const pr=mkp("refs");pr.append(note("refNote"));
+  const cnt=(k,label)=>{const f=sel("cnt_"+k,upto(REF_MAX[k]+1,x=>String(x-1)),label,{onchange:()=>setRefCount(k,v("cnt_"+k))});f.querySelector("select").dataset.nosave="1";return f};
+  const cc=card("Plugged into the reference node",[],h("div",{class:"grid"},cnt("pics","Pictures"),cnt("videos","Videos"),cnt("audios","Audio files")),
+    h("div",{class:"hint"},"For MiniMax H3 Reference to Video. Each card shows its socket. The node numbers what is connected in order, so fill the sockets from 0 up with no gaps."));cc.id="cntCard";
   const pg=h("div",{class:"pg"});
-  for(const n of range(4)){
+  for(const n of range(NP)){
     const fi=h("input",{type:"file",accept:"image/*",hidden:true});
     const dz=h("div",{class:"drop",tabIndex:0,role:"button","aria-label":`Preview an image for Picture ${n}`},h("div",{class:"dzt"},svg("upload"),h("span",{},"Drop an image or click to preview")));
     const setImg=f=>{if(!f||!f.type.startsWith("image/"))return;dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());const rm=h("button",{type:"button",class:"rm",title:"Remove",onclick:e=>{e.stopPropagation();dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());fi.value="";dz.classList.remove("has")}},svg("x"));dz.append(h("img",{src:URL.createObjectURL(f),alt:f.name}),rm,h("div",{class:"fn"},f.name));dz.classList.add("has")};
@@ -421,9 +458,14 @@ function build(){
     dz.ondragover=e=>{e.preventDefault();dz.classList.add("hov")};dz.ondragleave=()=>dz.classList.remove("hov");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("hov");setImg(e.dataTransfer.files[0])};
     pg.append(h("div",{class:"card",id:"picCard"+n},h("div",{class:"ch"},h("h3",{},`<Picture ${n}>`),h("span",{class:"sp"}),h("span",{class:"pill off",id:"picUse"+n})),dz,fi,sel(`pic${n}_role`,PIC_ROLES,"role")));
   }
-  const va=card("Video and audio",[],h("div",{class:"grid"},sel("video1_role",VID,"<Video 1> role"),sel("audio1_role",AUD,"<Audio 1> retention"),sel("audio2_role",AUD,"<Audio 2> retention")));va.id="vaCard";
+  const vc=card("Videos",[],h("div",{class:"hint",id:"vidNone",style:"margin-top:0"},"No videos plugged in. Raise Videos above to add one (Load Video, then Get Video Components)."),
+    ...range(NV).map(k=>h("div",{class:"rrow",id:"vidRow"+k},h("div",{class:"rh"},h("b",{},`<Video ${k}>`),h("span",{class:"sock",id:"vidSock"+k})),
+      h("div",{class:"grid"},sel(`video${k}_role`,VID,"role"),sel(`video${k}_soundtrack`,SOUNDTRACK,"its soundtrack")))));vc.id="vidCard";
+  const ac=card("Audio files",[],h("div",{class:"hint",id:"audNone",style:"margin-top:0"},"No audio files plugged in. Raise Audio files above to add one (Load Audio)."),
+    ...range(NA).map(a=>h("div",{class:"rrow",id:"audRow"+a},h("div",{class:"rh"},h("b",{id:"audLab"+a}),h("span",{class:"sock"},`ref_audio_${a-1}`)),
+      h("div",{class:"grid"},sel(`audio${a}_role`,AUD,"retention")))));ac.id="audCard";
   const tk=card("Task type",[],h("div",{class:"grid"},sel("task_1",TASKS,"task"),sel("task_2",["(none)"].concat(TASKS),"combined with")),h("div",{class:"hint"},"Becomes the bracketed prefix of the summary line."));tk.id="taskCard";
-  pr.append(pg,va,tk,h("div",{class:"hint"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
+  pr.append(cc,pg,vc,ac,tk,h("div",{class:"hint"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
   /* subjects */
   const psb=mkp("subjects");
   psb.append(note("","Define each subject once. Its first appearance is described in full, and later shots use a short reference. Source and retention only matter in Full reference mode."),
@@ -502,6 +544,7 @@ function compose(){
   const W=[],n=ui.shots,frames=ui.len,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
   for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
   if(ui.lenMode==="custom"&&+v("customLen")!==frames)W.push(["clip",`Custom length ${v("customLen")} snapped to ${frames} frames (lengths must be 17k+5).`,"fix"]);
+  if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
   let wh=ASPECTS[v("aspect")];if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
   if(mode==="fl2va"&&n>1)W.push(["clip","First + last usually uses a single shot (official guide)."]);
@@ -554,14 +597,18 @@ function compose(){
     const ex={fully_preserved:(l,s)=>`${l} keeps the look defined by ${s} exactly as it appears.`,partially_preserved:(l,s)=>`${l} keeps its identity and key features from ${s}, while other details may change.`,attribute_transfer:(l,s)=>`selected attributes from ${s} are transferred onto ${l}.`,weak_reference:(l,s)=>`${s} is only a loose reference for ${l}.`};
     for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),id=strip(v(`subj${j}_identity`));let d;
       if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;d=mk==="fully_preserved"?`the ${id} shown ${where}`:`${full(j)}, defined by <${src}>`;ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
-      else if(src==="Video 1"){d=mk==="fully_preserved"?`the ${id} from <Video 1>`:`${full(j)}, taken from <Video 1>`;ret.push(`${l}: ${mk} - ${ex[mk](l,"<Video 1>")}`)}
+      else if(src.startsWith("Video")){d=mk==="fully_preserved"?`the ${id} from <${src}>`:`${full(j)}, taken from <${src}>`;ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
       else d=full(j);
       defs.push(`${l}: ${d}.`)}
-    for(const p of range(4))if(role(p)==="style reference"){ns++;defs.push(`<Subject ${ns}>: the visual style shown in <Picture ${p}>.`);ret.push(`<Subject ${ns}>: attribute_transfer - ${ex.attribute_transfer(`<Subject ${ns}>`,`<Picture ${p}>`)}`)}
+    for(const p of range(NP))if(role(p)==="style reference"){ns++;defs.push(`<Subject ${ns}>: the visual style shown in <Picture ${p}>.`);ret.push(`<Subject ${ns}>: attribute_transfer - ${ex.attribute_transfer(`<Subject ${ns}>`,`<Picture ${p}>`)}`)}
     for(const i of range(n)){const a=v(`s${i}_anchor`);if(a.startsWith("Picture"))ret.push(`<${a}>: fully_preserved - used as the frame anchor for Shot ${i}.`)}
-    if(v("video1_role")!=="(unused)")ret.push(`<Video 1>: partially_preserved - serves as the ${v("video1_role")} for the target video.`);
-    const AL={fully_copy:"<Audio {n}> is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of <Audio {n}> are reused within the target audio track.",reference:"<Audio {n}> guides the style and rhythm of the target audio.",weak_reference:"<Audio {n}> is only a loose reference for the target audio."};
-    for(const k of[1,2]){const r=v(`audio${k}_role`);if(r!=="(unused)")ret.push(`<Audio ${k}>: ${r} - `+AL[r].replaceAll("{n}",k))}
+    const AL={fully_copy:"{a} is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of {a} are reused within the target audio track.",reference:"{a} guides the style and rhythm of the target audio.",weak_reference:"{a} is only a loose reference for the target audio."},L=refLabels();
+    for(const k of range(NV)){const r=v(`video${k}_role`),st=v(`video${k}_soundtrack`);
+      if(r==="(unused)"){if(st!=="(none)")W.push(["refs",`<Video ${k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored.`]);continue}
+      ret.push(`<Video ${k}>: partially_preserved - serves as the ${r} for the target video.`);
+      if(L.st[k])ret.push(`<Audio ${L.st[k]}>: ${st} - `+AL[st].replaceAll("{a}",`<Audio ${L.st[k]}> (the soundtrack of <Video ${k}>)`))}
+    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);ret.push(`<Audio ${j}>: ${r} - `+AL[r].replaceAll("{a}",`<Audio ${j}>`))}
+    for(const g of gapNotes())W.push(["refs",g]);
     const tasks=[...new Set([v("task_1"),v("task_2")].filter(x=>x&&!x.startsWith("(")))];
     const e1=[v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
@@ -593,11 +640,18 @@ function render(){
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths snap to 17k+5 frames (22, 39, 56 \u2026 481).":"");
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"");
   $("customLenRow").hidden=ui.lenMode!=="custom";const cust=!ASPECTS[v("aspect")];$("cwF").hidden=!cust;$("chF").hidden=!cust;
-  const u=USED[mode];for(const p of range(4)){const on=u.includes(p);$("picUse"+p).textContent=on?"used":"not used in "+mode;$("picUse"+p).className="pill"+(on?"":" off");$("picCard"+p).classList.toggle("dim",!on);$(`f_pic${p}_role`).classList.toggle("dim",!ref)}
-  $("vaCard").classList.toggle("dim",!ref);$("taskCard").classList.toggle("dim",!ref);
-  $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}>`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically. Roles only apply in Full reference.`:"Text only uses no pictures. Switch mode at the top to use references.";
+  const fr=FRAMES[mode],u=Object.keys(fr).map(Number),vis=Math.max(refs.pics,0,...u),L=refLabels();
+  for(const p of range(NP)){const on=ref?inUse(`pic${p}_role`):!!fr[p],pl=$("picUse"+p);$("picCard"+p).hidden=p>vis;
+    pl.textContent=ref?`ref_image_${p-1}`:fr[p]||"not used in "+mode;pl.title=ref?`Plug this picture into ref_image_${p-1}`:fr[p]?`Plug this picture into ${fr[p]}`:"";
+    pl.className="pill"+(on?"":" off");$("picCard"+p).classList.toggle("dim",!ref&&!fr[p]);$(`f_pic${p}_role`).classList.toggle("dim",!ref)}
+  for(const k of range(NV)){$("vidRow"+k).hidden=k>refs.videos;const st=v(`video${k}_soundtrack`);
+    $("vidSock"+k).textContent=`ref_video_${k-1} \u00b7 `+(!inUse(`video${k}_role`)?"unused":L.st[k]?`ref_video_audio_${k-1} \u2192 <Audio ${L.st[k]}>`:st==="(none)"?`leave ref_video_audio_${k-1} empty`:"")}
+  for(const a of range(NA)){$("audRow"+a).hidden=a>refs.audios;$("audLab"+a).textContent=`<Audio ${L.au[a]||L.next(a)}>`}
+  $("vidNone").hidden=refs.videos>0;$("audNone").hidden=refs.audios>0;
+  for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).classList.toggle("dim",!ref);
+  $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. Roles only apply in Full reference.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(cfg.max_shots))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=compose();last=r;paintOutput(r);
   $("warns").replaceChildren(...r.W.map(([tab,m,kind])=>h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m))));
@@ -609,7 +663,7 @@ function render(){
 }
 
 /* ---------- state, undo, shuffle ---------- */
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file")vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
 function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));stale.set(k,x)}
@@ -617,6 +671,7 @@ function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);i
   if("matchType" in s.vals)set("matchType",s.vals.matchType);
   for(const j of range(cfg.subjects.max_subjects)){set(`subj${j}_identity`,s.vals[`subj${j}_identity`]??"");filterSubj(j)}
   for(const[k,x]of Object.entries(s.vals))set(k,x);
+  syncCounts();
   locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
 function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=>{const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()},300)}
@@ -758,7 +813,7 @@ function cleanState(st){
     vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[]};
 }
 function start(state){
-  buildChrome();build();
+  refs={pics:0,videos:0,audios:0};buildChrome();build();
   const cs=cleanState(state);
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary})}
   else{/* worked example so the output isn't empty */

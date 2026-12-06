@@ -36,6 +36,12 @@ def setup_js(t):
       $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
       if({t}%5==4){{$('subj1_source').value='Picture 2';$('pic2_role').value='reference sheet (multi-panel)';
                     $('s1_anchor').value='Picture 1';$('pic1_role').value='frame anchor'}}
+      if({t}%3==0||{t}%4==0){{ui.mode='ref2va';$('subj1_source').value=SRC[1+{t}%SRC.length-1]||'(none)'}}
+      if({t}%3==0){{setRefCount('videos',1+{t}%4);setRefCount('audios',1+({t}>>1)%4);
+        for(let k=1;k<=4;k++){{$('video'+k+'_soundtrack').value=SOUNDTRACK[(k+{t})%SOUNDTRACK.length]}}
+        for(let k=1;k<=refCount('audios');k++){{$('audio'+k+'_role').value=AUD[1+(k+{t})%(AUD.length-1)]}}}}
+      if({t}%4==0){{setRefCount('pics',5+{t}%6);for(let n=1;n<=refCount('pics');n++){{$('pic'+n+'_role').value=PIC_ROLES[1+(n+{t})%(PIC_ROLES.length-1)]}}}}
+      if({t}%5==2){{ui.lenMode='custom';$('customLen').value=200+{t};ui.len=snapLen(200+{t})}}
       paintSegs(); fixCuts(); render(); }})()"""
 
 
@@ -48,7 +54,8 @@ def test_preview_equals_queued_prompt(page, base):
         frame.locator("#bSave").click()
         state = wait_msg(page, "h3pb:save", t + 1)["state"]
         assert state["vary"] == [], state["vary"]
-        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0])
+        wired = 200 + t if t % 5 == 2 else None  # the length socket: same value the editor previews
+        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], length=wired)
         if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames:
             bad += 1
             if bad <= 2:

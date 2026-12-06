@@ -115,6 +115,68 @@ def test_wrong_shape_state_still_opens(page, base):
     assert errors == [], errors
 
 
+REF = {"v": 1, "ui": {"mode": "ref2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+       "vals": {"subj1_identity": "human \u00b7 woman", "subj1_source": "Picture 1", "pic1_role": "subject definition"}}
+
+
+def card_text(fr, sel):
+    return fr.evaluate(f"(()=>{{const e=document.querySelector({json.dumps(sel)});return e&&!e.closest('[hidden]')?e.innerText:null}})()")
+
+
+def test_references_counts_and_sockets(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    fr.evaluate("setRefCount('pics',3);setRefCount('videos',1);setRefCount('audios',1);"
+                "$('video1_soundtrack').value='reference';render()")
+    assert "<Picture 3>" in card_text(fr, "#picCard3") and "ref_image_2" in card_text(fr, "#picCard3")
+    v = card_text(fr, "#vidRow1")
+    assert "<Video 1>" in v and "ref_video_0" in v and "ref_video_audio_0" in v and "<Audio 1>" in v, v
+    a = card_text(fr, "#audRow1")
+    assert "<Audio 2>" in a and "ref_audio_0" in a, a
+    assert card_text(fr, "#picCard4") is None and card_text(fr, "#vidRow2") is None
+
+
+def test_labels_follow_node_numbering(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    fr.evaluate("setRefCount('videos',1);setRefCount('audios',1);render()")
+    assert "<Audio 1>" in card_text(fr, "#audRow1")
+    fr.evaluate("$('video1_soundtrack').value='fully_copy';render()")
+    assert "<Audio 2>" in card_text(fr, "#audRow1") and "<Audio 1>" in card_text(fr, "#vidRow1")
+
+
+def test_lowering_count_unuses_slots(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    fr.evaluate("setRefCount('pics',3);$('subj1_source').value='Picture 3';render()")
+    assert fr.evaluate("$('pic3_role').value") != "(unused)"
+    fr.evaluate("setRefCount('pics',1);render()")
+    assert fr.evaluate("[$('pic2_role').value,$('pic3_role').value]") == ["(unused)", "(unused)"]
+    assert 'comes from <Picture 3>, but that picture\'s role is still "unused"' in frame.locator("#warns").inner_text()
+
+
+def test_old_state_opens_unchanged(page, base):
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    old = {"v": 1, "ui": {"mode": "ref2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+           "vals": {"subj1_identity": "human \u00b7 woman", "subj1_source": "Picture 2", "pic1_role": "frame anchor",
+                    "pic2_role": "reference sheet (multi-panel)", "video1_role": "editing source", "audio1_role": "reference",
+                    "s1_anchor": "Picture 1"}}
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert fr.evaluate("[refCount('pics'),refCount('videos'),refCount('audios')]") == [2, 1, 1]
+    frame.locator("#bSave").click()
+    st = wait_msg(page, "h3pb:save")["state"]
+    assert UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    assert UI().run(json.dumps(old), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+
+
+def test_sources_list_all_slots(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    assert fr.evaluate("$('subj1_source').options.length") == 15
+    assert fr.evaluate("$('s1_anchor').options.length") == 11
+    assert fr.evaluate("'cnt_pics' in getState().vals") is False
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:
