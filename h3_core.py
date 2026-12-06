@@ -23,14 +23,24 @@ MOTIONS = {
 AMPS = ["(default)", "small", "large"]
 SPEEDS = ["(default)", "slow", "fast"]
 SPEAKERS = ["(none)", "S1", "S2", "S3", "S1,S2"]
-# --- reference handling (ref2va + picture roles) ---
-PICS = ["(none)", "Picture 1", "Picture 2", "Picture 3", "Picture 4"]
+# --- reference handling: mirrors ComfyUI's MiniMaxH3ReferenceToVideo (v0.47.0) ---
+# ref_image_0..9 -> <Picture 1..10>; ref_video_0..3 -> <Video 1..4>; a video's soundtrack (ref_video_audio_k)
+# takes the next <Audio j> before standalone audio (ref_audio_0..3) continues the count.
+MAX_PICS, MAX_VIDEOS, MAX_AUDIOS = 10, 4, 4
+PICS = ["(none)"] + [f"Picture {n}" for n in range(1, MAX_PICS + 1)]
 PIC_ROLES = ["(unused)", "frame anchor", "subject definition", "style reference", "reference sheet (multi-panel)"]
 RETENTION = ["fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference"]
 AUDIO_ROLES = ["(unused)", "fully_copy", "partially_copy", "reference", "weak_reference"]
 VIDEO_ROLES = ["(unused)", "editing source", "continuation source", "structure reference"]
 TASKS = ["reference generation", "video editing", "video continuation", "audio reuse"]
-SOURCES = ["(none)", "Picture 1", "Picture 2", "Picture 3", "Picture 4", "Video 1"]
+SOURCES = PICS + [f"Video {k}" for k in range(1, MAX_VIDEOS + 1)]
+SOUNDTRACK = ["(none)", "fully_copy", "partially_copy", "reference", "weak_reference"]
+AUDIO_LINES = {
+    "fully_copy": "{a} is reused 1:1 as the target video's complete final audio track.",
+    "partially_copy": "parts of {a} are reused within the target audio track.",
+    "reference": "{a} guides the style and rhythm of the target audio.",
+    "weak_reference": "{a} is only a loose reference for the target audio.",
+}
 # --- random / step-through ---
 RANDOM = "(random)"
 SCOPES = ["only fields set to (random)", "every dropdown"]
@@ -94,6 +104,35 @@ def embedding_list():
 def secs(x, places="0.01"):
     """Seconds as text, rounded half up (10.125 -> 10.13), the same as the browser page."""
     return str(Decimal(repr(float(x))).quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+
+def ref_labels(kw):
+    """<Audio j> numbers the way the reference node presents them: soundtracks of in-use videos (in video
+    order) first, then in-use standalone audio slots. -> {"soundtrack": {video: j}, "audio": {slot: j}}"""
+    st, au, j = {}, {}, 0
+    for k in range(1, MAX_VIDEOS + 1):
+        if kw.get(f"video{k}_role", "(unused)") != "(unused)" and kw.get(f"video{k}_soundtrack", "(none)") != "(none)":
+            j += 1
+            st[k] = j
+    for a in range(1, MAX_AUDIOS + 1):
+        if kw.get(f"audio{a}_role", "(unused)") != "(unused)":
+            j += 1
+            au[a] = j
+    return {"soundtrack": st, "audio": au}
+
+
+def gap_notes(kw):
+    """The node numbers connected inputs in order, so a used slot after an unused one changes the numbering."""
+    out = []
+    for key, n_max, what, sock in (("pic{}_role", MAX_PICS, "<Picture {}>", "ref_image_"),
+                                   ("video{}_role", MAX_VIDEOS, "<Video {}>", "ref_video_"),
+                                   ("audio{}_role", MAX_AUDIOS, "audio slot {}", "ref_audio_")):
+        used = [n for n in range(1, n_max + 1) if kw.get(key.format(n), "(unused)") != "(unused)"]
+        if used and max(used) > len(used):
+            gap = next(n for n in range(1, max(used)) if n not in used)
+            out.append(f"{what.format(gap)} is unused but a later one is set. The node numbers connected inputs in "
+                       f"order, so leave no gaps: connect them to {sock}0, {sock}1, … in order.")
+    return out
 
 
 def snap32(x):
@@ -214,6 +253,15 @@ class H3PromptBuilder:
             opt[f"s{i}_dialogue_lang"] = ("STRING", {"default": "English"})
             opt[f"s{i}_dialogue_line"] = ("STRING", {"multiline": True, "default": ""})
         opt["extra_soundscape"] = ("STRING", {"multiline": True, "default": ""})
+        # added after v1 of this node: appended so saved classic workflows keep their positional widget values
+        for n in range(5, MAX_PICS + 1):
+            opt[f"pic{n}_role"] = (PIC_ROLES,)
+        for k in range(2, MAX_VIDEOS + 1):
+            opt[f"video{k}_role"] = (VIDEO_ROLES,)
+        for k in range(1, MAX_VIDEOS + 1):
+            opt[f"video{k}_soundtrack"] = (SOUNDTRACK,)
+        for n in range(3, MAX_AUDIOS + 1):
+            opt[f"audio{n}_role"] = (AUDIO_ROLES,)
         return {"required": req, "optional": opt}
 
     RETURN_TYPES = ("STRING", "INT", "FLOAT", "STRING", "INT", "INT", "STRING")
@@ -365,7 +413,7 @@ class H3PromptBuilder:
         dur = frames / FPS
         ms = c["subjects"]["max_subjects"]
         ref = mode == "ref2va"
-        pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, 5)}
+        pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, MAX_PICS + 1)}
         emb = kw.get("style_embedding", "(none)") or "(none)"
 
         if level != CHECKS[2]:
@@ -512,13 +560,15 @@ class H3PromptBuilder:
                 ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
                 if pic_role[pn] == "(unused)" and level != CHECKS[2]:
                     notes.append((True, f"{lab} comes from <{src}>, but that picture's role is still \"unused\"."))
-            elif src == "Video 1":
-                d = f"the {ident} from <Video 1>" if mk == "fully_preserved" else f"{desc_full(j)}, taken from <Video 1>"
-                ret.append(f"{lab}: {mk} - {explain(mk, lab, '<Video 1>')}")
+            elif src.startswith("Video"):
+                d = f"the {ident} from <{src}>" if mk == "fully_preserved" else f"{desc_full(j)}, taken from <{src}>"
+                ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
+                if kw.get(f"video{src.split()[1]}_role", "(unused)") == "(unused)" and level != CHECKS[2]:
+                    notes.append((True, f"{lab} comes from <{src}>, but that video's role is still \"unused\"."))
             else:
                 d = desc_full(j)
             defs.append(f"{lab}: {d}.")
-        for pn in range(1, 5):
+        for pn in range(1, MAX_PICS + 1):
             if pic_role[pn] == "style reference":
                 n_sub += 1
                 defs.append(f"<Subject {n_sub}>: the visual style shown in <Picture {pn}>.")
@@ -527,19 +577,22 @@ class H3PromptBuilder:
             a = kw.get(f"s{i}_anchor", "(none)")
             if a.startswith("Picture"):
                 ret.append(f"<{a}>: fully_preserved - used as the frame anchor for Shot {i}.")
-        v1 = kw.get("video1_role", "(unused)")
-        if v1 != "(unused)":
-            ret.append(f"<Video 1>: partially_preserved - serves as the {v1} for the target video.")
-        a_lines = {
-            "fully_copy": "<Audio {n}> is reused 1:1 as the target video's complete final audio track.",
-            "partially_copy": "parts of <Audio {n}> are reused within the target audio track.",
-            "reference": "<Audio {n}> guides the style and rhythm of the target audio.",
-            "weak_reference": "<Audio {n}> is only a loose reference for the target audio.",
-        }
-        for n in (1, 2):
-            r = kw.get(f"audio{n}_role", "(unused)")
-            if r != "(unused)":
-                ret.append(f"<Audio {n}>: {r} - " + a_lines[r].format(n=n))
+        labels = ref_labels(kw)
+        for k in range(1, MAX_VIDEOS + 1):
+            role, st = kw.get(f"video{k}_role", "(unused)"), kw.get(f"video{k}_soundtrack", "(none)")
+            if role == "(unused)":
+                if st != "(none)" and level != CHECKS[2]:
+                    notes.append((False, f"<Video {k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored."))
+                continue
+            ret.append(f"<Video {k}>: partially_preserved - serves as the {role} for the target video.")
+            if k in labels["soundtrack"]:
+                j = labels["soundtrack"][k]
+                ret.append(f"<Audio {j}>: {st} - " + AUDIO_LINES[st].format(a=f"<Audio {j}> (the soundtrack of <Video {k}>)"))
+        for n, j in labels["audio"].items():
+            r = kw[f"audio{n}_role"]
+            ret.append(f"<Audio {j}>: {r} - " + AUDIO_LINES[r].format(a=f"<Audio {j}>"))
+        if level != CHECKS[2]:
+            notes += [(True, g) for g in gap_notes(kw)]
         tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if t and not t.startswith("(")))
         env1 = ", ".join(x for x in [kw.get("s1_setting", ""), kw.get("s1_time_of_day", "")] if x)
         labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
