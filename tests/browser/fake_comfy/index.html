@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>fake ComfyUI: node lifecycle as frontend 1.59.15 drives it</title></head>
+<body style="margin:0;font:14px sans-serif">
+<div id="canvas" style="display:flex;gap:20px;padding:20px"></div>
+<script type="module">
+import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
+await import("/extensions/h3pb/h3_builder.js");
+
+class FakeWidget {
+  constructor(type, name, value, callback, options) { Object.assign(this, { type, name, value, callback, options: options || {} }); }
+}
+// LGraphNode stand-in: the constructor adds the Python-declared widgets, then LiteGraph.createNode calls onNodeCreated.
+class FakeNode {
+  constructor() {
+    this.widgets = [];
+    this.size = [200, 120];
+    this.dirty = 0;
+    this.box = document.createElement("div");
+    this.box.className = "node";
+    this.box.style.cssText = "border:1px solid #888;padding:8px;width:360px";
+    document.getElementById("canvas").append(this.box);
+    for (const [type, name, value] of [["text", "builder_state", "{}"], ["number", "seed", 0],
+                                       ["combo", "pick_mode", "random (seed picks, uses weights)"], ["combo", "check_level", "warn"]])
+      this.widgets.push(new FakeWidget(type, name, value, null, {}));
+  }
+  addWidget(type, name, value, callback, options) {
+    const w = new FakeWidget(type, name, value, callback, typeof options === "object" ? options : {});
+    this.widgets.push(w); return w;
+  }
+  addDOMWidget(name, type, element, options) {
+    const w = new FakeWidget(type, name, undefined, null, { hideOnZoom: true, ...(options || {}) });
+    w.element = element; this.box.append(element); this.widgets.push(w); return w;
+  }
+  setDirtyCanvas() { this.dirty++; }
+  setSize(s) { this.size = s; }
+  // LGraphNode.configure: positional widgets_values skip widgets with serialize === false
+  configure(info) {
+    let i = 0;
+    for (const w of this.widgets) { if (w.serialize === false) continue; if (i < info.widgets_values.length) w.value = info.widgets_values[i++]; }
+    this.onConfigure?.(info);
+  }
+  widget(name) { return this.widgets.find(w => w.name === name); }
+}
+class H3Node extends FakeNode {}
+for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(H3Node, { name: "H3PromptBuilderUI" }, app);
+class OtherNode extends FakeNode {}
+for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(OtherNode, { name: "KSampler" }, app);
+window.createNode = (Cls = H3Node) => { const n = new Cls(); n.onNodeCreated?.(); return n; };
+window.OtherNode = OtherNode;
+window.extensions = app.extensions;
+window.ready = true;
+</script>
+</body></html>
