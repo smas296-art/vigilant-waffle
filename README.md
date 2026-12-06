@@ -1,6 +1,13 @@
 # ComfyUI H3 Prompt Builder
 
-A ComfyUI custom node that builds prompts for **MiniMax H3** from dropdowns, so you pick values instead of typing the model's strict prompt format by hand. A seed-based random mode lets one node produce a different prompt each time you queue it.
+ComfyUI custom nodes that build prompts for **MiniMax H3**, so you pick values instead of typing the model's strict prompt format by hand. A seed-based random mode lets one node produce a different prompt each time you queue it.
+
+There are two nodes:
+
+- **MiniMax H3 Prompt Builder**: a small node with a summary and an **Edit prompt…** button. Edit opens the full builder over the canvas (tabs, shot timeline, coloured preview, checker, presets). **Save to node** stores everything in the node, so it travels with the workflow. Start here.
+- **MiniMax H3 Prompt Builder (classic dropdowns)**: every setting as its own dropdown (about 100 of them). Use it when you want to wire individual settings from other nodes.
+
+Both produce exactly the same prompt for the same settings.
 
 > Unofficial. Not affiliated with MiniMax. The format follows MiniMax's published prompt-writing guides as closely as I could confirm; see [What isn't confirmed](#what-isnt-confirmed).
 
@@ -23,7 +30,32 @@ git clone https://github.com/smas296-art/vigilant-waffle ComfyUI-H3-PromptBuilde
 
 The last part names the folder; any name works.
 
-Restart ComfyUI, then add **MiniMax H3 Prompt Builder (dropdowns)** from `utils/prompt`. No extra Python packages are needed.
+Restart ComfyUI, refresh the browser, then add **MiniMax H3 Prompt Builder** from `utils/prompt`. No extra Python packages are needed.
+
+### Updating
+
+```bash
+cd ComfyUI/custom_nodes/ComfyUI-H3-PromptBuilder
+git pull
+```
+
+Then restart ComfyUI (on Vast and other supervisor-based images: `supervisorctl restart comfyui`) and hard-refresh the browser with **Ctrl+Shift+R**. ComfyUI caches extension JavaScript, so a normal refresh can keep the old editor.
+
+## Using the builder node
+
+1. Add **MiniMax H3 Prompt Builder** and click **Edit prompt…** (or click the summary).
+2. Set things up in the editor. The preview on the right is exactly what the node will output.
+3. Click **Save to node** (Ctrl/Cmd+S). **Cancel** or Esc closes without saving and asks first if you changed something.
+
+The node face shows the mode, length, shots, subjects, how many fields vary, the warning count, and the start of the prompt.
+
+**Varying fields on each run.** Inside ComfyUI, the small icon on each dropdown is a **dice**: click it to make that field vary every time you queue. **Vary all / Vary none** set them in bulk, and **Preview a run** shows one possible result. The node's `seed` and `pick_mode` then work exactly as described under [Making many prompts](#making-many-prompts-random-and-step-through): random picks, or step through every combination of the dice fields.
+
+**Embeddings.** The embedding box suggests the files in `ComfyUI/models/embeddings/`.
+
+**Options.** The editor loads `prompt_options.json` from the server each time it opens, so edits to that file show up the next time you click Edit. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you.
+
+If the editor ever fails to load (for example after a ComfyUI update), the node still runs from its saved settings. You'll see a plain `builder_state` text box instead of the summary; please open an issue with the browser console errors.
 
 ## Outputs
 
@@ -38,7 +70,7 @@ Restart ComfyUI, then add **MiniMax H3 Prompt Builder (dropdowns)** from `utils/
 
 ## Making many prompts: random and step-through
 
-Most dropdowns have a **`(random)`** choice at the top. New nodes never start on it, so nothing is random until you choose it.
+In the builder node, mark fields with the dice (above). In the classic node, most dropdowns have a **`(random)`** choice at the top. New nodes never start on it, so nothing is random until you choose it.
 
 - **`seed`**: decides the random picks. The same seed always gives the same prompt. Set *control after generate* to `randomize` or `increment`, then queue the workflow as many times as you want prompts. Each run gets a new combination.
 - **`random_scope`**:
@@ -78,15 +110,18 @@ The checker looks for keywords, so it can be wrong. "not far away" counts as neg
 
 ## Browser builder
 
-`docs/index.html` is a stand-alone page with the same logic. It works offline in any browser, and you can turn on GitHub Pages for `/docs` to host it. It has the same random weights, checker and size/length/embedding controls, plus extras the node doesn't have: field locks, batch generation of up to 1,000 prompts at a time (random, or every combination in chunks with a "start at" number), presets, history, undo, and a draggable shot timeline. Presets and history live in your browser only. Its output matches the node's exactly for the same settings.
+`docs/index.html` is a stand-alone page with the same logic (the same file the node opens, at `js/builder.html`; both are generated from `web_src/builder.html` by `python tools/build_pages.py`). It works offline in any browser, and you can turn on GitHub Pages for `/docs` to host it. It has the same random weights, checker and size/length/embedding controls, plus extras the node doesn't have: field locks, batch generation of up to 1,000 prompts at a time (random, or every combination in chunks with a "start at" number), presets, history, undo, and a draggable shot timeline. Presets and history live in your browser only. Its output matches the node's exactly for the same settings.
 
 ## Tests
 
 ```bash
-python tests/test_node.py
+tests/run_py.sh                          # Python tests, no ComfyUI needed
+python tests/browser/test_embed.py       # the builder page, stand-alone and embedded (needs Playwright)
+python tests/browser/test_extension.py   # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
+python tests/browser/test_parity_ui.py   # builder preview == queued prompt, 60 random setups
 ```
 
-These run without ComfyUI. They check:
+The browser tests serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
 - the envelope for each mode and the six ref2va sections
 - the cut-time and soundscape errors
 - that random mode is repeatable, varied, type-aware, follows weights and respects fixed fields
