@@ -1,0 +1,558 @@
+import json, os, random, re
+from decimal import Decimal, ROUND_HALF_UP
+
+DIR = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.path.join(DIR, "prompt_options.json")
+
+MODES = ["t2va", "i2va", "fl2va", "l2va", "ref2va"]
+CUSTOM_LEN = "custom (snaps to 17k+5)"
+LENGTHS = {"124 (~5.17s)": 124, "243 (~10.13s)": 243, "362 (~15.08s)": 362, "481 (~20.04s)": 481, CUSTOM_LEN: None}
+FPS = 24
+# 1344x768 is the documented native size; the others are my picks at a similar pixel count, all multiples of 32.
+ASPECTS = {"16:9 · 1344×768 (native)": (1344, 768), "9:16 · 768×1344": (768, 1344), "1:1 · 1024×1024": (1024, 1024),
+           "4:3 · 1152×864": (1152, 864), "3:4 · 864×1152": (864, 1152), "21:9 · 1536×640": (1536, 640), "custom": None}
+SEP = " · "
+MOTIONS = {
+    "(none)": "", "static shot": "holds a static shot", "push in": "pushes in", "pull out": "pulls out",
+    "zoom in": "zooms in", "zoom out": "zooms out", "pan left": "pans left", "pan right": "pans right",
+    "truck left": "trucks left", "truck right": "trucks right", "tilt up": "tilts up", "tilt down": "tilts down",
+    "pedestal up": "pedestals up", "pedestal down": "pedestals down", "arc shot": "moves in an arc around the subject",
+    "tracking shot": "tracks the subject", "POV": "shows a POV view", "shake slightly": "shakes slightly",
+    "shake strongly": "shakes strongly", "roll clockwise": "rolls clockwise", "roll counterclockwise": "rolls counterclockwise",
+}
+AMPS = ["(default)", "small", "large"]
+SPEEDS = ["(default)", "slow", "fast"]
+SPEAKERS = ["(none)", "S1", "S2", "S3", "S1,S2"]
+# --- reference handling (ref2va + picture roles) ---
+PICS = ["(none)", "Picture 1", "Picture 2", "Picture 3", "Picture 4"]
+PIC_ROLES = ["(unused)", "frame anchor", "subject definition", "style reference", "reference sheet (multi-panel)"]
+RETENTION = ["fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference"]
+AUDIO_ROLES = ["(unused)", "fully_copy", "partially_copy", "reference", "weak_reference"]
+VIDEO_ROLES = ["(unused)", "editing source", "continuation source", "structure reference"]
+TASKS = ["reference generation", "video editing", "video continuation", "audio reuse"]
+SOURCES = ["(none)", "Picture 1", "Picture 2", "Picture 3", "Picture 4", "Video 1"]
+# --- random / step-through ---
+RANDOM = "(random)"
+SCOPES = ["only fields set to (random)", "every dropdown"]
+PICK_MODES = ["random (seed picks, uses weights)", "step through every combination (seed = index)"]
+SUBJ_ATTRS = ("appearance", "attire", "state", "prop")
+# --- prompt checker ---
+CHECKS = ["warn", "strict: stop on problems", "off"]
+NEG_RE = re.compile(r"\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b", re.I)
+QUOTED_SPEECH_RE = re.compile(r"\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^\"“”]{0,25}[\"“]", re.I)
+RANGE_RE = re.compile(r"\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|–|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?", re.I)
+EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐⭕]")
+
+
+# ---------- option lists: a list (equal weights) or {"option": weight} ----------
+def pairs_of(x):
+    if isinstance(x, dict):
+        out = []
+        for k, w in x.items():
+            if not isinstance(w, (int, float)) or w < 0:
+                raise ValueError(f'prompt_options.json: weight for "{k}" must be a number of 0 or more, got {w!r}')
+            out.append((k, float(w)))
+        return out
+    return [(o, 1.0) for o in x]
+
+
+def opts_of(x):
+    return [k for k, _ in pairs_of(x)]
+
+
+def flat_pairs(groups, blank=True):
+    out = [("", 1.0)] if blank else []
+    for g, items in groups.items():
+        out += [(f"{g}{SEP}{k}", w) for k, w in pairs_of(items)]
+    return out
+
+
+def flat(groups, blank=True):
+    return [k for k, _ in flat_pairs(groups, blank)]
+
+
+def rl(opts):
+    """Dropdown with a (random) choice on top, but keep the first real option as the default."""
+    opts = list(opts)
+    return ([RANDOM] + opts, {"default": opts[0] if opts else RANDOM})
+
+
+def cfg():
+    with open(CONFIG, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def embedding_list():
+    try:
+        import folder_paths  # only exists inside ComfyUI
+        names = {os.path.splitext(os.path.basename(f))[0] for f in folder_paths.get_filename_list("embeddings")}
+        return ["(none)"] + sorted(names)
+    except Exception:
+        return ["(none)"]
+
+
+def secs(x, places="0.01"):
+    """Seconds as text, rounded half up (10.125 -> 10.13), the same as the browser page."""
+    return str(Decimal(repr(float(x))).quantize(Decimal(places), rounding=ROUND_HALF_UP))
+
+
+def snap32(x):
+    return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
+
+
+def snap_len(n):
+    k = max(1, int((n - 5) / 17.0 + 0.5))
+    return min(17 * k + 5, 481)
+
+
+def strip(v):
+    return v.split(SEP, 1)[-1].strip() if v else ""
+
+
+def cap(x):
+    return x[:1].upper() + x[1:]
+
+
+def art(x):
+    return ("an " if x[:1].lower() in "aeiou" else "a ") + x
+
+
+def art2(x):
+    if not x or x.split()[0].lower() in ("a", "an", "the", "some"):
+        return x
+    return art(x)
+
+
+def mmss(t):
+    m, s = divmod(t, 60)
+    return f"{int(m):02d}:{s:06.3f}"
+
+
+def camera_phrase(motion, amp, speed):
+    verb = MOTIONS[motion]
+    if not verb:
+        return ""
+    adv = {"slow": " slowly", "fast": " quickly"}.get(speed, "")
+    amt = {"small": " by a small amount", "large": " by a large amount"}.get(amp, "")
+    return f"The camera{adv} {verb}{amt}."
+
+
+def explain(marker, label, src):
+    return {
+        "fully_preserved": f"{label} keeps the look defined by {src} exactly as it appears.",
+        "partially_preserved": f"{label} keeps its identity and key features from {src}, while other details may change.",
+        "attribute_transfer": f"selected attributes from {src} are transferred onto {label}.",
+        "weak_reference": f"{src} is only a loose reference for {label}.",
+    }[marker]
+
+
+def check_free_text(where, text, notes):
+    """Mistakes the ComfyUI H3 guide warns about, in text the user typed."""
+    m = NEG_RE.search(text)
+    if m:
+        notes.append((True, f'{where} says "{m.group(0)}". H3 runs without a negative prompt, so this can add the very thing '
+                            "you want to exclude. Describe what should be there instead."))
+    if QUOTED_SPEECH_RE.search(text):
+        notes.append((True, f"{where} looks like dialogue in quotation marks. Put spoken lines in a dialogue line so they go "
+                            "in <d> tags; quotation marks are for on-screen text."))
+    if RANGE_RE.search(text):
+        notes.append((True, f"{where} has a time range. H3 wants single cut times: add a shot and set where it starts."))
+
+
+class H3PromptBuilder:
+    @classmethod
+    def INPUT_TYPES(cls):
+        c = cfg()
+        S, ms = c["subjects"], c["subjects"]["max_subjects"]
+        req = {"mode": (MODES,), "length_frames": (list(LENGTHS),),
+               "custom_length": ("INT", {"default": 124, "min": 22, "max": 481, "step": 1}),
+               "aspect": (list(ASPECTS),),
+               "custom_width": ("INT", {"default": 1344, "min": 256, "max": 4096, "step": 32}),
+               "custom_height": ("INT", {"default": 768, "min": 256, "max": 4096, "step": 32}),
+               "shot_count": ("INT", {"default": 1, "min": 1, "max": c["max_shots"]}),
+               "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True}),
+               "pick_mode": (PICK_MODES,),
+               "random_scope": (SCOPES,),
+               "check_level": (CHECKS,)}
+        for n in range(1, 5):
+            req[f"pic{n}_role"] = (PIC_ROLES,)
+        req["video1_role"] = (VIDEO_ROLES,)
+        for n in (1, 2):
+            req[f"audio{n}_role"] = (AUDIO_ROLES,)
+        req["task_1"] = (TASKS,)
+        req["task_2"] = (["(none)"] + TASKS,)
+        for i in range(1, c["max_shots"] + 1):
+            p = f"s{i}_"
+            if i > 1:
+                req[p + "cut_time_s"] = ("FLOAT", {"default": 3.0 * (i - 1), "min": 0.1, "max": 20.0, "step": 0.1})
+            req[p + "anchor"] = (PICS,)
+            for k, opts in c["fields"].items():
+                if k == "style" and i > 1:
+                    continue
+                req[p + k] = rl(opts_of(opts))
+            for j in range(1, ms + 1):
+                req[f"{p}subj{j}_here"] = ("BOOLEAN", {"default": True})
+                req[f"{p}subj{j}_action"] = rl(flat(S["action"]))
+            req[p + "motion"] = rl(MOTIONS)
+            req[p + "amplitude"] = (AMPS,)
+            req[p + "speed"] = (SPEEDS,)
+            req[p + "speaker"] = (SPEAKERS,)
+        for j in range(1, ms + 1):
+            for a in ("identity",) + SUBJ_ATTRS:
+                req[f"subj{j}_{a}"] = rl(flat(S.get(a, {})))
+            req[f"subj{j}_source"] = (SOURCES,)
+            req[f"subj{j}_retention"] = (RETENTION,)
+        for grp, d in c["soundscape"].items():
+            req["snd_" + grp] = rl(opts_of(d))
+        req["silent_clip"] = ("BOOLEAN", {"default": False})
+        for k, d in c["music"].items():
+            req["mus_" + k] = rl(opts_of(d))
+        req["no_music"] = ("BOOLEAN", {"default": False})
+        opt = {"style_embedding": (embedding_list(),)}
+        for i in range(1, c["max_shots"] + 1):
+            opt[f"s{i}_extra"] = ("STRING", {"multiline": True, "default": ""})
+            opt[f"s{i}_dialogue_lang"] = ("STRING", {"default": "English"})
+            opt[f"s{i}_dialogue_line"] = ("STRING", {"multiline": True, "default": ""})
+        opt["extra_soundscape"] = ("STRING", {"multiline": True, "default": ""})
+        return {"required": req, "optional": opt}
+
+    RETURN_TYPES = ("STRING", "INT", "FLOAT", "STRING", "INT", "INT", "STRING")
+    RETURN_NAMES = ("prompt", "length_frames", "duration_s", "random_picks", "width", "height", "warnings")
+    FUNCTION = "build"
+    CATEGORY = "utils/prompt"
+
+    @classmethod
+    def IS_CHANGED(cls, **kw):
+        return os.path.getmtime(CONFIG)
+
+    # ---------------- random and step-through ----------------
+    @staticmethod
+    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None):
+        """Fill in (random) fields. Random mode: weighted picks from a seeded RNG (same seed, same prompt).
+        Step mode: the seed is an index into every combination of the varying fields, so seeds 0..N-1 give
+        each combination exactly once. Subject options always stay within the subject's type."""
+        kw, varied = dict(kw), []
+        S, ms = c["subjects"], c["subjects"]["max_subjects"]
+        rng = random.Random(seed)
+        shot_count = shot_count or c["max_shots"]
+
+        def live(pairs):  # weight 0 means "never": leave it out of step-through too
+            alive = [p for p in pairs if p[1] > 0]
+            return alive or pairs
+
+        def wpick(pairs):
+            pairs = [p for p in pairs if p[0] != RANDOM]
+            if not pairs:
+                return ""
+            vals, ws = zip(*pairs)
+            return rng.choices(vals, weights=ws)[0] if sum(ws) > 0 else rng.choice(vals)
+
+        dims = []  # (count, apply(index)) for step mode
+
+        # subjects: identity first, then attributes that fit its type
+        for j in range(1, ms + 1):
+            ik = f"subj{j}_identity"
+            cur = kw.get(ik, "")
+            id_var = cur == RANDOM or (everything and bool(cur))
+            if id_var:
+                fixed = [kw.get(f"subj{j}_{a}", "") for a in SUBJ_ATTRS]
+                fixed = [x for x in fixed if x and x != RANDOM and SEP in x]
+                grp = fixed[0].split(SEP)[0] if (fixed and not everything) else ""
+                id_pairs = live([p for p in flat_pairs(S["identity"], blank=False) if not grp or p[0].startswith(grp + SEP)])
+                varied.append(ik)
+            else:
+                id_pairs = [(cur, 1.0)]
+            attr_var = {a: kw.get(f"subj{j}_{a}", "") == RANDOM or (everything and f"subj{j}_{a}" in kw) for a in SUBJ_ATTRS}
+
+            def attr_pairs(ident, a, j=j, attr_var=attr_var):
+                k = f"subj{j}_{a}"
+                if not ident:
+                    return [("", 1.0)]  # unused subject stays off
+                if attr_var[a]:
+                    t = ident.split(SEP)[0] if SEP in ident else ""
+                    return live([p for p in flat_pairs(S.get(a, {})) if not p[0] or not t or p[0].startswith(t + SEP)])
+                return [(kw.get(k, ""), 1.0)]
+
+            if not step:
+                ident = wpick(id_pairs) if id_var else cur
+                kw[ik] = ident
+                for a in SUBJ_ATTRS:
+                    if attr_var[a] or not ident:
+                        kw[f"subj{j}_{a}"] = wpick(attr_pairs(ident, a))
+            else:
+                per_id = [(ident, [attr_pairs(ident, a) for a in SUBJ_ATTRS]) for ident, _ in id_pairs]
+                counts = []
+                for _, lists in per_id:
+                    n = 1
+                    for lst in lists:
+                        n *= max(1, len(lst))
+                    counts.append(n)
+
+                def apply(idx, j=j, ik=ik, per_id=per_id, counts=counts):
+                    for (ident, lists), n in zip(per_id, counts):
+                        if idx < n:
+                            kw[ik] = ident
+                            for a, lst in zip(SUBJ_ATTRS, lists):
+                                kw[f"subj{j}_{a}"] = lst[idx % len(lst)][0] if lst else ""
+                                idx //= max(1, len(lst))
+                            return
+                        idx -= n
+                dims.append((sum(counts), apply))
+            varied += [f"subj{j}_{a}" for a in SUBJ_ATTRS if attr_var[a] and (kw.get(ik) or id_var)]
+
+        # everything else, in a stable order
+        order = []
+        for i in range(1, shot_count + 1):  # fields of unused shots change nothing, so leave them alone
+            p = f"s{i}_"
+            order += [(p + k, pairs_of(o)) for k, o in c["fields"].items()]
+            order.append((p + "motion", [(m, 1.0) for m in MOTIONS]))
+            order += [(f"{p}subj{j}_action", flat_pairs(S["action"])) for j in range(1, ms + 1)
+                      if kw.get(f"subj{j}_identity") and kw.get(f"{p}subj{j}_here", True)]
+        order += [("snd_" + k, pairs_of(d)) for k, d in c["soundscape"].items()]
+        order += [("mus_" + k, pairs_of(d)) for k, d in c["music"].items()]
+        for k, pairs in order:
+            if k in kw and (kw[k] == RANDOM or everything):
+                varied.append(k)
+                if not step:
+                    kw[k] = wpick(pairs)
+                else:
+                    pairs = live(pairs)
+
+                    def apply(idx, k=k, pairs=pairs):
+                        kw[k] = pairs[idx][0]
+                    dims.append((max(1, len(pairs)), apply))
+
+        info = ""
+        if step:
+            total = 1
+            for n, _ in dims:
+                total *= n
+            idx = seed % total
+            for n, apply in reversed(dims):  # the last field changes fastest
+                apply(idx % n)
+                idx //= n
+            info = f"combination {seed % total + 1:,} of {total:,}" + (" (seed has wrapped around)" if seed >= total else "")
+        picks = [f"{k} = {strip(kw.get(k, '')) or '(none)'}" for k in dict.fromkeys(varied)]
+        return kw, picks, info
+
+    # ---------------- build ----------------
+    def build(self, mode, length_frames, shot_count, **kw):
+        c = cfg()
+        notes = []  # (blocking, message)
+        level = kw.pop("check_level", CHECKS[0])
+        seed = int(kw.pop("seed", 0))
+        scope = kw.pop("random_scope", SCOPES[0])
+        step = kw.pop("pick_mode", PICK_MODES[0]) == PICK_MODES[1]
+        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count)
+        picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
+
+        # size and length
+        frames = LENGTHS.get(length_frames)
+        if frames is None:
+            want = int(kw.pop("custom_length", 124))
+            frames = snap_len(want)
+            if frames != want:
+                notes.append((False, f"Custom length {want} snapped to {frames} frames (lengths must be 17k+5)."))
+        else:
+            kw.pop("custom_length", None)
+        wh = ASPECTS.get(kw.pop("aspect", next(iter(ASPECTS))))
+        cw, ch = int(kw.pop("custom_width", 1344)), int(kw.pop("custom_height", 768))
+        if wh is None:
+            wh = (snap32(cw), snap32(ch))
+            if wh != (cw, ch):
+                notes.append((False, f"Custom size {cw}×{ch} snapped to {wh[0]}×{wh[1]} (sizes must be multiples of 32)."))
+        width, height = wh
+        dur = frames / FPS
+        ms = c["subjects"]["max_subjects"]
+        ref = mode == "ref2va"
+        pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, 5)}
+        emb = kw.get("style_embedding", "(none)") or "(none)"
+
+        if level != CHECKS[2]:
+            for i in range(1, shot_count + 1):
+                check_free_text(f"Shot {i} extra text", kw.get(f"s{i}_extra", ""), notes)
+            check_free_text("Extra soundscape", kw.get("extra_soundscape", ""), notes)
+            if mode == "fl2va" and shot_count > 1:
+                notes.append((False, "First + last (fl2va) usually uses a single shot, per the official guide."))
+
+        slots = [j for j in range(1, ms + 1) if strip(kw.get(f"subj{j}_identity", ""))]
+        label_of = {j: n for n, j in enumerate(slots, 1)}
+
+        def desc_full(j):
+            at = {a: strip(kw.get(f"subj{j}_{a}", "")) for a in SUBJ_ATTRS}
+            ident = strip(kw.get(f"subj{j}_identity", ""))
+            t = art2(" ".join(x for x in (at["appearance"], ident) if x))
+            if at["attire"]:
+                t += " " + at["attire"]
+            return t + "".join(", " + x for x in (at["state"], at["prop"]) if x)
+
+        # ---- shots ----
+        shots, last_cut, introduced = [], 0.0, set()
+        for i in range(1, shot_count + 1):
+            p = f"s{i}_"
+            g = lambda k: kw.get(p + k, "")
+            if i > 1:
+                ct = float(g("cut_time_s"))
+                if ct <= last_cut or ct >= dur:
+                    raise ValueError(f"Shot {i}: cut time {ct}s must be > previous cut ({last_cut}s) and < clip length ({secs(dur)}s)")
+                last_cut = ct
+            comp, style = g("composition"), g("style")
+            env = ", ".join(x for x in [g("setting"), g("time_of_day"), g("weather"), g("atmosphere"), g("lighting")] if x)
+            env = (env + ".") if env else ""
+            subs = []
+            for j in slots:
+                if not g(f"subj{j}_here"):
+                    continue
+                ident = strip(kw.get(f"subj{j}_identity", ""))
+                first = j not in introduced
+                if ref:
+                    txt = f"<Subject {label_of[j]}>"
+                elif mode != "t2va" and j == 1:
+                    state = [strip(kw.get(f"subj1_{a}", "")) for a in ("state", "prop")]
+                    txt = ("the subject in <Picture 1>" + "".join(", " + x for x in state if x)) if first else "the subject"
+                elif first:
+                    txt = desc_full(j)
+                else:
+                    txt = "the " + ident
+                introduced.add(j)
+                act = strip(g(f"subj{j}_action"))
+                comma = "," if (not ref and (", " in txt or " in the " in txt)) else ""
+                subs.append(cap((txt + comma + " " + (act or "is present in the scene")).strip()) + ".")
+            if i == 1:
+                head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
+                if emb != "(none)":
+                    head = f"embedding:{emb} " + head  # my placement: first thing in Shot 1, space-separated
+            else:
+                head = f"At {mmss(last_cut)}, the camera cuts to " + ((art(comp) + ": ") if comp else "a new view: ")
+            if env and not head.rstrip().endswith(":"):
+                env = cap(env)
+            anchor = g("anchor")
+            anc = ""
+            if ref and anchor.startswith("Picture"):
+                anc = f"This shot opens on the frame shown in <{anchor}>."
+                if pic_role[int(anchor.split()[1])] != "frame anchor" and level != CHECKS[2]:
+                    notes.append((True, f"Shot {i} opens on <{anchor}>, but that picture's role isn't \"frame anchor\"."))
+            tail = "The final frame matches <Picture 1>." if (mode == "l2va" and i == shot_count) else ""
+            parts = [head + " ".join(x for x in [env] + subs if x), anc,
+                     camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
+            line = kw.get(f"s{i}_dialogue_line", "").strip()
+            spk = g("speaker")
+            if line and level != CHECKS[2]:
+                if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
+                    line = line[1:-1].strip()
+                    notes.append((False, f"Shot {i}: removed the quotation marks around the spoken line (the <d> tag marks it)."))
+                if "..." in line or "…" in line:
+                    notes.append((True, f"Shot {i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !"))
+                if EMOJI_RE.search(line):
+                    notes.append((True, f"Shot {i}: the spoken line has an emoji, which can make speech harder to understand."))
+                if line and line[-1] not in ".?!":
+                    line = line.rstrip(",;: ") + "."
+                    notes.append((False, f"Shot {i}: added a full stop to the end of the spoken line."))
+                if spk.startswith("("):
+                    notes.append((True, f"Shot {i} has a spoken line but no speaker, so the line is left out."))
+            if line and not spk.startswith("("):
+                tag = c["dialogue_format"].format(lang=kw.get(f"s{i}_dialogue_lang", "English") or "English", line=line)
+                who = f"({spk})"
+                if ref and spk.startswith("S") and spk[1:].isdigit() and int(spk[1:]) in label_of:
+                    who = f"<Subject {label_of[int(spk[1:])]}> ({spk})"
+                parts.append(f"{who} says {tag}")
+            parts.append(tail)
+            shots.append(f"[Shot {i}] " + " ".join(x for x in parts if x))
+
+        # ---- audio ----
+        if kw.get("silent_clip"):
+            snd = "N/A"
+        else:
+            sentences = [cap(kw["snd_" + k]) + "." for k in c["soundscape"] if kw.get("snd_" + k)]
+            ex = kw.get("extra_soundscape", "").strip()
+            if ex:
+                sentences.append(ex)
+            if len(sentences) > 4:
+                raise ValueError("overall_soundscape allows at most 4 sentences")
+            snd = " ".join(sentences) or "N/A"
+        if kw.get("no_music"):
+            mus = "N/A"
+        else:
+            bits = [kw.get("mus_" + k, "") for k in c["music"]]
+            bits = [b for b in bits if b]
+            mus = (cap(bits[0]) + (", " + ", ".join(bits[1:]) if len(bits) > 1 else "") + ".") if bits else "N/A"
+
+        def finish(text):
+            if level == CHECKS[2]:
+                return (text, frames, float(secs(dur)), picks_txt, width, height, "(checks off)")
+            blocking = [m for b, m in notes if b]
+            if level == CHECKS[1] and blocking:
+                raise ValueError("H3 prompt check failed (set check_level to warn to continue anyway):\n- " + "\n- ".join(blocking))
+            warn_txt = "\n".join("- " + m for _, m in notes) if notes else "No problems found."
+            return (text, frames, float(secs(dur)), picks_txt, width, height, warn_txt)
+
+        # ---- assemble ----
+        if not ref:
+            blocks = []
+            hdr = c["headers"].get(mode, "")
+            if mode != "t2va" and hdr:
+                blocks.append(hdr.format(last_shot=shot_count, end_time=secs(dur)))
+            blocks.append("integrated_multimodal_description: " + " ".join(shots) +
+                          "\noverall_soundscape: " + snd + "\nnon_diegetic_music: " + mus)
+            return finish("\n\n".join(blocks))
+
+        # ref2va: six sections
+        defs, ret = [], []
+        n_sub = len(slots)
+        for j in slots:
+            lab = f"<Subject {label_of[j]}>"
+            src = kw.get(f"subj{j}_source", "(none)")
+            mk = kw.get(f"subj{j}_retention", "fully_preserved")
+            ident = strip(kw.get(f"subj{j}_identity", ""))
+            if src.startswith("Picture"):
+                pn = int(src.split()[1])
+                sheet = pic_role[pn].startswith("reference sheet")
+                where = f"across the panels of <{src}>" if sheet else f"in <{src}>"
+                d = f"the {ident} shown {where}" if mk == "fully_preserved" else f"{desc_full(j)}, defined by <{src}>"
+                ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
+                if pic_role[pn] == "(unused)" and level != CHECKS[2]:
+                    notes.append((True, f"{lab} comes from <{src}>, but that picture's role is still \"unused\"."))
+            elif src == "Video 1":
+                d = f"the {ident} from <Video 1>" if mk == "fully_preserved" else f"{desc_full(j)}, taken from <Video 1>"
+                ret.append(f"{lab}: {mk} - {explain(mk, lab, '<Video 1>')}")
+            else:
+                d = desc_full(j)
+            defs.append(f"{lab}: {d}.")
+        for pn in range(1, 5):
+            if pic_role[pn] == "style reference":
+                n_sub += 1
+                defs.append(f"<Subject {n_sub}>: the visual style shown in <Picture {pn}>.")
+                ret.append(f"<Subject {n_sub}>: attribute_transfer - {explain('attribute_transfer', f'<Subject {n_sub}>', f'<Picture {pn}>')}")
+        for i in range(1, shot_count + 1):
+            a = kw.get(f"s{i}_anchor", "(none)")
+            if a.startswith("Picture"):
+                ret.append(f"<{a}>: fully_preserved - used as the frame anchor for Shot {i}.")
+        v1 = kw.get("video1_role", "(unused)")
+        if v1 != "(unused)":
+            ret.append(f"<Video 1>: partially_preserved - serves as the {v1} for the target video.")
+        a_lines = {
+            "fully_copy": "<Audio {n}> is reused 1:1 as the target video's complete final audio track.",
+            "partially_copy": "parts of <Audio {n}> are reused within the target audio track.",
+            "reference": "<Audio {n}> guides the style and rhythm of the target audio.",
+            "weak_reference": "<Audio {n}> is only a loose reference for the target audio.",
+        }
+        for n in (1, 2):
+            r = kw.get(f"audio{n}_role", "(unused)")
+            if r != "(unused)":
+                ret.append(f"<Audio {n}>: {r} - " + a_lines[r].format(n=n))
+        tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if t and not t.startswith("(")))
+        env1 = ", ".join(x for x in [kw.get("s1_setting", ""), kw.get("s1_time_of_day", "")] if x)
+        labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
+        summ = f"[{' + '.join(tasks)}] A {secs(dur, "0.1")}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
+        desc = " ".join(shots)
+        words = len(desc.split())
+        if words < 350 and level != CHECKS[2]:
+            notes.append((False, f"detailed_description is {words} words; full-reference generation prompts usually run 350-500."))
+        out = ["subject_definitions: " + (" ".join(defs) if defs else "N/A"),
+               "summary: " + summ,
+               "retention_analysis: " + (" ".join(ret) if ret else "N/A"),
+               "detailed_description: " + desc,
+               "overall_soundscape: " + snd,
+               "non_diegetic_music: " + mus]
+        return finish("\n".join(out))
+

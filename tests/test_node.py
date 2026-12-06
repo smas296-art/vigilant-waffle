@@ -1,11 +1,7 @@
 """Runs without ComfyUI:  python tests/test_node.py"""
-import importlib.util
-import os
+from _load import load_core
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("h3node", os.path.join(ROOT, "__init__.py"))
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+m = load_core()
 Node = m.H3PromptBuilder
 C = m.cfg()
 
