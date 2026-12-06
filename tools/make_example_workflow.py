@@ -1,0 +1,283 @@
+"""Writes examples/ref2va_builder.json: ComfyUI's MiniMax H3 Reference to Video graph with the builder node
+wired in, the official model files, and bypassed Load Video / Get Video Components / Load Audio nodes ready
+for when you have a video or audio reference.
+
+    python tools/make_example_workflow.py
+
+The builder's saved settings below came from the editor's Save button (Full reference, the worked-example
+woman defined by <Picture 1>), so the node face shows the same text the node queues."""
+import json
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "examples", "ref2va_builder.json")
+HF = "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/"
+STATE = json.loads(r"""{
+ "v": 1,
+ "ui": {
+  "mode": "ref2va",
+  "len": 124,
+  "lenMode": "preset",
+  "shots": 1
+ },
+ "vals": {
+  "customLen": "124",
+  "aspect": "16:9 · 1344×768 (native)",
+  "cw": "1344",
+  "ch": "768",
+  "emb": "",
+  "pic1_role": "subject definition",
+  "pic2_role": "(unused)",
+  "pic3_role": "(unused)",
+  "pic4_role": "(unused)",
+  "pic5_role": "(unused)",
+  "pic6_role": "(unused)",
+  "pic7_role": "(unused)",
+  "pic8_role": "(unused)",
+  "pic9_role": "(unused)",
+  "pic10_role": "(unused)",
+  "video1_role": "(unused)",
+  "video1_soundtrack": "(none)",
+  "video2_role": "(unused)",
+  "video2_soundtrack": "(none)",
+  "video3_role": "(unused)",
+  "video3_soundtrack": "(none)",
+  "video4_role": "(unused)",
+  "video4_soundtrack": "(none)",
+  "audio1_role": "(unused)",
+  "audio2_role": "(unused)",
+  "audio3_role": "(unused)",
+  "audio4_role": "(unused)",
+  "task_1": "reference generation",
+  "task_2": "(none)",
+  "matchType": true,
+  "subj1_identity": "human · woman",
+  "subj1_appearance": "",
+  "subj1_attire": "human · in a long red wool coat",
+  "subj1_state": "",
+  "subj1_prop": "human · holding a paper lantern",
+  "subj1_source": "Picture 1",
+  "subj1_retention": "fully_preserved",
+  "subj2_identity": "",
+  "subj2_appearance": "",
+  "subj2_attire": "",
+  "subj2_state": "",
+  "subj2_prop": "",
+  "subj2_source": "(none)",
+  "subj2_retention": "fully_preserved",
+  "subj3_identity": "",
+  "subj3_appearance": "",
+  "subj3_attire": "",
+  "subj3_state": "",
+  "subj3_prop": "",
+  "subj3_source": "(none)",
+  "subj3_retention": "fully_preserved",
+  "s1_style": "cinematic live-action",
+  "s1_composition": "wide establishing shot",
+  "s1_motion": "(none)",
+  "s1_amp": "(default)",
+  "s1_speed": "(default)",
+  "s1_anchor": "(none)",
+  "s1_setting": "in a misty forest",
+  "s1_time_of_day": "at dusk",
+  "s1_weather": "",
+  "s1_atmosphere": "",
+  "s1_lighting": "",
+  "s1_subj1_here": true,
+  "s1_subj1_action": "locomotion · walks slowly forward",
+  "s1_subj2_here": true,
+  "s1_subj2_action": "",
+  "s1_subj3_here": true,
+  "s1_subj3_action": "",
+  "s1_spk": "(none)",
+  "s1_lang": "English",
+  "s1_line": "",
+  "s1_extra": "",
+  "s2_cut": "3.0",
+  "s2_composition": "wide establishing shot",
+  "s2_motion": "(none)",
+  "s2_amp": "(default)",
+  "s2_speed": "(default)",
+  "s2_anchor": "(none)",
+  "s2_setting": "in a misty forest",
+  "s2_time_of_day": "",
+  "s2_weather": "",
+  "s2_atmosphere": "",
+  "s2_lighting": "",
+  "s2_subj1_here": true,
+  "s2_subj1_action": "",
+  "s2_subj2_here": true,
+  "s2_subj2_action": "",
+  "s2_subj3_here": true,
+  "s2_subj3_action": "",
+  "s2_spk": "(none)",
+  "s2_lang": "English",
+  "s2_line": "",
+  "s2_extra": "",
+  "s3_cut": "6.0",
+  "s3_composition": "wide establishing shot",
+  "s3_motion": "(none)",
+  "s3_amp": "(default)",
+  "s3_speed": "(default)",
+  "s3_anchor": "(none)",
+  "s3_setting": "in a misty forest",
+  "s3_time_of_day": "",
+  "s3_weather": "",
+  "s3_atmosphere": "",
+  "s3_lighting": "",
+  "s3_subj1_here": true,
+  "s3_subj1_action": "",
+  "s3_subj2_here": true,
+  "s3_subj2_action": "",
+  "s3_subj3_here": true,
+  "s3_subj3_action": "",
+  "s3_spk": "(none)",
+  "s3_lang": "English",
+  "s3_line": "",
+  "s3_extra": "",
+  "snd_ambient": "steady rain",
+  "snd_action_sfx": "",
+  "snd_human_nonverbal": "",
+  "exsnd": "",
+  "silent": false,
+  "mus_instrumentation": "solo piano",
+  "mus_tempo": "",
+  "mus_rhythm": "",
+  "mus_dynamics": "",
+  "nomus": false
+ },
+ "vary": [],
+ "summary": "ref2va · 5.17s · 1 shot(s) · 1 subject(s)",
+ "preview": "subject_definitions: <Subject 1>: the woman shown in <Picture 1>.\nsummary: [reference generation] A 5.2-second video in 1 shot(s) featuring <Subject 1>, in a misty forest, at dusk.\nretention_analysis: <Subject 1>: fully_preserved - <Subject",
+ "warnings": 0
+}""")
+BUILDER_OUT = [("prompt", "STRING"), ("length_frames", "INT"), ("duration_s", "FLOAT"), ("random_picks", "STRING"),
+               ("width", "INT"), ("height", "INT"), ("warnings", "STRING")]
+NOTE = ("Video and audio references: Load Video, Get Video Components and Load Audio start bypassed (purple). "
+        "When you have a file, pick it, select the nodes and press Ctrl+B to turn them on, then raise Videos or "
+        "Audio files on the builder's References tab. Reference videos should be 24 fps and 2-15 seconds.\n\n"
+        "The reference node numbers what is connected, in socket order: fill ref_image_0, ref_image_1, ... with "
+        "no gaps. A bypassed loader leaves its socket empty, so the references after it move up a number.")
+
+
+class Graph:
+    def __init__(self):
+        self.nodes, self.links = [], []
+
+    def node(self, type_, pos, size, inputs=(), outputs=(), widgets=None, mode=0, title=None, props=None):
+        """inputs: (name, type, widget_name or None, optional); outputs: (name, type)."""
+        ins = []
+        for name, typ, widget, optional in inputs:
+            i = {"name": name, "type": typ, "link": None}
+            if "." in name:
+                i["label"] = name.split(".", 1)[1]
+            if optional:
+                i["shape"] = 7
+            if widget:
+                i["widget"] = {"name": widget}
+            ins.append(i)
+        props = props if props is not None else {"cnr_id": "comfy-core", "ver": "0.47.0"}
+        n = {"id": len(self.nodes) + 1, "type": type_, "pos": list(pos), "size": list(size), "flags": {},
+             "order": len(self.nodes), "mode": mode, "inputs": ins,
+             "outputs": [{"name": nm, "type": typ, "links": []} for nm, typ in outputs],
+             "properties": {**props, "Node name for S&R": type_}, "widgets_values": widgets or []}
+        if title:
+            n["title"] = title
+        self.nodes.append(n)
+        return n
+
+    def link(self, src, out, dst, inp):
+        o = next(k for k, x in enumerate(src["outputs"]) if x["name"] == out)
+        t = next(k for k, x in enumerate(dst["inputs"]) if x["name"] == inp)
+        lid = len(self.links) + 1
+        self.links.append([lid, src["id"], o, dst["id"], t, src["outputs"][o]["type"]])
+        src["outputs"][o]["links"].append(lid)
+        dst["inputs"][t]["link"] = lid
+
+    def workflow(self):
+        return {"id": "8f3c6f1e-7a52-4c1b-9d3e-a3b000000001", "revision": 0,
+                "last_node_id": len(self.nodes), "last_link_id": len(self.links), "nodes": self.nodes,
+                "links": self.links, "groups": [], "config": {}, "extra": {"ds": {"scale": 0.6, "offset": [40, 60]}},
+                "version": 0.4}
+
+
+def model(kind, name):
+    return {"cnr_id": "comfy-core", "ver": "0.47.0", "models": [{"name": name, "url": HF + kind + "/" + name, "directory": kind}]}
+
+
+def build():
+    g = Graph()
+    unet = g.node("UNETLoader", (0, 0), (560, 90), outputs=[("MODEL", "MODEL")],
+                  widgets=["minimax_h3_ref2va_pruned_int8_convrot.safetensors", "default"],
+                  props=model("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"))
+    clip = g.node("CLIPLoader", (0, 130), (560, 110), outputs=[("CLIP", "CLIP")],
+                  widgets=["qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "minimax", "default"],
+                  props=model("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"))
+    vvae = g.node("VAELoader", (0, 280), (560, 60), outputs=[("VAE", "VAE")], widgets=["minimax_h3_video_vae_fp16.safetensors"],
+                  props=model("vae", "minimax_h3_video_vae_fp16.safetensors"))
+    avae = g.node("VAELoader", (0, 380), (560, 60), outputs=[("VAE", "VAE")], widgets=["minimax_h3_audio_vae_fp32.safetensors"],
+                  props=model("vae", "minimax_h3_audio_vae_fp32.safetensors"))
+    builder = g.node("H3PromptBuilderUI", (600, 0), (460, 420), inputs=[("length", "INT", None, True)], outputs=BUILDER_OUT,
+                     widgets=[json.dumps(STATE, ensure_ascii=False), 0, "randomize", "random (seed picks, uses weights)", "warn"],
+                     title="MiniMax H3 Prompt Builder", props={"aux_id": "smas296-art/vigilant-waffle"})
+    image = g.node("LoadImage", (600, 460), (300, 330), outputs=[("IMAGE", "IMAGE"), ("MASK", "MASK")],
+                   widgets=["your_subject.png", "image"], title="Load Image (Picture 1)")
+    video = g.node("LoadVideo", (600, 830), (300, 330), outputs=[("VIDEO", "VIDEO")], widgets=["your_video.mp4", "image"], mode=4)
+    parts = g.node("GetVideoComponents", (940, 830), (240, 130), inputs=[("video", "VIDEO", None, False)],
+                   outputs=[("images", "IMAGE"), ("audio", "AUDIO"), ("fps", "FLOAT"), ("bit_depth", "COMBO"),
+                            ("color_space", "COMBO")], mode=4)
+    audio = g.node("LoadAudio", (940, 1000), (300, 140), outputs=[("AUDIO", "AUDIO")], widgets=["your_audio.wav", ""], mode=4)
+    g.node("Note", (1220, 830), (420, 260), widgets=[NOTE], title="Video and audio references", props={})
+    ref = g.node("MiniMaxH3ReferenceToVideo", (1220, 0), (320, 330),
+                 inputs=[("clip", "CLIP", None, False), ("vae", "VAE", None, True), ("audio_vae", "VAE", None, True),
+                         ("ref_images.ref_image_0", "IMAGE", None, True), ("ref_images.ref_image_1", "IMAGE", None, True),
+                         ("ref_videos.ref_video_0", "IMAGE", None, True),
+                         ("ref_video_audios.ref_video_audio_0", "AUDIO", None, True),
+                         ("ref_audios.ref_audio_0", "AUDIO", None, True),
+                         ("prompt", "STRING", "prompt", False), ("width", "INT", "width", False),
+                         ("height", "INT", "height", False), ("length", "INT", "length", False)],
+                 outputs=[("positive", "CONDITIONING"), ("LATENT", "LATENT")], widgets=["", 1344, 768, 124, "match"])
+    noise = g.node("RandomNoise", (1580, 0), (300, 90), outputs=[("NOISE", "NOISE")], widgets=[0, "randomize"])
+    guider = g.node("BasicGuider", (1580, 130), (300, 50), inputs=[("model", "MODEL", None, False),
+                                                                   ("conditioning", "CONDITIONING", None, False)],
+                    outputs=[("GUIDER", "GUIDER")])
+    sampler = g.node("KSamplerSelect", (1580, 220), (300, 60), outputs=[("SAMPLER", "SAMPLER")], widgets=["res_multistep"])
+    sched = g.node("BasicScheduler", (1580, 320), (300, 110), inputs=[("model", "MODEL", None, False)],
+                   outputs=[("SIGMAS", "SIGMAS")], widgets=["simple", 20, 1])
+    sca = g.node("SamplerCustomAdvanced", (1920, 0), (280, 130),
+                 inputs=[("noise", "NOISE", None, False), ("guider", "GUIDER", None, False), ("sampler", "SAMPLER", None, False),
+                         ("sigmas", "SIGMAS", None, False), ("latent_image", "LATENT", None, False)],
+                 outputs=[("output", "LATENT"), ("denoised_output", "LATENT")])
+    dec = g.node("VAEDecode", (2240, 0), (220, 50), inputs=[("samples", "LATENT", None, False), ("vae", "VAE", None, False)],
+                 outputs=[("IMAGE", "IMAGE")])
+    deca = g.node("VAEDecodeAudio", (2240, 90), (220, 50), inputs=[("samples", "LATENT", None, False), ("vae", "VAE", None, False)],
+                  outputs=[("AUDIO", "AUDIO")])
+    make = g.node("CreateVideo", (2240, 180), (270, 150), inputs=[("images", "IMAGE", None, False), ("audio", "AUDIO", None, True)],
+                  outputs=[("VIDEO", "VIDEO")], widgets=[24, 8, "sRGB", "none"])
+    save = g.node("SaveVideo", (2240, 370), (420, 330), inputs=[("video", "VIDEO", None, False)],
+                  widgets=["video/MiniMax_H3", "auto", "auto", "auto"])
+
+    for a, o, b, i in [(builder, "prompt", ref, "prompt"), (builder, "length_frames", ref, "length"),
+                       (builder, "width", ref, "width"), (builder, "height", ref, "height"),
+                       (clip, "CLIP", ref, "clip"), (vvae, "VAE", ref, "vae"), (avae, "VAE", ref, "audio_vae"),
+                       (image, "IMAGE", ref, "ref_images.ref_image_0"), (video, "VIDEO", parts, "video"),
+                       (parts, "images", ref, "ref_videos.ref_video_0"),
+                       (parts, "audio", ref, "ref_video_audios.ref_video_audio_0"),
+                       (audio, "AUDIO", ref, "ref_audios.ref_audio_0"),
+                       (unet, "MODEL", guider, "model"), (unet, "MODEL", sched, "model"),
+                       (ref, "positive", guider, "conditioning"), (noise, "NOISE", sca, "noise"),
+                       (guider, "GUIDER", sca, "guider"), (sampler, "SAMPLER", sca, "sampler"),
+                       (sched, "SIGMAS", sca, "sigmas"), (ref, "LATENT", sca, "latent_image"),
+                       (sca, "output", dec, "samples"), (vvae, "VAE", dec, "vae"),
+                       (sca, "output", deca, "samples"), (avae, "VAE", deca, "vae"),
+                       (dec, "IMAGE", make, "images"), (deca, "AUDIO", make, "audio"), (make, "VIDEO", save, "video")]:
+        g.link(a, o, b, i)
+    return g.workflow()
+
+
+if __name__ == "__main__":
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w", encoding="utf-8") as f:
+        json.dump(build(), f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    print("wrote", os.path.relpath(OUT, ROOT))
