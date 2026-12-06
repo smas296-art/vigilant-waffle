@@ -139,9 +139,15 @@ def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
 
+def align_frames(n):
+    """ComfyUI's align_frame_count(max(5, n)): round up to the model's 17k+5 frame grid."""
+    n = max(5, int(n))
+    return n + (5 - n % 17) % 17
+
+
 def snap_len(n):
-    k = max(1, int((n - 5) / 17.0 + 0.5))
-    return min(17 * k + 5, 481)
+    """The custom length box: round up like ComfyUI, kept within 22..481 frames."""
+    return min(max(align_frames(n), 22), 481)
 
 
 def strip(v):
@@ -262,6 +268,7 @@ class H3PromptBuilder:
             opt[f"video{k}_soundtrack"] = (SOUNDTRACK,)
         for n in range(3, MAX_AUDIOS + 1):
             opt[f"audio{n}_role"] = (AUDIO_ROLES,)
+        opt["length"] = ("INT", {"forceInput": True})  # socket only (e.g. from a duration expression); last so saved links keep slots
         return {"required": req, "optional": opt}
 
     RETURN_TYPES = ("STRING", "INT", "FLOAT", "STRING", "INT", "INT", "STRING")
@@ -395,8 +402,13 @@ class H3PromptBuilder:
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
 
         # size and length
+        wired = kw.pop("length", None)
         frames = LENGTHS.get(length_frames)
-        if frames is None:
+        if wired is not None:
+            kw.pop("custom_length", None)
+            frames = align_frames(wired)
+            notes.append((False, f"Length comes from the length input: {frames} frames."))
+        elif frames is None:
             want = int(kw.pop("custom_length", 124))
             frames = snap_len(want)
             if frames != want:
@@ -410,6 +422,8 @@ class H3PromptBuilder:
             if wh != (cw, ch):
                 notes.append((False, f"Custom size {cw}×{ch} snapped to {wh[0]}×{wh[1]} (sizes must be multiples of 32)."))
         width, height = wh
+        if frames > 362:
+            notes.append((False, "Longer than H3's trained range (~124–362 frames); untested."))
         dur = frames / FPS
         ms = c["subjects"]["max_subjects"]
         ref = mode == "ref2va"

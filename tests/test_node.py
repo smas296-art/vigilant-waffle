@@ -17,6 +17,8 @@ def defaults():
         else:
             kw[k] = spec_[1].get("default")
     for k, spec_ in it["optional"].items():
+        if len(spec_) > 1 and spec_[1].get("forceInput"):
+            continue  # a socket with no widget: ComfyUI sends nothing unless it's connected
         kw[k] = spec_[0][0] if isinstance(spec_[0], list) else spec_[1]["default"]
     return kw
 
@@ -260,8 +262,8 @@ def test_custom_size_and_length_snap():
     out = run(aspect="custom", custom_width=1350, custom_height=770,
               length=m.CUSTOM_LEN, custom_length=200)
     assert (out[4], out[5]) == (1344, 768)
-    assert out[1] == 192 and (out[1] - 5) % 17 == 0, out[1]
-    assert "snapped to 1344×768" in out[6] and "snapped to 192" in out[6]
+    assert out[1] == 209 and (out[1] - 5) % 17 == 0, out[1]
+    assert "snapped to 1344×768" in out[6] and "snapped to 209" in out[6]
     for n in range(22, 482):
         assert (m.snap_len(n) - 5) % 17 == 0 and m.snap_len(n) <= 481
 

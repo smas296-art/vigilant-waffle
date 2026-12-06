@@ -35,6 +35,8 @@ def classic_defaults():
     it = core.H3PromptBuilder.INPUT_TYPES()
     kw, randomizable = {}, set()
     for k, spec in list(it["required"].items()) + list(it["optional"].items()):
+        if len(spec) > 1 and isinstance(spec[1], dict) and spec[1].get("forceInput"):
+            continue  # socket-only input: absent unless connected
         if isinstance(spec[0], list):
             opts = spec[1] if len(spec) > 1 else {}
             kw[k] = opts.get("default", spec[0][0])
@@ -102,7 +104,8 @@ class H3PromptBuilderUI:
         classic = core.H3PromptBuilder.INPUT_TYPES()["required"]
         return {"required": {"builder_state": ("STRING", {"default": "{}"}),
                              "seed": classic["seed"], "pick_mode": classic["pick_mode"],
-                             "check_level": classic["check_level"]}}
+                             "check_level": classic["check_level"]},
+                "optional": {"length": ("INT", {"forceInput": True})}}
 
     RETURN_TYPES = core.H3PromptBuilder.RETURN_TYPES
     RETURN_NAMES = core.H3PromptBuilder.RETURN_NAMES
@@ -113,7 +116,7 @@ class H3PromptBuilderUI:
     def IS_CHANGED(cls, **kw):
         return core.H3PromptBuilder.IS_CHANGED(**kw)
 
-    def run(self, builder_state, seed, pick_mode, check_level):
+    def run(self, builder_state, seed, pick_mode, check_level, length=None):
         try:
             state = json.loads(builder_state or "{}")
         except json.JSONDecodeError:
@@ -122,6 +125,8 @@ class H3PromptBuilderUI:
             raise ValueError(BAD_JSON)
         mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg())
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
+        if length is not None:
+            kw["length"] = length
         out = list(core.H3PromptBuilder().build(mode, label, shots, **kw))
         if notes:
             lines = "\n".join("- " + n for n in notes)

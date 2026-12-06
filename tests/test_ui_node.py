@@ -40,8 +40,8 @@ def test_ids_are_mapped():
 
 
 def test_custom_length_from_ui():
-    out = run(st({"customLen": "200"}, {"lenMode": "custom", "len": 192}))
-    assert out[1] == 192
+    out = run(st({"customLen": "200"}, {"lenMode": "custom", "len": 209}))
+    assert out[1] == 209
 
 
 def test_vary_makes_fields_random():
