@@ -62,7 +62,9 @@ def test_builder_node_widgets_match():
     assert known_widgets()["H3PromptBuilderUI"] == list(req)
     assert [(o["name"], o["type"]) for o in b[0]["outputs"]] == list(zip(UI.RETURN_NAMES, UI.RETURN_TYPES))
     assert [(i["name"], i["type"]) for i in b[0]["inputs"]] == [("length", "INT")]
-    assert wv[2] in ("fixed", "increment", "decrement", "randomize")
+    # "fixed": with nothing set to vary, a changing seed would still change the builder's inputs on every queue,
+    # and ComfyUI's cache would then re-run the H3 node's 32B text encode and reference encodes each time.
+    assert wv[2] == "fixed", wv[2]
     assert wv[3] in req["pick_mode"][0] and wv[4] in req["check_level"][0]
     state = json.loads(wv[0])
     assert state["ui"]["mode"] == "ref2va" and state["vals"]["pic1_role"] == "subject definition"

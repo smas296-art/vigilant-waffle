@@ -16,7 +16,7 @@ Both produce exactly the same prompt for the same settings.
 - **All five modes.** `t2va`, `i2va`, `fl2va` and `l2va` produce the alignment line (where the mode has one) plus `integrated_multimodal_description`, `overall_soundscape` and `non_diegetic_music`. `ref2va` (full reference) produces the six-section format: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`.
 - **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that.
 - **Shots.** Up to 3 shots, each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions (setting, time of day, weather, atmosphere, lighting), per-subject actions, dialogue and free text.
-- **References.** Up to 10 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 4 videos (each with an optional soundtrack) and 4 audio files, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
+- **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
 - **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length, and a soundscape over 4 sentences, always stop the run.
 - **Size, length and embeddings.** Aspect presets in multiples of 32, a custom size that snaps to 32, a custom length that rounds up to 17k+5 frames the same way ComfyUI does, an optional `length` socket for your own duration maths, and a dropdown of the style embeddings in `models/embeddings/`.
 - **Your own options.** Every list lives in `prompt_options.json`. Edit it and press **R** in ComfyUI to refresh the dropdowns.
@@ -67,7 +67,7 @@ Pick the H3 node by mode:
 | `i2va` (first frame) | **MiniMax H3 Image to Video** | `first_frame` = `<Picture 1>` |
 | `fl2va` (first + last) | **MiniMax H3 Image to Video** | `first_frame` = `<Picture 1>`, `last_frame` = `<Picture 2>` |
 | `l2va` (last frame) | **MiniMax H3 Image to Video** | `last_frame` = `<Picture 1>` |
-| `ref2va` (full reference) | **MiniMax H3 Reference to Video** | `ref_image_0` … `ref_image_9` |
+| `ref2va` (full reference) | **MiniMax H3 Reference to Video** | `ref_image_0` … `ref_image_8` |
 
 Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size.
 
@@ -90,9 +90,9 @@ Two things shift the numbers:
 
 If a video's soundtrack is set to "(none)" in the editor, leave its `ref_video_audio_` socket empty, or the node will number that soundtrack anyway.
 
-**The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so in `warnings`. H3 was trained on roughly 124–362 frames, so longer clips get a note.
+**The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so on the node face, in the editor and in `warnings`. Shot cut times are still the ones you set in the editor, so if the connected length differs from the editor's, `warnings` names both. H3 was trained on roughly 124–362 frames, so longer clips get a note.
 
-**Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
+**Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). The builder's `seed` is set to `fixed` so ComfyUI can reuse the text encoding when the prompt hasn't changed; switch it to `increment` or `randomize` once you mark fields to vary. `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
 
 ## Outputs
 

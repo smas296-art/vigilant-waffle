@@ -13,9 +13,9 @@ soundtracks, standalone audio), although they don't have video/audio files yet.
 ## Facts this rests on (ComfyUI v0.47.0 source)
 
 - `MiniMaxH3ReferenceToVideo` inputs: `prompt` (STRING), `width`/`height` (INT, step 32), `length` (INT, 5–3600,
-  "trained range is ~124-362"), `ref_image_size`, Autogrow `ref_images` (`ref_image_0`…`ref_image_9`),
-  `ref_videos` (`ref_video_0`…`3`, IMAGE frames, 24 fps, 2–15 s), `ref_video_audios` (`ref_video_audio_0`…`3`,
-  soundtrack of the same-numbered video), `ref_audios` (`ref_audio_0`…`3`).
+  "trained range is ~124-362"), `ref_image_size`, Autogrow `ref_images` (`ref_image_0`…`ref_image_8`: TemplatePrefix max=9 names `range(max)`),
+  `ref_videos` (`ref_video_0`…`2`, IMAGE frames, 24 fps, 2–15 s), `ref_video_audios` (`ref_video_audio_0`…`2`,
+  soundtrack of the same-numbered video), `ref_audios` (`ref_audio_0`…`2`). (Corrected after the final review: the first draft said 0…9 and 0…3.)
 - Presentation order and labels (`nodes_minimax_h3.py`, `minimax.py` tokenizer): connected images in socket order
   → `<Picture 1..>` (empty or bypassed sockets are skipped, so later pictures move up); then each video in order,
   its soundtrack (if connected) taking the next `<Audio j>` **before** its `<Video k>`; then standalone audio
@@ -31,7 +31,7 @@ soundtracks, standalone audio), although they don't have video/audio files yet.
 
 ## Goals
 
-- References mirror the node: up to 10 pictures, 4 videos (each with an optional soundtrack), 4 standalone audio.
+- References mirror the node: up to 9 pictures, 3 videos (each with an optional soundtrack), 3 standalone audio.
   Labels are computed with the node's rule, and each card says which socket to plug into.
 - Subject "source" and shot "frame anchor" offer every picture/video in use.
 - Length snaps up like ComfyUI; lengths over 362 frames get a non-blocking note.
@@ -48,11 +48,11 @@ soundtracks, standalone audio), although they don't have video/audio files yet.
 ## Design
 
 **One data model for builder state and classic inputs** (no counts stored; "in use" = role isn't `(unused)`):
-- `pic1_role`…`pic10_role` (existing roles; ids 1–4 unchanged).
-- `video1_role`…`video4_role` (existing roles); `video{k}_soundtrack`: `(none)` or a retention
+- `pic1_role`…`pic9_role` (existing roles; ids 1–4 unchanged).
+- `video1_role`…`video3_role` (existing roles); `video{k}_soundtrack`: `(none)` or a retention
   (`fully_copy`, `partially_copy`, `reference`, `weak_reference`).
-- `audio1_role`…`audio4_role`: standalone audio slots = `ref_audio_0..3` (ids 1–2 unchanged).
-- Subject `source`: `(none)`, `Picture 1..10`, `Video 1..4`. Shot `anchor`: `(none)`, `Picture 1..10`.
+- `audio1_role`…`audio3_role`: standalone audio slots = `ref_audio_0..2` (ids 1–2 unchanged).
+- Subject `source`: `(none)`, `Picture 1..9`, `Video 1..3`. Shot `anchor`: `(none)`, `Picture 1..9`.
 
 **Labels:** `<Picture n>` = picture slot n; `<Video k>` = video slot k; `<Audio j>` numbered over in-use
 soundtracks (video order) first, then in-use standalone slots. Old states (no soundtracks) keep their labels.
@@ -61,13 +61,13 @@ leave no gaps". retention_analysis order: subjects, style pictures, frame anchor
 and its soundtrack line, then standalone audio — today's wording for existing cases is unchanged; a soundtrack
 line reads `<Audio j>: r - <Audio j> (the soundtrack of <Video k>) …`.
 
-**Builder References tab:** count selectors (Pictures 0–10, Videos 0–4, Audio 0–4) show that many cards; each card
+**Builder References tab:** count selectors (Pictures 0–9, Videos 0–3, Audio 0–3) show that many cards; each card
 shows its label and socket (`ref_image_{n-1}`, `ref_video_{k-1}` + `ref_video_audio_{k-1}`, `ref_audio_{j-1}`);
 lowering a count sets the hidden slots to `(unused)`. On load the counts come from the highest slot in use.
 In i2va/fl2va/l2va the cards keep today's First/Last meaning; video/audio cards are dimmed outside ref2va.
 
-**Classic node:** new widgets appended at the end of `optional`, in this order: `pic5_role`…`pic10_role`,
-`video2_role`…`video4_role`, `video1_soundtrack`…`video4_soundtrack`, `audio3_role`, `audio4_role`; `PICS` and
+**Classic node:** new widgets appended at the end of `optional`, in this order: `pic5_role`…`pic9_role`,
+`video2_role`…`video3_role`, `video1_soundtrack`…`video3_soundtrack`, `audio3_role`; `PICS` and
 `SOURCES` widen. Old workflows load with the new widgets at their defaults.
 
 **Length:** `snap_len(n)` = round up to 17k+5, at least 22, at most 481 for the custom box. Optional `length`

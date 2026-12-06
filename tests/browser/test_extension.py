@@ -148,6 +148,23 @@ def test_editor_url_busts_cache(page, base):
     assert "embedded=1" in src and "&v=" in src, src
 
 
+WIRED = "length from the length input"
+
+
+def test_face_and_editor_show_wired_length(page, base):
+    load(page, base)
+    page.evaluate(f"window.n=createNode(); n.configure({{widgets_values:[{json.dumps(json.dumps(SAVED))},0,'x','warn']}})")
+    assert WIRED not in face(page)
+    # LiteGraph: onConnectionsChange(NodeSlotType.INPUT = 1, slot, connected, link, input)
+    page.evaluate("n.inputs[0].link=7; n.onConnectionsChange?.(1,0,true,{id:7},n.inputs[0])")
+    assert WIRED in face(page)
+    page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    assert "length input is connected" in fr.evaluate("document.getElementById('lenInfo').textContent")
+    page.evaluate("n.inputs[0].link=null; n.onConnectionsChange?.(1,0,false,null,n.inputs[0])")
+    assert WIRED not in face(page)
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     root = site()

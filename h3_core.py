@@ -24,9 +24,10 @@ AMPS = ["(default)", "small", "large"]
 SPEEDS = ["(default)", "slow", "fast"]
 SPEAKERS = ["(none)", "S1", "S2", "S3", "S1,S2"]
 # --- reference handling: mirrors ComfyUI's MiniMaxH3ReferenceToVideo (v0.47.0) ---
-# ref_image_0..9 -> <Picture 1..10>; ref_video_0..3 -> <Video 1..4>; a video's soundtrack (ref_video_audio_k)
-# takes the next <Audio j> before standalone audio (ref_audio_0..3) continues the count.
-MAX_PICS, MAX_VIDEOS, MAX_AUDIOS = 10, 4, 4
+# Autogrow TemplatePrefix(max=9/3/3/3) names its sockets f"{prefix}{i}" for i in range(max), so:
+# ref_image_0..8 -> <Picture 1..9>; ref_video_0..2 -> <Video 1..3>; a video's soundtrack (ref_video_audio_k)
+# takes the next <Audio j> before standalone audio (ref_audio_0..2) continues the count.
+MAX_PICS, MAX_VIDEOS, MAX_AUDIOS = 9, 3, 3
 PICS = ["(none)"] + [f"Picture {n}" for n in range(1, MAX_PICS + 1)]
 PIC_ROLES = ["(unused)", "frame anchor", "subject definition", "style reference", "reference sheet (multi-panel)"]
 RETENTION = ["fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference"]
@@ -404,17 +405,19 @@ class H3PromptBuilder:
         # size and length
         wired = kw.pop("length", None)
         frames = LENGTHS.get(length_frames)
-        if wired is not None:
-            kw.pop("custom_length", None)
-            frames = align_frames(wired)
-            notes.append((False, f"Length comes from the length input: {frames} frames."))
-        elif frames is None:
+        if frames is None:
             want = int(kw.pop("custom_length", 124))
             frames = snap_len(want)
-            if frames != want:
+            if frames != want and wired is None:
                 notes.append((False, f"Custom length {want} snapped to {frames} frames (lengths must be 17k+5)."))
         else:
             kw.pop("custom_length", None)
+        if wired is not None:
+            own, frames = frames, align_frames(wired)
+            msg = f"Length comes from the length input: {frames} frames."
+            if own != frames:  # cut times were typed against the node's own length
+                msg += f" This node's own length is {own} frames, and shot cut times were placed for that length."
+            notes.append((False, msg))
         wh = ASPECTS.get(kw.pop("aspect", next(iter(ASPECTS))))
         cw, ch = int(kw.pop("custom_width", 1344)), int(kw.pop("custom_height", 768))
         if wh is None:

@@ -38,6 +38,14 @@ def test_length_socket_overrides_editor():
     assert out[1] == 124 and out[2] == 5.17
 
 
+def test_wired_length_note_names_the_editor_length():
+    w = ui_run(state(length=243), length=481)[6]
+    assert ("Length comes from the length input: 481 frames. This node's own length is 243 frames, and shot cut times "
+            "were placed for that length.") in w, w
+    w = ui_run(state(length=124), length=120)[6]
+    assert "Length comes from the length input: 124 frames." in w and "own length" not in w, w
+
+
 def test_long_lengths_note():
     assert NOTE in t.run(length="481 (~20.04s)")[6]
     assert NOTE not in t.run(length="362 (~15.08s)")[6]

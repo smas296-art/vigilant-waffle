@@ -18,6 +18,7 @@ function addStyle() {
 .h3pb-face:hover{border-color:#2dd4bf}
 .h3pb-face .h3pb-s{font-weight:600}
 .h3pb-face .h3pb-w{color:#f0b429;font-weight:600;margin-left:6px}
+.h3pb-face .h3pb-l{color:#5eead4;font-weight:600}
 .h3pb-face .h3pb-p{opacity:.72;margin-top:4px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .h3pb-face .h3pb-e{opacity:.72;font-style:italic}
@@ -46,6 +47,9 @@ function el(tag, cls, text) {
   return e;
 }
 
+// The optional length socket wins over the saved length (h3_core.build), so say so where the user looks.
+const lengthWired = node => !!node.inputs?.some(i => i.name === "length" && i.link != null);
+
 function paintFace(node) {
   const face = node.__h3pb?.face;
   if (!face) return;
@@ -54,6 +58,7 @@ function paintFace(node) {
   if (!s.vals || !Object.keys(s.vals).length) return face.replaceChildren(el("div", "h3pb-e", "Open the editor to set things up."));
   const head = el("div", "h3pb-s", s.summary || "Saved settings");
   const n = Number(s.warnings) || 0;
+  if (lengthWired(node)) head.append(el("span", "h3pb-l", " · length from the length input"));
   if (n > 0) head.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
   face.replaceChildren(head, el("div", "h3pb-p", s.preview || ""));
 }
@@ -144,7 +149,8 @@ function openEditor(node) {
     const m = e.data;
     if (m.type === "h3pb:ready") {
       const [config, embeddings] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", [])]);
-      ask({ type: "h3pb:init", config, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [] });
+      ask({ type: "h3pb:init", config, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
+             lengthWired: lengthWired(node) });
       frame.contentWindow?.focus();
     } else if (m.type === "h3pb:save" && m.state) {
       writeState(node, JSON.stringify(m.state));
@@ -169,6 +175,12 @@ app.registerExtension({
     nodeType.prototype.onNodeCreated = function () {
       const r = created?.apply(this, arguments);
       setup(this);
+      return r;
+    };
+    const connections = nodeType.prototype.onConnectionsChange;
+    nodeType.prototype.onConnectionsChange = function (type) {
+      const r = connections?.apply(this, arguments);
+      if (type === 1) paintFace(this); // NodeSlotType.INPUT: the length socket may have been (dis)connected
       return r;
     };
     const configured = nodeType.prototype.onConfigure;

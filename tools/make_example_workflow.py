@@ -35,19 +35,15 @@ STATE = json.loads(r"""{
   "pic7_role": "(unused)",
   "pic8_role": "(unused)",
   "pic9_role": "(unused)",
-  "pic10_role": "(unused)",
   "video1_role": "(unused)",
   "video1_soundtrack": "(none)",
   "video2_role": "(unused)",
   "video2_soundtrack": "(none)",
   "video3_role": "(unused)",
   "video3_soundtrack": "(none)",
-  "video4_role": "(unused)",
-  "video4_soundtrack": "(none)",
   "audio1_role": "(unused)",
   "audio2_role": "(unused)",
   "audio3_role": "(unused)",
-  "audio4_role": "(unused)",
   "task_1": "reference generation",
   "task_2": "(none)",
   "matchType": true,
@@ -218,7 +214,7 @@ def build():
     avae = g.node("VAELoader", (0, 380), (560, 60), outputs=[("VAE", "VAE")], widgets=["minimax_h3_audio_vae_fp32.safetensors"],
                   props=model("vae", "minimax_h3_audio_vae_fp32.safetensors"))
     builder = g.node("H3PromptBuilderUI", (600, 0), (460, 420), inputs=[("length", "INT", None, True)], outputs=BUILDER_OUT,
-                     widgets=[json.dumps(STATE, ensure_ascii=False), 0, "randomize", "random (seed picks, uses weights)", "warn"],
+                     widgets=[json.dumps(STATE, ensure_ascii=False), 0, "fixed", "random (seed picks, uses weights)", "warn"],
                      title="MiniMax H3 Prompt Builder", props={"aux_id": "smas296-art/vigilant-waffle"})
     image = g.node("LoadImage", (600, 460), (300, 330), outputs=[("IMAGE", "IMAGE"), ("MASK", "MASK")],
                    widgets=["your_subject.png", "image"], title="Load Image (Picture 1)")

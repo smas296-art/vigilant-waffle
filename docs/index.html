@@ -566,7 +566,7 @@ const DEF={
 };
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
 const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"],SPK=["(none)","S1","S2","S3","S1,S2"];
-const NP=10,NV=4,NA=4,upto=(n,f)=>Array.from({length:n},(_,k)=>f(k+1));
+const NP=9,NV=3,NA=3,upto=(n,f)=>Array.from({length:n},(_,k)=>f(k+1));
 const PICS=["(none)"].concat(upto(NP,n=>"Picture "+n));
 const PIC_ROLES=["(unused)","frame anchor","subject definition","style reference","reference sheet (multi-panel)"];
 const RET=["fully_preserved","partially_preserved","attribute_transfer","weak_reference"];
@@ -581,8 +581,9 @@ const TABS=[["clip","Clip"],["refs","References"],["subjects","Subjects"],["shot
 const MODE_NOTE={t2va:"Text only: no reference images. Each subject is described in full the first time it appears.",i2va:"First frame: <Picture 1> is the opening frame. Subject 1 is referenced from it, so only its state and prop are added.",fl2va:"First + last: <Picture 1> and <Picture 2> are the first and last frames. One shot is the default.",l2va:"Last frame: <Picture 1> is the final frame, and the last shot ends on it.",ref2va:"Full reference: the six-section format. Subjects, pictures, video and audio get labels and retention markers."};
 /* Which socket each picture goes to outside Full reference (MiniMax H3 Image to Video). */
 const FRAMES={t2va:{},i2va:{1:"first_frame"},fl2va:{1:"first_frame",2:"last_frame"},l2va:{1:"last_frame"},ref2va:{}};
-/* How many pictures/videos/audio files are plugged into the reference node. Not saved: on load it comes from
-   the highest slot in use, and a newly shown slot gets a default role so "shown" and "in use" stay the same. */
+/* How many pictures/videos/audio files are plugged into the reference node. Not saved: whenever a state is
+   loaded (open, undo, reset, presets, history) it comes from the highest slot in use, and a newly shown slot
+   gets a default role so "shown" and "in use" stay the same. */
 let refs={pics:0,videos:0,audios:0};
 const REF_MAX={pics:NP,videos:NV,audios:NA},DEF_ROLE={pics:"subject definition",videos:"structure reference",audios:"reference"};
 const TYPEI={human:"person",animal:"paw","creature/robot":"robot","object/vehicle":"box",crowd:"crowd"};
@@ -628,7 +629,7 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
-let stale=new Map(),EMB_LIST=[],LOADED="";
+let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},LEN_WIRED=false;
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
 const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
@@ -684,11 +685,11 @@ function setRefCount(k,c){const max=REF_MAX[k];c=Math.min(Math.max(Math.trunc(+c
     else if(n>refs[k]&&e.value==="(unused)")e.value=DEF_ROLE[k]}
   refs[k]=c;const s=$("cnt_"+k);if(s)s.value=String(c)}
 function derivedCounts(){const top=(max,f)=>range(max).filter(f).pop()||0,
-    src=range(cfg.subjects.max_subjects).map(j=>v(`subj${j}_source`)),anc=range(cfg.max_shots).map(i=>v(`s${i}_anchor`));
+    src=range(cfg.subjects.max_subjects).map(j=>v(`subj${j}_source`)),anc=range(Math.min(ui.shots,cfg.max_shots)).map(i=>v(`s${i}_anchor`));
   return{pics:top(NP,n=>inUse(`pic${n}_role`)||src.includes("Picture "+n)||anc.includes("Picture "+n)),
     videos:top(NV,k=>inUse(`video${k}_role`)||v(`video${k}_soundtrack`)!=="(none)"||src.includes("Video "+k)),
     audios:top(NA,a=>inUse(`audio${a}_role`))}}
-function syncCounts(){const d=derivedCounts();for(const k in refs){refs[k]=Math.max(refs[k],d[k]);const s=$("cnt_"+k);if(s)s.value=String(refs[k])}}
+function syncCounts(){const d=derivedCounts();for(const k in refs){refs[k]=d[k];const s=$("cnt_"+k);if(s)s.value=String(refs[k])}}
 /* <Audio j> the way the reference node numbers them: in-use videos' soundtracks first, then in-use audio slots (h3_core.ref_labels). */
 function refLabels(){const st={},au={};let j=0;
   for(const k of range(NV))if(inUse(`video${k}_role`)&&v(`video${k}_soundtrack`)!=="(none)")st[k]=++j;
@@ -928,7 +929,7 @@ function render(){
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"");
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(LEN_WIRED?" This node's length input is connected, so the clip length comes from there; shot cut times are placed for the length set here.":"");
   $("customLenRow").hidden=ui.lenMode!=="custom";const cust=!ASPECTS[v("aspect")];$("cwF").hidden=!cust;$("chF").hidden=!cust;
   const fr=FRAMES[mode],u=Object.keys(fr).map(Number),vis=Math.max(refs.pics,0,...u),L=refLabels();
   for(const p of range(NP)){const on=ref?inUse(`pic${p}_role`):!!fr[p],pl=$("picUse"+p);$("picCard"+p).hidden=p>vis;
@@ -956,6 +957,8 @@ function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);i
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));stale.set(k,x)}
     e.value=x};
+  /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */
+  for(const[k,x]of Object.entries(FRESH))if(!(k in s.vals))set(k,x);
   if("matchType" in s.vals)set("matchType",s.vals.matchType);
   for(const j of range(cfg.subjects.max_subjects)){set(`subj${j}_identity`,s.vals[`subj${j}_identity`]??"");filterSubj(j)}
   for(const[k,x]of Object.entries(s.vals))set(k,x);
@@ -979,7 +982,7 @@ function shuffleCore(scope){
 function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${locks.size} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
-function onCfg(){try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
+function onCfg(){try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();FRESH=getState().vals;setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
 
 /* ---------- drawer: batch, presets, history, shortcuts ---------- */
 function openDrawer(t){ui.dtab=t;$("drawer").classList.add("on");$("scrim").classList.add("on");paintDrawer();setTimeout(()=>$("dclose").focus(),50)}
@@ -1101,7 +1104,7 @@ function cleanState(st){
     vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[]};
 }
 function start(state){
-  refs={pics:0,videos:0,audios:0};buildChrome();build();
+  refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary})}
   else{/* worked example so the output isn't empty */
@@ -1130,7 +1133,7 @@ if(EMBED){
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
-    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;start(m.state);setEmbeddings(m.embeddings)}
+    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;LEN_WIRED=!!m.lengthWired;start(m.state);setEmbeddings(m.embeddings)}
     else if(m.type==="h3pb:requestClose")requestClose()});
   parent.postMessage({type:"h3pb:ready"},"*");
 }else start(null);

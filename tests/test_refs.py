@@ -9,8 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = json.load(open(os.path.join(HERE, "data", "baseline_8573c1c.json"), encoding="utf-8"))
 WOMAN = t.opt("identity", "woman")
 FOX = t.opt("identity", "red fox")
-APPENDED = ([f"pic{n}_role" for n in range(5, 11)] + [f"video{k}_role" for k in range(2, 5)] +
-            [f"video{k}_soundtrack" for k in range(1, 5)] + ["audio3_role", "audio4_role"])
+APPENDED = ([f"pic{n}_role" for n in range(5, 10)] + [f"video{k}_role" for k in range(2, 4)] +
+            [f"video{k}_soundtrack" for k in range(1, 4)] + ["audio3_role"])
 
 
 def ref(**over):
@@ -39,12 +39,24 @@ def test_labels_soundtrack_first():
     assert "<Audio 1>: fully_copy" in without and "<Audio 2>: weak_reference" in without
 
 
-def test_ten_pictures_and_four_videos():
-    over = {f"pic{n}_role": "subject definition" for n in range(1, 11)}
-    over.update({f"video{k}_role": "structure reference" for k in range(1, 5)})
-    p = ref(subj1_identity=WOMAN, subj1_source="Picture 10", video4_soundtrack="reference", **over)[0]
-    assert "<Picture 10>" in p and "<Video 4>" in p, p
-    assert "<Audio 1>: reference - <Audio 1> (the soundtrack of <Video 4>) guides the style and rhythm of the target audio." in p
+def test_reference_limits_match_comfyui():
+    # ComfyUI v0.47.0 MiniMaxH3ReferenceToVideo: Autogrow TemplatePrefix(max=9 / 3 / 3 / 3), and the socket names
+    # are f"{prefix}{i}" for i in range(max): ref_image_0..8, ref_video_0..2, ref_video_audio_0..2, ref_audio_0..2.
+    assert (m.MAX_PICS, m.MAX_VIDEOS, m.MAX_AUDIOS) == (9, 3, 3)
+    opt = m.H3PromptBuilder.INPUT_TYPES()["optional"]
+    assert "pic9_role" in opt and "pic10_role" not in opt
+    assert "video3_role" in opt and "video4_role" not in opt
+    assert "video3_soundtrack" in opt and "video4_soundtrack" not in opt
+    assert "audio3_role" in opt and "audio4_role" not in opt
+    assert m.SOURCES[-1] == "Video 3" and m.PICS[-1] == "Picture 9"
+
+
+def test_nine_pictures_and_three_videos():
+    over = {f"pic{n}_role": "subject definition" for n in range(1, 10)}
+    over.update({f"video{k}_role": "structure reference" for k in range(1, 4)})
+    p = ref(subj1_identity=WOMAN, subj1_source="Picture 9", video3_soundtrack="reference", **over)[0]
+    assert "<Picture 9>" in p and "<Video 3>" in p, p
+    assert "<Audio 1>: reference - <Audio 1> (the soundtrack of <Video 3>) guides the style and rhythm of the target audio." in p
 
 
 def test_gaps_warn():
@@ -68,8 +80,8 @@ def test_old_outputs_unchanged():
 
 def test_sources_and_anchors_list_all_slots():
     it = m.H3PromptBuilder.INPUT_TYPES()["required"]
-    assert it["subj1_source"][0] == ["(none)"] + [f"Picture {n}" for n in range(1, 11)] + [f"Video {k}" for k in range(1, 5)]
-    assert it["s1_anchor"][0] == ["(none)"] + [f"Picture {n}" for n in range(1, 11)]
+    assert it["subj1_source"][0] == ["(none)"] + [f"Picture {n}" for n in range(1, 10)] + [f"Video {k}" for k in range(1, 4)]
+    assert it["s1_anchor"][0] == ["(none)"] + [f"Picture {n}" for n in range(1, 10)]
 
 
 if __name__ == "__main__":

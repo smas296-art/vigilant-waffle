@@ -172,9 +172,56 @@ def test_old_state_opens_unchanged(page, base):
 
 def test_sources_list_all_slots(page, base):
     frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
-    assert fr.evaluate("$('subj1_source').options.length") == 15
-    assert fr.evaluate("$('s1_anchor').options.length") == 11
+    assert fr.evaluate("$('subj1_source').options.length") == 13  # (none), Picture 1-9, Video 1-3
+    assert fr.evaluate("$('s1_anchor').options.length") == 10
+    assert fr.evaluate("[$('cnt_pics').options.length,$('cnt_videos').options.length,$('cnt_audios').options.length]") == [10, 4, 4]
+    assert fr.evaluate("[!!$('pic10_role'),!!$('video4_role'),!!$('audio4_role')]") == [False, False, False]
     assert fr.evaluate("'cnt_pics' in getState().vals") is False
+
+
+NEW_KEYS = ("pic5_role","pic6_role","pic7_role","pic8_role","pic9_role","video2_role","video3_role",
+       "video1_soundtrack","video2_soundtrack","video3_soundtrack","audio3_role")
+
+
+def test_old_preset_reproduces_its_prompt(page, base):
+    """A preset or history entry saved before this branch has none of the new reference fields. Loading it must
+    give its own prompt, not keep whatever the session had in those fields."""
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last==='object'&&last.plain")
+    old = page.evaluate("""(newKeys)=>{const s=getState();for(const k of newKeys)delete s.vals[k];
+      s.ui.mode='ref2va';s.vals.subj1_source='Picture 1';s.vals.pic1_role='subject definition';s.locks=[];return s}""", list(NEW_KEYS))
+    page.evaluate("""()=>{setMode('ref2va');setRefCount('pics',6);$('pic6_role').value='style reference';
+      setRefCount('videos',2);$('video2_soundtrack').value='fully_copy';render()}""")
+    assert "<Picture 6>" in page.evaluate("last.plain")
+    page.evaluate("s=>setState(s)", old)
+    want = UI().run(json.dumps({"v": 1, "ui": old["ui"], "vals": old["vals"], "vary": []}), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
+    assert page.evaluate("last.plain") == want
+    assert page.evaluate("[refCount('pics'),refCount('videos'),refCount('audios')]") == [1, 0, 0]
+
+
+def test_undo_and_reset_restore_counts(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    assert fr.evaluate("refCount('videos')") == 0
+    fr.evaluate("setRefCount('videos',2);render()")
+    fr.wait_for_function("hi>0")  # the change reached the undo history
+    fr.evaluate("undo()")
+    assert fr.evaluate("[refCount('videos'),$('video1_role').value]") == [0, "(unused)"]
+    fr.evaluate("setRefCount('pics',3);render()")
+    fr.wait_for_function("hi>0")
+    frame.locator("#reset").click()
+    assert fr.evaluate("refCount('pics')") == 1
+
+
+def test_inactive_shot_anchor_opens_no_cards(page, base):
+    st = json.loads(json.dumps(REF))
+    st["vals"]["s3_anchor"] = "Picture 6"  # shots = 1, so shot 3 isn't used and the node ignores its anchor
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate("refCount('pics')") == 1
 
 
 if __name__ == "__main__":
