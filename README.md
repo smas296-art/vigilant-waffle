@@ -16,9 +16,9 @@ Both produce exactly the same prompt for the same settings.
 - **All five modes.** `t2va`, `i2va`, `fl2va` and `l2va` produce the alignment line (where the mode has one) plus `integrated_multimodal_description`, `overall_soundscape` and `non_diegetic_music`. `ref2va` (full reference) produces the six-section format: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`.
 - **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that.
 - **Shots.** Up to 3 shots, each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions (setting, time of day, weather, atmosphere, lighting), per-subject actions, dialogue and free text.
-- **References.** Picture roles (frame anchor, subject definition, style reference, multi-panel reference sheet), `<Video 1>`, `<Audio 1>` and `<Audio 2>`, with retention markers such as `fully_preserved` and `fully_copy`.
+- **References.** Up to 10 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 4 videos (each with an optional soundtrack) and 4 audio files, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
 - **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length, and a soundscape over 4 sentences, always stop the run.
-- **Size, length and embeddings.** Aspect presets in multiples of 32, a custom size that snaps to 32, a custom length that snaps to 17k+5 frames, and a dropdown of the style embeddings in `models/embeddings/`.
+- **Size, length and embeddings.** Aspect presets in multiples of 32, a custom size that snaps to 32, a custom length that rounds up to 17k+5 frames the same way ComfyUI does, an optional `length` socket for your own duration maths, and a dropdown of the style embeddings in `models/embeddings/`.
 - **Your own options.** Every list lives in `prompt_options.json`. Edit it and press **R** in ComfyUI to refresh the dropdowns.
 
 ## Install
@@ -57,12 +57,49 @@ The node face shows the mode, length, shots, subjects, how many fields vary, the
 
 If the editor ever fails to load (for example after a ComfyUI update), the node still runs from its saved settings. You'll see a plain `builder_state` text box instead of the summary; please open an issue with the browser console errors.
 
+## Using it with ComfyUI's H3 nodes
+
+Pick the H3 node by mode:
+
+| Builder mode | ComfyUI node | Pictures go to |
+|---|---|---|
+| `t2va` (text only) | **MiniMax H3 Image to Video** | nothing |
+| `i2va` (first frame) | **MiniMax H3 Image to Video** | `first_frame` = `<Picture 1>` |
+| `fl2va` (first + last) | **MiniMax H3 Image to Video** | `first_frame` = `<Picture 1>`, `last_frame` = `<Picture 2>` |
+| `l2va` (last frame) | **MiniMax H3 Image to Video** | `last_frame` = `<Picture 1>` |
+| `ref2va` (full reference) | **MiniMax H3 Reference to Video** | `ref_image_0` … `ref_image_9` |
+
+Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size.
+
+**Full reference sockets.** On the editor's References tab, set how many pictures, videos and audio files you plug in. Each card shows its socket:
+
+| In the prompt | Socket on MiniMax H3 Reference to Video | Plug in |
+|---|---|---|
+| `<Picture n>` | `ref_image_{n-1}` | **Load Image** |
+| `<Video k>` | `ref_video_{k-1}` | **Load Video** → **Get Video Components** `images` |
+| the soundtrack of `<Video k>` | `ref_video_audio_{k-1}` | the same **Get Video Components** `audio` |
+| audio file 1, 2, … (its `<Audio>` number follows the rule below) | `ref_audio_0`, `ref_audio_1`, … | **Load Audio** |
+
+All of these are built into ComfyUI; no extra nodes are needed. Reference videos should be 24 fps and 2–15 seconds long.
+
+**How the node numbers things.** It counts what is actually connected, in socket order. Pictures are `<Picture 1>`, `<Picture 2>`, … in the order of the connected `ref_image_` sockets. Audio is numbered across both kinds: each used video's soundtrack comes first (in video order), then the standalone audio files continue the count. So with one video whose soundtrack you use and one audio file, the soundtrack is `<Audio 1>` and the file is `<Audio 2>`. The editor shows these numbers live.
+
+Two things shift the numbers:
+- **Gaps.** If `ref_image_1` is empty but `ref_image_2` is connected, the picture in `ref_image_2` becomes `<Picture 2>`. Fill the sockets from 0 up with no gaps. The checker warns when the editor's slots have a gap.
+- **Bypassed loaders.** A bypassed (purple) Load Image sends nothing, so its socket counts as empty and the pictures after it move up a number. The builder can't see this, so bypass from the end, or lower the count in the editor to match.
+
+If a video's soundtrack is set to "(none)" in the editor, leave its `ref_video_audio_` socket empty, or the node will number that soundtrack anyway.
+
+**The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so in `warnings`. H3 was trained on roughly 124–362 frames, so longer clips get a note.
+
+**Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
+
 ## Outputs
 
 | Output | Contents |
 |---|---|
 | `prompt` | The finished H3 prompt. Wire it into your text-encode / H3 prompt input. |
-| `length_frames` | 124, 243, 362 or 481 (24 fps). |
+| `length_frames` | The clip length in frames at 24 fps: the editor's length, or the `length` input rounded up to 17k+5 when it's connected. |
 | `duration_s` | Clip length in seconds. |
 | `random_picks` | What random or step-through mode chose this run, one `field = value` per line (step-through starts with "combination k of N"). Handy with a Show Text node. |
 | `width`, `height` | The video size to feed your empty-latent node. |
@@ -101,8 +138,8 @@ Here light rain comes up three times as often as heavy rain. A weight of 0 means
 - **Time ranges** like `[2s-4s]`. H3 wants single cut times, so add a shot instead.
 - **Ellipses or emoji in a spoken line**, which can make speech harder to understand.
 - **A spoken line with no speaker** (the line is left out).
-- **Reference mismatches** in full-reference mode, such as a shot anchored to a picture whose role isn't "frame anchor".
-- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths.
+- **Reference mismatches** in full-reference mode, such as a shot anchored to a picture whose role isn't "frame anchor", a subject taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
+- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length from the `length` input, lengths over H3's trained range (~124–362 frames), and a soundtrack set on an unused video.
 
 It also fixes two things quietly and reports them: it removes quotation marks wrapped around a spoken line, and it adds a full stop if the line doesn't end with `.`, `?` or `!`.
 
@@ -119,6 +156,7 @@ tests/run_py.sh                          # Python tests, no ComfyUI needed
 python tests/browser/test_embed.py       # the builder page, stand-alone and embedded (needs Playwright)
 python tests/browser/test_extension.py   # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
 python tests/browser/test_parity_ui.py   # builder preview == queued prompt, 60 random setups
+python tools/check_workflow.py examples/ref2va_builder.json   # the example workflow is sound
 ```
 
 The browser tests serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
@@ -127,7 +165,9 @@ The browser tests serve the repo over a local web server and use a stand-in for 
 - that random mode is repeatable, varied, type-aware, follows weights and respects fixed fields
 - that step-through covers every combination exactly once and wraps around
 - each checker rule, and that strict mode stops while off stays silent
-- the size and length snapping maths
+- the size and length snapping maths, and the `length` socket
+- reference numbering: soundtracks before standalone audio, gaps, unused sources
+- the example workflow: links agree at both ends, widget counts, and the wiring described above
 - where the embedding goes
 
 ## What isn't confirmed
@@ -137,7 +177,7 @@ These parts are my best reading of the sources, not quotes from MiniMax:
 - The `fl2va` and `l2va` alignment lines are paraphrased from the guide's description. Paste the official wording into `headers` in `prompt_options.json`. The `i2va` line is verbatim.
 - The cut-time format `At 00:03.000` comes from ComfyUI's H3 guide, not the base guide.
 - Camera sentences such as "The camera slowly pushes in" use the official motion vocabulary in my own phrasing.
-- In ref2va, the one-line explanation after each retention marker is my wording, except the `fully_copy` audio line. The four-picture limit and the reference-sheet wording are my choices. `<Video 1>` handling is basic.
+- In ref2va, the one-line explanation after each retention marker is my wording, except the `fully_copy` audio line. The reference-sheet wording and the video and soundtrack lines are my choices, as are the roles a newly added reference slot starts with (subject definition, structure reference, reference).
 - Full-reference generation prompts are usually 350–500 words in `detailed_description`. The sample options alone come out much shorter, so use the extra-text inputs or richer options.
 - The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count.
 - Where the embedding goes (first thing in Shot 1, as `embedding:name`) is my choice; the guide only says to use the `embedding:` syntax.
