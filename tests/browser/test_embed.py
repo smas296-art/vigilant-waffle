@@ -98,6 +98,23 @@ def test_embeddings_suggested(page, base):
     assert fr.evaluate("[...document.querySelectorAll('#embList option')].map(o=>o.value)") == ["film_grain"]
 
 
+def test_wrong_shape_state_still_opens(page, base):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    bad = {"v": 1, "ui": {"mode": "zzz", "len": "abc", "shots": "two"}, "vals": {"s1_weather": "in thick fog"}, "vary": "abc"}
+    frame, fr = open_embedded(page, base, {"state": bad, "embeddings": []})
+    assert errors == [], errors
+    assert fr.evaluate("document.getElementById('s1_weather').value") == "in thick fog"
+    assert fr.evaluate("[ui.mode, ui.len, ui.shots]") == ["t2va", 124, 1]
+    frame.locator("#bSave").click()
+    st = wait_msg(page, "h3pb:save")["state"]
+    assert st["vary"] == [] and st["ui"]["mode"] == "t2va"
+    # a list where an object belongs: start from the worked example instead of a blank editor
+    frame2, fr2 = open_embedded(page, base, {"state": {"vals": [1], "ui": [2], "vary": {}}, "embeddings": []})
+    assert "woman" in fr2.evaluate("document.getElementById('subj1_identity').value")
+    assert errors == [], errors
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

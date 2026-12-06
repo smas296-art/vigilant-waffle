@@ -13,6 +13,8 @@ RENAME_SHOT = {"amp": "amplitude", "spk": "speaker", "line": "dialogue_line", "l
 DROP = {"matchType"}
 SHOT_RE = re.compile(r"^s(\d+)_(.+)$")
 BAD_JSON = "builder_state isn't valid JSON — open the editor and press Save"
+BAD_SHAPE = "builder_state isn't in the format the editor writes — open the editor and press Save"
+RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level"}
 EMPTY_NOTE = "Open the editor to set things up."
 
 
@@ -43,11 +45,20 @@ def classic_defaults():
     return kw, randomizable
 
 
+def num(value, default):
+    """Like the builder's `+value || default`: blank, zero or non-numeric falls back to the default."""
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return default
+    return x if x == x and x != 0 else default
+
+
 def convert(key, value):
     if key.endswith("cut_time_s"):
-        return float(value)
+        return num(value, 0.0)  # a blank cut in a used shot then fails the cut-time check with a clear message
     if key in ("custom_width", "custom_height", "custom_length"):
-        return int(float(value))
+        return int(num(value, {"custom_width": 1344, "custom_height": 768, "custom_length": 124}[key]))
     if key == "style_embedding":
         return (value or "").strip() or "(none)"
     return value
@@ -57,25 +68,29 @@ def state_to_kwargs(state, c):
     """-> (mode, length_label, shot_count, kwargs, notes) for H3PromptBuilder.build."""
     vals = state.get("vals") or {}
     u = state.get("ui") or {}
+    if not isinstance(vals, dict) or not isinstance(u, dict):
+        raise ValueError(BAD_SHAPE)
+    vary = state.get("vary")
+    vary = vary if isinstance(vary, list) else []
     notes = [] if vals else [EMPTY_NOTE]
     kw, randomizable = classic_defaults()
     for k in ("mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level"):
         kw.pop(k, None)
     for k, v in vals.items():
         key = map_id(k)
-        if key:
+        if key and key not in RESERVED:
             kw[key] = convert(key, v)
-    for k in state.get("vary") or []:
-        key = map_id(k)
+    for k in vary:
+        key = map_id(k) if isinstance(k, str) else None
         if key in randomizable:
             kw[key] = core.RANDOM
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
-    shots = min(max(int(u.get("shots") or 1), 1), c["max_shots"])
-    frames = int(u.get("len") or 124)
+    shots = min(max(int(num(u.get("shots"), 1)), 1), c["max_shots"])
+    frames = int(num(u.get("len"), 124))
     presets = {f: label for label, f in core.LENGTHS.items() if f}
     if u.get("lenMode") == "custom" or frames not in presets:
         label = core.CUSTOM_LEN
-        kw["custom_length"] = int(float(vals.get("customLen") or frames))
+        kw["custom_length"] = int(num(vals.get("customLen"), frames))
     else:
         label = presets[frames]
     return mode, label, shots, kw, notes

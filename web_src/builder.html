@@ -746,9 +746,21 @@ $("copy").onclick=$("mCopy").onclick=copyAll;$("shuf").onclick=$("mShuf").onclic
 $("undo").onclick=undo;$("redo").onclick=redo;$("reset").onclick=()=>{setState(INIT);snapshot();toast(`Reset \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"reset")};
 $("bBatch").onclick=()=>openDrawer("batch");$("bPresets").onclick=()=>openDrawer("presets");$("bHist").onclick=()=>openDrawer("history");$("bKeys").onclick=()=>openDrawer("keys");
 $("dclose").onclick=closeDrawer;$("scrim").onclick=closeDrawer;
+/* Settings from the node: anything of the wrong shape falls back the same way the Python side does. */
+function cleanState(st){
+  const obj=x=>x&&typeof x==="object"&&!Array.isArray(x);
+  if(!obj(st)||!obj(st.vals)||!Object.keys(st.vals).length)return null;
+  const u=obj(st.ui)?st.ui:{},n=(x,d)=>(+x)||d;
+  let len=n(u.len,124),lenMode=u.lenMode==="custom"?"custom":"preset";
+  if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
+  if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
+  return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),cfg.max_shots)},
+    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[]};
+}
 function start(state){
   buildChrome();build();
-  if(state&&state.vals&&Object.keys(state.vals).length){setState({ui:{...ui,...(state.ui||{})},vals:state.vals,locks:state.vary||[]})}
+  const cs=cleanState(state);
+  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary})}
   else{/* worked example so the output isn't empty */
     const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
     pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");

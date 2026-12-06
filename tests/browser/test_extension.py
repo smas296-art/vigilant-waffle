@@ -131,6 +131,23 @@ def test_backdrop_click_asks_builder_to_close(page, base):
     assert page.evaluate("n.widget('builder_state').value") == "{}"
 
 
+def test_save_marks_workflow_modified(page, base):
+    load(page, base)
+    page.evaluate("window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert page.evaluate("n.widget('builder_state').setValueCalls") == 1, "should write through the widget's own setValue"
+    assert page.evaluate("__app.extensionManager.workflow.activeWorkflow.changeTracker.captured") >= 1
+
+
+def test_editor_url_busts_cache(page, base):
+    load(page, base)
+    page.evaluate("window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
+    src = page.evaluate("document.querySelector('#h3pb-overlay iframe').src")
+    assert "embedded=1" in src and "&v=" in src, src
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     root = site()

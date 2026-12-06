@@ -9,6 +9,14 @@ await import("/extensions/h3pb/h3_builder.js");
 
 class FakeWidget {
   constructor(type, name, value, callback, options) { Object.assign(this, { type, name, value, callback, options: options || {} }); }
+  // like BaseWidget.setValue in frontend 1.59.15: needs canvas (reads canvas.graph_mouse), runs the callback
+  setValue(value, { node, canvas }) {
+    const pos = canvas.graph_mouse;
+    this.setValueCalls = (this.setValueCalls || 0) + 1;
+    if (value === this.value) return;
+    this.value = value;
+    this.callback?.(this.value, canvas, node, pos);
+  }
 }
 // LGraphNode stand-in: the constructor adds the Python-declared widgets, then LiteGraph.createNode calls onNodeCreated.
 class FakeNode {

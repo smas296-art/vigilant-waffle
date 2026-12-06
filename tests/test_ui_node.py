@@ -76,6 +76,44 @@ def test_ui_fields_are_ignored():
     assert run(base)[:6] == run(noisy)[:6]
 
 
+def test_empty_numbers_fall_back():
+    # the builder treats an emptied box as its default; the node must too, not crash at queue time
+    out = run(st({"aspect": "custom", "cw": "", "ch": "", "customLen": "", "s2_cut": "", "s3_cut": "abc"},
+                 {"lenMode": "custom", "len": 124}))
+    assert (out[4], out[5], out[1]) == (1344, 768, 124), out[1:6]
+
+
+def test_empty_cut_in_a_used_shot_gives_the_cut_error():
+    try:
+        run(st({"s2_cut": ""}, {"shots": 2}))
+    except ValueError as e:
+        assert "Shot 2: cut time" in str(e), str(e)
+    else:
+        raise AssertionError("expected the cut-time error")
+
+
+def test_wrong_shapes_have_clear_error():
+    for bad in ({"vals": [1]}, {"ui": [1]}, {"vals": "x"}):
+        try:
+            run(bad)
+        except ValueError as e:
+            assert str(e) == ui.BAD_SHAPE, str(e)
+        else:
+            raise AssertionError(f"expected ValueError for {bad}")
+
+
+def test_bad_ui_numbers_and_mode_fall_back():
+    out = run(st({"subj1_identity": WOMAN}, {"shots": "two", "len": "abc", "mode": "zzz"}))
+    assert out[1] == 124 and out[0].startswith("integrated_multimodal_description: [Shot 1]"), out[:2]
+
+
+def test_reserved_keys_and_bad_vary_are_ignored():
+    base = run(st({"subj1_identity": WOMAN}))
+    noisy = run(dict(st({"subj1_identity": WOMAN, "mode": "ref2va", "seed": 5, "shot_count": 9, "length_frames": 1,
+                         "pick_mode": "x", "random_scope": "x", "check_level": "x"}), vary="abc"))
+    assert noisy[:6] == base[:6]
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

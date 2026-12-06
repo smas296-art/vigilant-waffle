@@ -96,6 +96,18 @@ function writeState(node, text) {
   node.graph?.incrementVersion?.();
 }
 
+function markWorkflowChanged() {
+  // Save happens inside the iframe, so ComfyUI's own mouse/key listeners never see it. Ask the active
+  // workflow's change tracker to look now: that marks the tab modified, saves the draft and records an undo step.
+  try {
+    const tracker = app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+    if (typeof tracker?.captureCanvasState === "function") tracker.captureCanvasState();
+    else tracker?.checkState?.();
+  } catch (err) {
+    console.warn("[H3 Prompt Builder] couldn't mark the workflow as changed", err);
+  }
+}
+
 async function getJSON(route, fallback) {
   try {
     const r = await api.fetchApi(route);
@@ -112,7 +124,7 @@ function openEditor(node) {
   overlay.id = OVERLAY_ID;
   const frame = document.createElement("iframe");
   frame.title = "H3 Prompt Builder";
-  frame.src = BUILDER_URL;
+  frame.src = `${BUILDER_URL}&v=${Date.now()}`; // ComfyUI only sends no-store for .js/.css; always load the current editor
   overlay.append(frame);
   document.body.append(overlay);
 
@@ -137,6 +149,7 @@ function openEditor(node) {
     } else if (m.type === "h3pb:save" && m.state) {
       writeState(node, JSON.stringify(m.state));
       node.setDirtyCanvas?.(true, true);
+      markWorkflowChanged();
       paintFace(node);
       close();
     } else if (m.type === "h3pb:cancel") {
