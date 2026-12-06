@@ -34,6 +34,8 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
 .ib:hover{border-color:var(--acc3);background:var(--acc2)}
 .ib:active{transform:scale(.97)}
 .ib.icon{padding:7px 8px}
+.ib.pri{background:var(--acc);border-color:var(--acc);color:var(--accfg);font-weight:600}
+.ib.pri:hover{background:var(--acc);filter:brightness(1.08)}
 @media (max-width:720px){.ib .t{display:none}.ib{padding:7px 8px}.sub{display:none}}
 </style>
 <div class="app">
@@ -46,6 +48,8 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
     <button class="ib" id="bHist" data-i="clock" title="History (H)"><span class="t">History</span></button>
     <button class="ib icon" id="bKeys" data-i="keys" title="Keyboard shortcuts (?)"></button>
     <button class="ib icon" id="themeBtn" title="Theme"></button>
+    <button class="ib" id="bCancel" hidden>Cancel</button>
+    <button class="ib pri" id="bSave" data-i="check" title="Save to node (Ctrl/Cmd+S)" hidden>Save to node</button>
   </div>
 </header>
 
@@ -219,7 +223,9 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
     <div id="warns"></div>
     <div class="bar">
       <button class="btn p" id="copy" data-i="copy">Copy prompt <span class="kbd" id="copyKbd"></span></button>
-      <button class="btn" id="shuf" data-i="dice">Shuffle <span class="kbd">S</span></button>
+      <button class="btn" id="shuf" data-i="dice"><span id="shufLabel">Shuffle</span> <span class="kbd">S</span></button>
+      <button class="btn" id="varyAll" hidden>Vary all</button>
+      <button class="btn" id="varyNone" hidden>Vary none</button>
     </div>
   </aside>
 </div>
@@ -268,7 +274,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 <script>
 const DEF={
   "max_shots": 3,
-  "dialogue_format": "<d>[{lang}] {line}</d>",
+  "dialogue_format": "<d>[{lang}] {line}<\/d>",
   "headers": {
     "i2va": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
     "fl2va": "How the reference pictures align with the target video. <Picture 1> (from [Shot 1]) is at 0.00 seconds. <Picture 2> (from [Shot {last_shot}]) is at {end_time} seconds.",
@@ -611,6 +617,10 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
+const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
+let stale=new Map(),EMB_LIST=[],LOADED="";
+/* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
+const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
 let cfg=DEF,locks=new Set(),restoring=false,last={plain:"",blocks:[],W:[],words:0},INIT=null,batch=[],bopt={n:20,f:"sep",u:true,mode:"rand",start:1};
 const range=n=>Array.from({length:n},(_,k)=>k+1);
@@ -643,7 +653,7 @@ function sel(id,opts,label,o={}){
   for(const[x,w]of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x,data:{w}},it))}else s.append(h("option",{value:x,data:{w}},x===""?"(none)":x))}
   if(o.def!=null)s.value=o.def;
   if(o.shuf)s.dataset.shuf="1";
-  const lk=o.shuf?h("button",{type:"button",class:"lock",title:"Lock: Shuffle and Batch leave this field alone","aria-label":"Lock "+label,onclick:()=>toggleLock(id)},svg("unlock")):null;
+  const lk=o.shuf?h("button",{type:"button",class:"lock",title:EMBED?"Vary on each run":"Lock: Shuffle and Batch leave this field alone","aria-label":(EMBED?"Vary ":"Lock ")+label,onclick:()=>toggleLock(id)},svg(EMBED?"dice":"unlock")):null;
   return h("div",{class:"f",id:"f_"+id},h("div",{class:"fl"},h("label",{htmlFor:id},label),lk),s);
 }
 function txt(id,label,ta,val,ph){const e=h(ta?"textarea":"input",{id,type:ta?null:"text",value:val||"",placeholder:ph||"",oninput:render});if(ta)e.rows=2;return h("div",{class:"f"},h("div",{class:"fl"},h("label",{htmlFor:id},label)),e)}
@@ -653,7 +663,7 @@ const note=(id,text)=>h("div",{class:"note"},svg("info"),h("span",{id},text||"")
 function card(title,acts,...kids){return h("div",{class:"card"},h("div",{class:"ch"},h("h3",{},title),h("span",{class:"sp"}),...(acts||[])),...kids)}
 function seg(el,items,get,set){el.replaceChildren(...items.map(([val,lab])=>h("button",{type:"button",class:get()===val?"on":"",onclick:()=>{set(val);seg(el,items,get,set)}},lab)))}
 function toggleLock(id){locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()}
-function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(on?"lock":"unlock"))});$("lockInfo").textContent=locks.size?`${locks.size} locked`:""}
+function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});$("lockInfo").textContent=locks.size?(EMBED?`${locks.size} vary per run`:`${locks.size} locked`):""}
 
 /* ---------- subjects: type-aware options ---------- */
 function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.split(SEP)[0]:""}
@@ -742,7 +752,7 @@ function build(){
   mkp("audio").append(
     card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
     card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},tog("nomus","No score (N/A)"))));
-  paintSegs();showShot();tlKey="";paintLocks();
+  paintSegs();showShot();tlKey="";paintLocks();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 function paintSegs(){
   seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
@@ -778,6 +788,7 @@ function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd
 function cam(m,a,s){const vb=MOTIONS[m];if(!vb)return"";return`The camera${{slow:" slowly",fast:" quickly"}[s]||""} ${vb}${{small:" by a small amount",large:" by a large amount"}[a]||""}.`}
 function compose(){
   const W=[],n=ui.shots,frames=ui.len,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
+  for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
   if(ui.lenMode==="custom"&&+v("customLen")!==frames)W.push(["clip",`Custom length ${v("customLen")} snapped to ${frames} frames (lengths must be 17k+5).`,"fix"]);
   let wh=ASPECTS[v("aspect")];if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
@@ -888,7 +899,9 @@ function render(){
 /* ---------- state, undo, shuffle ---------- */
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file")vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
 function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
-  const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox")e.checked=x;else e.value=x};
+  const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
+    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));stale.set(k,x)}
+    e.value=x};
   if("matchType" in s.vals)set("matchType",s.vals.matchType);
   for(const j of range(cfg.subjects.max_subjects)){set(`subj${j}_identity`,s.vals[`subj${j}_identity`]??"");filterSubj(j)}
   for(const[k,x]of Object.entries(s.vals))set(k,x);
@@ -903,12 +916,12 @@ function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&!(x.parentElemen
   let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
   const root=scope||$("panels");
-  const sels=[...root.querySelectorAll("select[data-shuf]")].filter(s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)});
-  sels.filter(s=>/^subj\d+_identity$/.test(s.id)).forEach(s=>{if(!(s.value||scope))return;const j=s.id.match(/\d+/)[0],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(id=>locks.has(id)&&v(id));rnd(s,keep?v(keep).split(SEP)[0]:"")});
+  const sels=[...root.querySelectorAll("select[data-shuf]")].filter(s=>{if(fixedField(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)});
+  sels.filter(s=>/^subj\d+_identity$/.test(s.id)).forEach(s=>{if(!(s.value||scope))return;const j=s.id.match(/\d+/)[0],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(id=>fixedField(id)&&v(id));rnd(s,keep?v(keep).split(SEP)[0]:"")});
   range(cfg.subjects.max_subjects).forEach(filterSubj);
   sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;rnd(s)});
 }
-function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
+function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${locks.size} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
 function onCfg(){try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
@@ -1005,25 +1018,55 @@ function applyTheme(){document.documentElement.dataset.theme=theme;$("themeBtn")
 $("themeBtn").onclick=()=>{theme={auto:"light",light:"dark",dark:"auto"}[theme];store.set("h3pb.theme",theme);applyTheme();toast("Theme: "+theme,theme==="dark"?"moon":theme==="light"?"sun":"auto")};
 document.addEventListener("keydown",e=>{
   const mod=e.metaKey||e.ctrlKey,t=e.target,typing=t.matches&&t.matches("input,textarea"),inSel=t.tagName==="SELECT";
-  if(e.key==="Escape"){if($("drawer").classList.contains("on")){e.preventDefault();closeDrawer()}return}
+  if(e.key==="Escape"){if($("drawer").classList.contains("on")){e.preventDefault();closeDrawer()}else if(EMBED){e.preventDefault();requestClose()}return}
+  if(EMBED&&mod&&e.key.toLowerCase()==="s"){e.preventDefault();saveToNode();return}
   if(mod&&e.key==="Enter"){e.preventDefault();copyAll();return}
   if(mod&&!typing&&e.key.toLowerCase()==="z"){e.preventDefault();e.shiftKey?redo():undo();return}
   if(mod&&!typing&&e.key.toLowerCase()==="y"){e.preventDefault();redo();return}
   if(mod||e.altKey||typing||inSel)return;
   const k=e.key,ti=TABS.findIndex(x=>x[0]===ui.tab);
+  if(EMBED&&(k==="b"||k==="h"))return;
   if(k==="s")shuffle();else if(k==="b")openDrawer("batch");else if(k==="p")openDrawer("presets");else if(k==="h")openDrawer("history");else if(k==="?")openDrawer("keys");
   else if(/^[1-5]$/.test(k))setMode(MODES[+k-1][0]);else if(k==="[")setTab(TABS[(ti+TABS.length-1)%TABS.length][0]);else if(k==="]")setTab(TABS[(ti+1)%TABS.length][0]);else return;
   e.preventDefault()});
-buildChrome();build();applyTheme();
+applyTheme();
 $("copy").onclick=$("mCopy").onclick=copyAll;$("shuf").onclick=$("mShuf").onclick=()=>shuffle();$("mOut").onclick=()=>$("outCard").scrollIntoView({block:"start"});
 $("undo").onclick=undo;$("redo").onclick=redo;$("reset").onclick=()=>{setState(INIT);snapshot();toast(`Reset \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"reset")};
 $("bBatch").onclick=()=>openDrawer("batch");$("bPresets").onclick=()=>openDrawer("presets");$("bHist").onclick=()=>openDrawer("history");$("bKeys").onclick=()=>openDrawer("keys");
 $("dclose").onclick=closeDrawer;$("scrim").onclick=closeDrawer;
-/* worked example so the output isn't empty */
-const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
-pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
-pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk");
-restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();
+function start(state){
+  buildChrome();build();
+  if(state&&state.vals&&Object.keys(state.vals).length){setState({ui:{...ui,...(state.ui||{})},vals:state.vals,locks:state.vary||[]})}
+  else{/* worked example so the output isn't empty */
+    const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
+    pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
+    pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk")}
+  restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
+}
+/* ---------- embedded in ComfyUI: talk to the node by postMessage ---------- */
+function stateForSave(){const s=getState();return{v:1,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort()}}
+function saveToNode(){
+  const st=stateForSave(),dur=(ui.len/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
+  st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${st.vary.length} vary`:"");
+  st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
+  LOADED=JSON.stringify(stateForSave());parent.postMessage({type:"h3pb:save",state:st},"*");
+}
+function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;parent.postMessage({type:"h3pb:cancel"},"*")}
+function setEmbeddings(list){EMB_LIST=(list||[]).filter(x=>typeof x==="string");let dl=$("embList");if(!dl){dl=h("datalist",{id:"embList"});document.body.append(dl)}
+  dl.replaceChildren(...EMB_LIST.map(x=>h("option",{value:x})));if($("emb"))$("emb").setAttribute("list","embList")}
+if(EMBED){
+  ["bBatch","bHist"].forEach(id=>$(id).hidden=true);["bCancel","bSave","varyAll","varyNone"].forEach(id=>$(id).hidden=false);
+  $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
+  document.querySelector(".hdr .sub").textContent="Editing a ComfyUI node \u00b7 Save writes these settings into it";
+  $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
+  $("varyAll").onclick=()=>{locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>!/^subj\d+_identity$/.test(id)||v(id)));paintLocks();render();toast(`${locks.size} fields vary per run`,"dice")};
+  $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
+  let started=false;
+  addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
+    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;start(m.state);setEmbeddings(m.embeddings)}
+    else if(m.type==="h3pb:requestClose")requestClose()});
+  parent.postMessage({type:"h3pb:ready"},"*");
+}else start(null);
 </script>
 </body>
 </html>

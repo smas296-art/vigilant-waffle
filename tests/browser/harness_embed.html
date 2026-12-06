@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>harness: plays ComfyUI's side of the builder messages</title></head>
+<body style="margin:0">
+<iframe id="f" style="width:1320px;height:900px;border:0"></iframe>
+<script>
+window.msgs = [];
+addEventListener("message", e => { if (e.source === document.getElementById("f").contentWindow) window.msgs.push(e.data); });
+window.openBuilder = () => { document.getElementById("f").src = "/js/builder.html?embedded=1"; };
+window.send = m => document.getElementById("f").contentWindow.postMessage(m, "*");
+window.sendInit = p => window.send(Object.assign({ type: "h3pb:init" }, p));
+</script>
+</body></html>
