@@ -14,7 +14,7 @@ Both produce exactly the same prompt for the same settings.
 ## What it does
 
 - **All five modes.** `t2va`, `i2va`, `fl2va` and `l2va` produce the alignment line (where the mode has one) plus `integrated_multimodal_description`, `overall_soundscape` and `non_diegetic_music`. `ref2va` (full reference) produces the six-section format: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`.
-- **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that.
+- **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop, plus an optional position (on the left, in the background, …) and voice. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that. See [Several people in one clip](#several-people-in-one-clip).
 - **Shots.** Up to 3 shots, each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions (setting, time of day, weather, atmosphere, lighting), per-subject actions, dialogue and free text.
 - **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
 - **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length, and a soundscape over 4 sentences, always stop the run.
@@ -94,6 +94,16 @@ If a video's soundtrack is set to "(none)" in the editor, leave its `ref_video_a
 
 **Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). The builder's `seed` is set to `fixed` so ComfyUI can reuse the text encoding when the prompt hasn't changed; switch it to `increment` or `randomize` once you mark fields to vary. `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
 
+## Several people in one clip
+
+H3 has to know which person is which, so the builder ties each person to the picture, keeps their names steady, and says who an action is aimed at.
+
+- **People already in the picture.** In image modes (`i2va`, `fl2va`, `l2va`), set a subject's **source** to Picture 1 (or Picture 2 in first + last) to say they are already in that frame. Subject 1 with no source counts as being in Picture 1, as before. The prompt then reads "the man shown in <Picture 1>" instead of describing a new man, which H3 might add as an extra person. A subject with no source is new to the scene.
+- **Position.** Set a position for each person when two look alike: "the woman on the left of <Picture 1>" the first time, then "the woman on the left". In text-only mode it reads "…, on the left of the frame". In full reference it goes into the subject definition. The checker warns when two subjects have the same identity and position, since H3 can't tell them apart.
+- **Who an action is aimed at.** Actions like "hands an object to the other subject" name their target. On each shot, every subject has a **toward** choice: leave it on (auto) and, with exactly one other person in the shot, that person is named ("hands an object to <Subject 2>"). With three people, pick who it's toward; otherwise the checker warns.
+- **Dialogue.** Spoken lines follow MiniMax's format. In image and text modes: "The man with a deep, steady voice (S2) says: <d>[English] Thank you.</d>"; in full reference: "<Subject 2> (S2) says in a deep, steady voice, <d>[English] Thank you.</d>". The voice is added to a speaker's first line only. "S1,S2" writes both names and "say together". The checker warns when the speaker isn't in the shot or has no identity.
+- **Tip for full reference.** If two people in one photo look alike, crop each into its own picture (Picture 1, Picture 2) and make each the subject definition for one subject. That separates them better than a position alone.
+
 ## Outputs
 
 | Output | Contents |
@@ -137,9 +147,10 @@ Here light rain comes up three times as often as heavy rain. A weight of 0 means
 - **Dialogue in quotation marks** in free text. Spoken lines belong in the dialogue input so they go in `<d>` tags; quotation marks are for on-screen text.
 - **Time ranges** like `[2s-4s]`. H3 wants single cut times, so add a shot instead.
 - **Ellipses or emoji in a spoken line**, which can make speech harder to understand.
-- **A spoken line with no speaker** (the line is left out).
+- **A spoken line with no speaker** (the line is left out), or a speaker with no identity.
+- **People H3 can't tell apart:** two subjects with the same identity and position (in full reference: from the same picture or video), "the other subject" with nobody or several people to point at, a "toward" target that is themselves, empty or not in the shot, and an image-mode source the mode doesn't have.
 - **Reference mismatches** in full-reference mode, such as a shot anchored to a picture whose role isn't "frame anchor", a subject taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
-- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length from the `length` input, lengths over H3's trained range (~124–362 frames), and a soundtrack set on an unused video.
+- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length from the `length` input, lengths over H3's trained range (~124–362 frames), a soundtrack set on an unused video, and a speaker who isn't in the shot (the voice may be off-screen).
 
 It also fixes two things quietly and reports them: it removes quotation marks wrapped around a spoken line, and it adds a full stop if the line doesn't end with `.`, `?` or `!`.
 
@@ -167,6 +178,7 @@ The browser tests serve the repo over a local web server and use a stand-in for 
 - each checker rule, and that strict mode stops while off stays silent
 - the size and length snapping maths, and the `length` socket
 - reference numbering: soundtracks before standalone audio, gaps, unused sources
+- several people: picture ties, positions, targets, the dialogue format for each mode, and their warnings
 - the example workflow: links agree at both ends, widget counts, and the wiring described above
 - where the embedding goes
 
@@ -181,6 +193,7 @@ These parts are my best reading of the sources, not quotes from MiniMax:
 - Full-reference generation prompts are usually 350–500 words in `detailed_description`. The sample options alone come out much shorter, so use the extra-text inputs or richer options.
 - The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count.
 - Where the embedding goes (first thing in Shot 1, as `embedding:name`) is my choice; the guide only says to use the `embedding:` syntax.
+- The position wording ("on the left of <Picture 1>", "on the left of the frame") and the voice list are my choices. The guides show positions only in examples, not as a rule.
 - The sample options in `prompt_options.json` are placeholders. Replace them with your own.
 
 ## Sources
