@@ -562,7 +562,24 @@ const DEF={
       "gradually building",
       "steady volume"
     ]
-  }
+  },
+  "voices": [
+    "(none)",
+    "quiet, breathy",
+    "calm, low",
+    "deep, steady",
+    "warm, gentle",
+    "bright, cheerful",
+    "soft, hesitant",
+    "raspy",
+    "firm, commanding",
+    "excited, high-pitched",
+    "tired, flat",
+    "elderly, gravelly",
+    "casual young male",
+    "casual young female",
+    "small child's"
+  ]
 };
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
 const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"],SPK=["(none)","S1","S2","S3","S1,S2"];
@@ -573,6 +590,8 @@ const RET=["fully_preserved","partially_preserved","attribute_transfer","weak_re
 const AUD=["(unused)","fully_copy","partially_copy","reference","weak_reference"];
 const VID=["(unused)","editing source","continuation source","structure reference"];
 const SOUNDTRACK=["(none)","fully_copy","partially_copy","reference","weak_reference"];
+/* Several people in one clip (h3_core: POSITIONS, TARGETS, FRAME_PICS). */
+const POSITIONS=["(none)","on the left","on the right","in the center","in the foreground","in the background"],TARGETS=["(auto)","Subject 1","Subject 2","Subject 3"],FRAME_PICS={i2va:[1],l2va:[1],fl2va:[1,2]};
 const TASKS=["reference generation","video editing","video continuation","audio reuse"];
 const SRC=PICS.concat(upto(NV,k=>"Video "+k));
 const LENS=[[124,"5s"],[243,"10s"],[362,"15s"],[481,"20s"]];
@@ -757,12 +776,13 @@ function build(){
   pr.append(cc,pg,vc,ac,tk,h("div",{class:"hint"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
   /* subjects */
   const psb=mkp("subjects");
-  psb.append(note("","Define each subject once. Its first appearance is described in full, and later shots use a short reference. Source and retention only matter in Full reference mode."),
+  psb.append(note("","Define each subject once. Its first appearance is described in full, and later shots use a short reference. A position tells two similar people apart. In image modes, a source of Picture 1 (or Picture 2 in first + last) means the subject is already in that picture; retention only matters in Full reference mode."),
     h("div",{class:"card",style:"padding:12px 16px"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(filterSubj))));
   for(const j of range(ms)){
     const body=h("div",{class:"sbody"},
-      h("div",{class:"grid"},...["identity","appearance","attire","state","prop"].map(a=>sel(`subj${j}_${a}`,flatP(S[a]),a,{shuf:true,onchange:a==="identity"?()=>filterSubj(j):null}))),
-      h("div",{class:"sec"},"Reference · Full reference mode"),
+      h("div",{class:"grid"},...["identity","appearance","attire","state","prop"].map(a=>sel(`subj${j}_${a}`,flatP(S[a]),a,{shuf:true,onchange:a==="identity"?()=>filterSubj(j):null})),
+        sel(`subj${j}_position`,POSITIONS,"position"),sel(`subj${j}_voice`,cfg.voices||["(none)"],"voice (first spoken line)")),
+      h("div",{class:"sec"},"Source · image modes and Full reference"),
       h("div",{class:"grid",id:"refrow"+j},sel(`subj${j}_source`,SRC,"source"),sel(`subj${j}_retention`,RET,"retention")));
     const clr=h("button",{type:"button",class:"mini",title:"Clear this subject",onclick:()=>{["identity","appearance","attire","state","prop"].forEach(a=>$(`subj${j}_${a}`).value="");filterSubj(j);render();toast(`Subject ${j} cleared`)}},svg("trash"));
     const c=h("div",{class:"card subj",id:"sc"+j},h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{},`Subject ${j}`,h("span",{class:"pill off",style:"margin-left:8px"},"S"+j)),h("div",{class:"prev",id:"prev"+j})),dice(),clr,h("button",{type:"button",class:"mini chv",title:"Collapse",onclick:()=>c.classList.toggle("col")},svg("chev"))),body);
@@ -785,7 +805,7 @@ function build(){
       h("div",{class:"sec"},"Place and conditions"),
       h("div",{class:"grid"},...cond.map(k=>sel(`s${i}_${k}`,F[k],k.replace(/_/g," "),{shuf:true}))),
       h("div",{class:"sec"},"Subjects in this shot"),
-      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true})))),
+      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
       h("div",{class:"sec"},"Dialogue and notes"),
       h("div",{class:"dlg"},sel(`s${i}_spk`,SPK,"speaker"),txt(`s${i}_lang`,"language",false,"English"),txt(`s${i}_line`,"spoken line, word for word",true)),
       txt(`s${i}_extra`,"extra text for this shot",true,"","Anything the dropdowns don't cover"));
@@ -840,20 +860,33 @@ function compose(){
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Subjects tab."]);
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
-  const shots=[],intro=new Set();let lastc=0;
+  const shots=[],intro=new Set(),voiced=new Set();let lastc=0;
+  const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
+    picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;if(!s||s==="(none)")return j===1?1:0;return s.startsWith("Picture")&&fp.includes(+s.split(" ")[1])?+s.split(" ")[1]:0},
+    short=j=>["the",strip(v(`subj${j}_identity`)),posOf(j)].filter(Boolean).join(" ");
+  /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
+  const nameOf=j=>{if(ref)return[`<Subject ${lab[j]}>`,false];if(intro.has(j))return[short(j),false];intro.add(j);
+    const id=strip(v(`subj${j}_identity`)),pos=posOf(j),k=picOf(j);
+    if(k){const ex=[strip(v(`subj${j}_state`)),strip(v(`subj${j}_prop`))].filter(Boolean);return[(pos?`the ${id} ${pos} of <Picture ${k}>`:`the ${id} shown in <Picture ${k}>`)+ex.map(x=>", "+x).join(""),ex.length>0]}
+    let t=full(j),c=t.includes(", ")||t.includes(" in the ");if(pos){t+=`, ${pos} of the frame`;c=true}return[t,c]};
+  for(let a=0;a<slots.length;a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`));
+    if(id!==strip(v(`subj${b}_identity`))||posOf(A)!==posOf(b))continue;let where="";
+    if(ref){const s=v(`subj${A}_source`);if(s==="(none)"||s!==v(`subj${b}_source`))continue;where=` from <${s}>`}
+    W.push(["subjects",`Subject ${A} and Subject ${b} are both "${id}"${where} with the same position, so H3 can't tell them apart. Set a different position for each.`])}
+  if(fp.length){const have=fp.map(k=>`<Picture ${k}>`).join(" and ");for(const j of slots){const s=v(`subj${j}_source`);if(s&&s!=="(none)"&&!picOf(j))W.push(["subjects",`Subject ${j} comes from <${s}>, but ${mode} only has ${have}.`])}}
   for(const i of range(n)){
     const g=k=>v(`s${i}_${k}`);
     if(i>1){const ct=parseFloat(g("cut"));if(!(ct>lastc)||ct>=dur)W.push(["shots",`Shot ${i} starts at ${isNaN(ct)?"?":ct}s. It must come after ${lastc}s and before ${dur.toFixed(2)}s, or the node stops with an error.`]);if(!isNaN(ct))lastc=ct}
     let env=[g("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
     const comp=g("composition"),style=g("style"),subs=[];
-    for(const j of slots){
-      if(!v(`s${i}_subj${j}_here`))continue;
-      const ident=strip(v(`subj${j}_identity`)),first=!intro.has(j);let t;
-      if(ref)t=`<Subject ${lab[j]}>`;
-      else if(mode!=="t2va"&&j===1)t=first?"the subject in <Picture 1>"+[strip(v("subj1_state")),strip(v("subj1_prop"))].filter(Boolean).map(x=>", "+x).join(""):"the subject";
-      else t=first?full(j):"the "+ident;
-      intro.add(j);const act=strip(g(`subj${j}_action`));
-      subs.push(cap((t+(!ref&&(t.includes(", ")||t.includes(" in the "))?",":"")+" "+(act||"is present in the scene")).trim())+".");
+    const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
+    for(const j of present){
+      const[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
+      if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
+        if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
+        else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
+        if(who)act=act.replaceAll("the other subject",nameOf(who)[0])}
+      subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
     const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
@@ -868,7 +901,14 @@ function compose(){
       if(EMO.test(line))W.push(["shots",`Shot ${i}: the spoken line has an emoji, which can make speech harder to understand.`]);
       if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`Shot ${i}: added a full stop to the end of the spoken line.`,"fix"])}
       if(spk.startsWith("("))W.push(["shots",`Shot ${i} has a spoken line but no speaker, so the line is left out.`])}
-    if(line&&!spk.startsWith("(")){let who=`(${spk})`;if(ref&&/^S\d$/.test(spk)&&lab[+spk[1]])who=`<Subject ${lab[+spk[1]]}> (${spk})`;parts.push(`${who} says `+cfg.dialogue_format.replace("{lang}",g("lang")||"English").replace("{line}",line))}
+    if(line&&!spk.startsWith("(")){
+      const tag=cfg.dialogue_format.replace("{lang}",g("lang")||"English").replace("{line}",line),ids=spk.split(",").map(x=>+x.slice(1));
+      for(const sj of ids){if(!slots.includes(sj))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} has no identity.`]);else if(!v(`s${i}_subj${sj}_here`))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} isn't in this shot. Tick them in, or say in the extra text that the voice is off-screen.`])}
+      const names=ids.filter(sj=>slots.includes(sj)).map(sj=>ref?`<Subject ${lab[sj]}>`:short(sj));let voice="";
+      if(ids.length===1&&slots.includes(ids[0])){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}
+      let who=names.join(" and ");if(voice&&!ref)who+=` with a ${voice} voice`;who=(who?who+" ":"")+`(${spk})`;
+      const verb=ids.length>1?"say together":"says"+(voice&&ref?` in a ${voice} voice`:"");
+      parts.push(cap(`${who} ${verb}${ref?", ":": "}${tag}`))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
@@ -885,9 +925,9 @@ function compose(){
     const defs=[],ret=[],role=p=>v(`pic${p}_role`);let ns=slots.length;
     const ex={fully_preserved:(l,s)=>`${l} keeps the look defined by ${s} exactly as it appears.`,partially_preserved:(l,s)=>`${l} keeps its identity and key features from ${s}, while other details may change.`,attribute_transfer:(l,s)=>`selected attributes from ${s} are transferred onto ${l}.`,weak_reference:(l,s)=>`${s} is only a loose reference for ${l}.`};
     for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),id=strip(v(`subj${j}_identity`));let d;
-      if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;d=mk==="fully_preserved"?`the ${id} shown ${where}`:`${full(j)}, defined by <${src}>`;ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
-      else if(src.startsWith("Video")){d=mk==="fully_preserved"?`the ${id} from <${src}>`:`${full(j)}, taken from <${src}>`;ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
-      else d=full(j);
+      if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;const pos=posOf(j),sheet=role(pn).startsWith("reference sheet");d=mk==="fully_preserved"?(pos&&!sheet?`the ${id} ${pos} of <${src}>`:`the ${id} shown ${where}`):`${full(j)}, defined by <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
+      else if(src.startsWith("Video")){const pos=posOf(j);d=mk==="fully_preserved"?(pos?`the ${id} ${pos} of <${src}>`:`the ${id} from <${src}>`):`${full(j)}, taken from <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
+      else d=full(j)+(posOf(j)?`, ${posOf(j)} of the frame`:"");
       defs.push(`${l}: ${d}.`)}
     for(const p of range(NP))if(role(p)==="style reference"){ns++;defs.push(`<Subject ${ns}>: the visual style shown in <Picture ${p}>.`);ret.push(`<Subject ${ns}>: attribute_transfer - ${ex.attribute_transfer(`<Subject ${ns}>`,`<Picture ${p}>`)}`)}
     for(const i of range(n)){const a=v(`s${i}_anchor`);if(a.startsWith("Picture"))ret.push(`<${a}>: fully_preserved - used as the frame anchor for Shot ${i}.`)}
@@ -924,7 +964,7 @@ function paintOutput(r){
 }
 function render(){
   const mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects,dur=ui.len/24;
-  for(const j of range(ms)){const id=strip(v(`subj${j}_identity`));$("prev"+j).textContent=id?cap(full(j))+".":"Not set yet. Pick an identity to add this subject.";$("av"+j).replaceChildren(svg(TYPEI[subjType(j)]||"plus"));$("sc"+j).classList.toggle("off",!id);$("refrow"+j).classList.toggle("dim",!ref)}
+  for(const j of range(ms)){const id=strip(v(`subj${j}_identity`));$("prev"+j).textContent=id?cap(full(j))+".":"Not set yet. Pick an identity to add this subject.";$("av"+j).replaceChildren(svg(TYPEI[subjType(j)]||"plus"));$("sc"+j).classList.toggle("off",!id);$(`f_subj${j}_source`).classList.toggle("dim",!ref&&!FRAME_PICS[mode]);$(`f_subj${j}_retention`).classList.toggle("dim",!ref)}
   document.querySelectorAll(".sn").forEach(e=>{const j=+e.dataset.j,id=strip(v(`subj${j}_identity`));e.textContent=id?cap(id):`Subject ${j} (not set)`;e.closest(".sis").classList.toggle("dim",!id)});
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));

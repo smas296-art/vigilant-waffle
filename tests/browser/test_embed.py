@@ -224,6 +224,58 @@ def test_inactive_shot_anchor_opens_no_cards(page, base):
     assert fr.evaluate("refCount('pics')") == 1
 
 
+POSITION_OPTS = ["(none)", "on the left", "on the right", "in the center", "in the foreground", "in the background"]
+
+
+def opts(fr, sid):
+    return fr.evaluate(f"[...$({json.dumps(sid)}).options].map(o=>o.value)")
+
+
+def test_subject_card_has_position_and_voice(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    assert opts(fr, "subj1_position") == POSITION_OPTS
+    voices = opts(fr, "subj2_voice")
+    assert voices[0] == "(none)" and "casual young male" in voices
+
+
+def test_shot_has_target_per_subject(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    assert opts(fr, "s1_subj3_target") == ["(auto)", "Subject 1", "Subject 2", "Subject 3"]
+
+
+def test_multi_subject_warnings_show(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    fr.evaluate("setMode('i2va');$('subj2_identity').value='human \u00b7 woman';filterSubj(2);"
+                "$('subj2_source').value='Picture 1';render()")
+    assert "can't tell them apart" in frame.locator("#warns").inner_text()
+    fr.evaluate("$('subj2_position').value='on the right';$('subj3_identity').value='human \u00b7 child';filterSubj(3);"
+                "$('s1_subj1_action').value=[...$('s1_subj1_action').options].find(o=>o.value.includes('hands an object')).value;"
+                "render()")
+    w = frame.locator("#warns").inner_text()
+    assert "can't tell them apart" not in w and "Pick who it's toward." in w, w
+
+
+def test_source_is_live_in_image_modes(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    dim = "[$('f_subj2_source').classList.contains('dim'),$('f_subj2_retention').classList.contains('dim')]"
+    fr.evaluate("setMode('i2va');render()")
+    assert fr.evaluate(dim) == [False, True]  # source ties a subject to the picture; retention is Full reference only
+    fr.evaluate("setMode('t2va');render()")
+    assert fr.evaluate(dim) == [True, True]
+
+
+def test_old_state_gets_new_defaults(page, base):
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    assert fr.evaluate("[$('subj1_position').value,$('subj1_voice').value,$('s1_subj1_target').value]") == \
+        ["(none)", "(none)", "(auto)"]
+    assert UI().run(json.dumps(REF), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

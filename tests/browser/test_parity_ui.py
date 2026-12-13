@@ -42,6 +42,19 @@ def setup_js(t):
         for(let k=1;k<=refCount('audios');k++){{$('audio'+k+'_role').value=AUD[1+(k+{t})%(AUD.length-1)]}}}}
       if({t}%4==0){{setRefCount('pics',5+{t}%5);for(let n=1;n<=refCount('pics');n++){{$('pic'+n+'_role').value=PIC_ROLES[1+(n+{t})%(PIC_ROLES.length-1)]}}}}
       if({t}%5==2){{ui.lenMode='custom';$('customLen').value=200+{t};ui.len=snapLen(200+{t})}}
+      for(let j=1;j<=3;j++){{$('subj'+j+'_position').value=POSITIONS[(j*7+{t})%POSITIONS.length];
+        $('subj'+j+'_voice').value=cfg.voices[(j*5+{t})%cfg.voices.length]}}
+      if({t}%2==0){{  // several people: same type now and then, targets, presence, joint and empty speakers
+        const ids=['human \\u00b7 woman',{t}%6==0?'human \\u00b7 woman':'human \\u00b7 man','human \\u00b7 child'];
+        for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=(j<3||{t}%4==0)?ids[j-1]:'';filterSubj(j)}}
+        $('subj2_source').value=['Picture 1','Picture 2','(none)','Picture 3'][({t}>>1)%4];
+        const acts=[...$('s1_subj1_action').options].map(o=>o.value),inter=acts.filter(x=>x.includes('other subject'));
+        for(let i=1;i<=3;i++)for(let j=1;j<=3;j++){{
+          $('s'+i+'_subj'+j+'_action').value=(i+j+{t})%2?inter[(i*j+{t})%inter.length]:acts[(i+j*3+{t})%acts.length];
+          $('s'+i+'_subj'+j+'_target').value=TARGETS[(i+2*j+{t})%TARGETS.length];
+          $('s'+i+'_subj'+j+'_here').checked=(i+j+{t})%4!=0}}
+        $('s1_spk').value=['S1','S2','S1,S2','S3'][({t}>>1)%4];$('s2_spk').value='S2';$('s2_line').value='Okay.';
+      }}
       paintSegs(); fixCuts(); render(); }})()"""
 
 
