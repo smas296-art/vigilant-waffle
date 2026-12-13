@@ -1,6 +1,7 @@
 """Length follows ComfyUI's MiniMax H3 nodes: round up to 17k+5, optional length socket. Runs without ComfyUI."""
 import importlib
 import json
+import re
 
 import test_node as t
 from _load import PKG
@@ -57,7 +58,9 @@ def test_length_socket_is_socket_only():
     for node in (m.H3PromptBuilder, UI):
         opt = node.INPUT_TYPES().get("optional", {})
         assert opt.get("length") == ("INT", {"forceInput": True}), opt.get("length")
-        assert list(opt)[-1] == "length", "the socket goes last so saved links keep their slots"
+        names = list(opt)
+        after = names[names.index("length") + 1:]  # only widgets added later may follow, so length keeps its slot
+        assert all(re.fullmatch(r"subj\d_(position|voice)|s\d_subj\d_target", k) for k in after), after
 
 
 if __name__ == "__main__":

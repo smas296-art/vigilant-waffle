@@ -34,7 +34,7 @@ def test_empty_state_runs_with_defaults():
 def test_ids_are_mapped():
     out = run(st({"subj1_identity": WOMAN, "s1_spk": "S1", "s1_line": "Hi", "s1_lang": "English",
                   "emb": "film_grain", "aspect": "custom", "cw": "1350", "ch": "770"}))
-    assert "(S1) says <d>[English] Hi.</d>" in out[0], out[0]
+    assert "The woman (S1) says: <d>[English] Hi.</d>" in out[0], out[0]  # MiniMax base dialogue format
     assert "[Shot 1] embedding:film_grain" in out[0], out[0]
     assert (out[4], out[5]) == (1344, 768)
 

@@ -9,8 +9,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = json.load(open(os.path.join(HERE, "data", "baseline_8573c1c.json"), encoding="utf-8"))
 WOMAN = t.opt("identity", "woman")
 FOX = t.opt("identity", "red fox")
+APPENDED_MULTI = ([f"subj{j}_{a}" for j in (1, 2, 3) for a in ("position", "voice")] +
+                  [f"s{i}_subj{j}_target" for i in (1, 2, 3) for j in (1, 2, 3)])
 APPENDED = ([f"pic{n}_role" for n in range(5, 10)] + [f"video{k}_role" for k in range(2, 4)] +
-            [f"video{k}_soundtrack" for k in range(1, 4)] + ["audio3_role"])
+            [f"video{k}_soundtrack" for k in range(1, 4)] + ["audio3_role"] + APPENDED_MULTI)
 
 
 def ref(**over):

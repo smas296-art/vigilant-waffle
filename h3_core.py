@@ -23,6 +23,10 @@ MOTIONS = {
 AMPS = ["(default)", "small", "large"]
 SPEEDS = ["(default)", "slow", "fast"]
 SPEAKERS = ["(none)", "S1", "S2", "S3", "S1,S2"]
+# --- several people in one clip (docs/superpowers/specs/2026-12-13-multi-subject-design.md) ---
+POSITIONS = ["(none)", "on the left", "on the right", "in the center", "in the foreground", "in the background"]
+TARGETS = ["(auto)", "Subject 1", "Subject 2", "Subject 3"]  # who "the other subject" is; one per subject slot
+FRAME_PICS = {"i2va": [1], "l2va": [1], "fl2va": [1, 2]}  # the pictures an image mode has
 # --- reference handling: mirrors ComfyUI's MiniMaxH3ReferenceToVideo (v0.47.0) ---
 # Autogrow TemplatePrefix(max=9/3/3/3) names its sockets f"{prefix}{i}" for i in range(max), so:
 # ref_image_0..8 -> <Picture 1..9>; ref_video_0..2 -> <Video 1..3>; a video's soundtrack (ref_video_audio_k)
@@ -270,6 +274,13 @@ class H3PromptBuilder:
         for n in range(3, MAX_AUDIOS + 1):
             opt[f"audio{n}_role"] = (AUDIO_ROLES,)
         opt["length"] = ("INT", {"forceInput": True})  # socket only (e.g. from a duration expression); last so saved links keep slots
+        # added for multi-subject scenes, after "length" so it keeps its slot
+        for j in range(1, c["subjects"]["max_subjects"] + 1):
+            opt[f"subj{j}_position"] = (POSITIONS,)
+            opt[f"subj{j}_voice"] = (c["voices"],)
+        for i in range(1, c["max_shots"] + 1):
+            for j in range(1, c["subjects"]["max_subjects"] + 1):
+                opt[f"s{i}_subj{j}_target"] = (TARGETS,)
         return {"required": req, "optional": opt}
 
     RETURN_TYPES = ("STRING", "INT", "FLOAT", "STRING", "INT", "INT", "STRING")
@@ -451,8 +462,69 @@ class H3PromptBuilder:
                 t += " " + at["attire"]
             return t + "".join(", " + x for x in (at["state"], at["prop"]) if x)
 
+        frame_pics = FRAME_PICS.get(mode, [])
+
+        def pos_of(j):
+            p = kw.get(f"subj{j}_position", "(none)")
+            return "" if p in ("(none)", "") else p
+
+        def pic_of(j):
+            """The input picture this subject is already in (image modes only): its source, or Picture 1 for
+            subject 1 with no source, as before."""
+            src = kw.get(f"subj{j}_source", "(none)")
+            if not frame_pics:
+                return None
+            if src == "(none)":
+                return 1 if j == 1 else None
+            if src.startswith("Picture") and int(src.split()[1]) in frame_pics:
+                return int(src.split()[1])
+            return None
+
+        def short(j):
+            return " ".join(x for x in ("the", strip(kw.get(f"subj{j}_identity", "")), pos_of(j)) if x)
+
+        def name(j):
+            """(text, comma before the verb): <Subject N> in Full reference; otherwise the first mention once per
+            clip, then the short name."""
+            if ref:
+                return f"<Subject {label_of[j]}>", False
+            if j in introduced:
+                return short(j), False
+            introduced.add(j)
+            ident, pos, k = strip(kw.get(f"subj{j}_identity", "")), pos_of(j), pic_of(j)
+            if k:
+                t = f"the {ident} {pos} of <Picture {k}>" if pos else f"the {ident} shown in <Picture {k}>"
+                extra = [x for x in (strip(kw.get(f"subj{j}_{a}", "")) for a in ("state", "prop")) if x]
+                return t + "".join(", " + x for x in extra), bool(extra)
+            t = desc_full(j)
+            comma = ", " in t or " in the " in t
+            if pos:
+                t, comma = t + f", {pos} of the frame", True
+            return t, comma
+
+        if level != CHECKS[2]:
+            for a_i, a in enumerate(slots):
+                for b in slots[a_i + 1:]:
+                    ident = strip(kw.get(f"subj{a}_identity", ""))
+                    if ident != strip(kw.get(f"subj{b}_identity", "")) or pos_of(a) != pos_of(b):
+                        continue
+                    where = ""
+                    if ref:
+                        src = kw.get(f"subj{a}_source", "(none)")
+                        if src == "(none)" or src != kw.get(f"subj{b}_source", "(none)"):
+                            continue
+                        where = f" from <{src}>"
+                    notes.append((True, f'Subject {a} and Subject {b} are both "{ident}"{where} with the same position, '
+                                        "so H3 can't tell them apart. Set a different position for each."))
+            if frame_pics:
+                have = " and ".join(f"<Picture {k}>" for k in frame_pics)
+                for j in slots:
+                    src = kw.get(f"subj{j}_source", "(none)")
+                    if src != "(none)" and pic_of(j) is None:
+                        notes.append((True, f"Subject {j} comes from <{src}>, but {mode} only has {have}."))
+
         # ---- shots ----
-        shots, last_cut, introduced = [], 0.0, set()
+        shots, last_cut, introduced, voiced = [], 0.0, set(), set()
         for i in range(1, shot_count + 1):
             p = f"s{i}_"
             g = lambda k: kw.get(p + k, "")
@@ -465,24 +537,34 @@ class H3PromptBuilder:
             env = ", ".join(x for x in [g("setting"), g("time_of_day"), g("weather"), g("atmosphere"), g("lighting")] if x)
             env = (env + ".") if env else ""
             subs = []
-            for j in slots:
-                if not g(f"subj{j}_here"):
-                    continue
-                ident = strip(kw.get(f"subj{j}_identity", ""))
-                first = j not in introduced
-                if ref:
-                    txt = f"<Subject {label_of[j]}>"
-                elif mode != "t2va" and j == 1:
-                    state = [strip(kw.get(f"subj1_{a}", "")) for a in ("state", "prop")]
-                    txt = ("the subject in <Picture 1>" + "".join(", " + x for x in state if x)) if first else "the subject"
-                elif first:
-                    txt = desc_full(j)
-                else:
-                    txt = "the " + ident
-                introduced.add(j)
+            present = [j for j in slots if g(f"subj{j}_here")]
+            for j in present:
+                txt, comma = name(j)
                 act = strip(g(f"subj{j}_action"))
-                comma = "," if (not ref and (", " in txt or " in the " in txt)) else ""
-                subs.append(cap((txt + comma + " " + (act or "is present in the scene")).strip()) + ".")
+                if "the other subject" in act:
+                    who, tgt, others = None, g(f"subj{j}_target") or "(auto)", [k for k in present if k != j]
+                    if tgt == "(auto)":
+                        if len(others) == 1:
+                            who = others[0]
+                        elif others:
+                            notes.append((True, f'Shot {i}: Subject {j}\'s action points at "the other subject", but '
+                                                f"{len(others)} other subjects are in this shot. Pick who it's toward."))
+                        else:
+                            notes.append((True, f'Shot {i}: Subject {j}\'s action points at "the other subject", but '
+                                                "nobody else is in this shot."))
+                    else:
+                        k = int(tgt.split()[1])
+                        if k == j:
+                            notes.append((True, f"Shot {i}: Subject {j}'s action is toward themselves."))
+                        elif k not in slots:
+                            notes.append((True, f"Shot {i}: Subject {j}'s action is toward Subject {k}, who has no identity."))
+                        else:
+                            who = k
+                            if k not in present:
+                                notes.append((True, f"Shot {i}: Subject {j}'s action is toward Subject {k}, who isn't in this shot."))
+                    if who:
+                        act = act.replace("the other subject", name(who)[0])
+                subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
             if i == 1:
                 head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
                 if emb != "(none)":
@@ -517,10 +599,26 @@ class H3PromptBuilder:
                     notes.append((True, f"Shot {i} has a spoken line but no speaker, so the line is left out."))
             if line and not spk.startswith("("):
                 tag = c["dialogue_format"].format(lang=kw.get(f"s{i}_dialogue_lang", "English") or "English", line=line)
-                who = f"({spk})"
-                if ref and spk.startswith("S") and spk[1:].isdigit() and int(spk[1:]) in label_of:
-                    who = f"<Subject {label_of[int(spk[1:])]}> ({spk})"
-                parts.append(f"{who} says {tag}")
+                ids = [int(x[1:]) for x in spk.split(",")]
+                for sj in ids:
+                    if sj not in slots:
+                        notes.append((True, f"Shot {i}: S{sj} speaks, but Subject {sj} has no identity."))
+                    elif not g(f"subj{sj}_here"):
+                        notes.append((False, f"Shot {i}: S{sj} speaks, but Subject {sj} isn't in this shot. Tick them in, "
+                                             "or say in the extra text that the voice is off-screen."))
+                names = [f"<Subject {label_of[sj]}>" if ref else short(sj) for sj in ids if sj in slots]
+                voice = ""
+                if len(ids) == 1 and ids[0] in slots:
+                    if ids[0] not in voiced:  # the voice goes on a speaker's first line only
+                        voice = kw.get(f"subj{ids[0]}_voice", "(none)")
+                        voice = "" if voice in ("(none)", "") else voice
+                    voiced.add(ids[0])
+                who = " and ".join(names)
+                if voice and not ref:
+                    who += f" with a {voice} voice"
+                who = (who + " " if who else "") + f"({spk})"
+                verb = "say together" if len(ids) > 1 else "says" + (f" in a {voice} voice" if voice and ref else "")
+                parts.append(cap(f"{who} {verb}{', ' if ref else ': '}{tag}"))
             parts.append(tail)
             shots.append(f"[Shot {i}] " + " ".join(x for x in parts if x))
 
@@ -573,17 +671,25 @@ class H3PromptBuilder:
                 pn = int(src.split()[1])
                 sheet = pic_role[pn].startswith("reference sheet")
                 where = f"across the panels of <{src}>" if sheet else f"in <{src}>"
-                d = f"the {ident} shown {where}" if mk == "fully_preserved" else f"{desc_full(j)}, defined by <{src}>"
+                pos = pos_of(j)
+                if mk == "fully_preserved":
+                    d = f"the {ident} {pos} of <{src}>" if pos and not sheet else f"the {ident} shown {where}"
+                else:
+                    d = f"{desc_full(j)}, defined by <{src}>" + (f", {pos}" if pos else "")
                 ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
                 if pic_role[pn] == "(unused)" and level != CHECKS[2]:
                     notes.append((True, f"{lab} comes from <{src}>, but that picture's role is still \"unused\"."))
             elif src.startswith("Video"):
-                d = f"the {ident} from <{src}>" if mk == "fully_preserved" else f"{desc_full(j)}, taken from <{src}>"
+                pos = pos_of(j)
+                if mk == "fully_preserved":
+                    d = f"the {ident} {pos} of <{src}>" if pos else f"the {ident} from <{src}>"
+                else:
+                    d = f"{desc_full(j)}, taken from <{src}>" + (f", {pos}" if pos else "")
                 ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
                 if kw.get(f"video{src.split()[1]}_role", "(unused)") == "(unused)" and level != CHECKS[2]:
                     notes.append((True, f"{lab} comes from <{src}>, but that video's role is still \"unused\"."))
             else:
-                d = desc_full(j)
+                d = desc_full(j) + (f", {pos_of(j)} of the frame" if pos_of(j) else "")
             defs.append(f"{lab}: {d}.")
         for pn in range(1, MAX_PICS + 1):
             if pic_role[pn] == "style reference":

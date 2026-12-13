@@ -285,5 +285,22 @@
       "gradually building",
       "steady volume"
     ]
-  }
+  },
+  "voices": [
+    "(none)",
+    "quiet, breathy",
+    "calm, low",
+    "deep, steady",
+    "warm, gentle",
+    "bright, cheerful",
+    "soft, hesitant",
+    "raspy",
+    "firm, commanding",
+    "excited, high-pitched",
+    "tired, flat",
+    "elderly, gravelly",
+    "casual young male",
+    "casual young female",
+    "small child's"
+  ]
 }

@@ -58,7 +58,7 @@ def test_t2va_envelope():
 def test_i2va_header_and_picture_reference():
     p = run("i2va", subj1_identity=opt("identity", "woman"))[0]
     assert p.startswith("For the target video, at 0.00 seconds into the target video, <Picture 1>")
-    assert "The subject in <Picture 1>" in p
+    assert "The woman shown in <Picture 1>" in p  # named by identity (multi-subject design)
 
 
 def test_l2va_closes_on_picture():
