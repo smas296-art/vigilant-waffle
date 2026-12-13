@@ -277,7 +277,7 @@ class H3PromptBuilder:
         # added for multi-subject scenes, after "length" so it keeps its slot
         for j in range(1, c["subjects"]["max_subjects"] + 1):
             opt[f"subj{j}_position"] = (POSITIONS,)
-            opt[f"subj{j}_voice"] = (c["voices"],)
+            opt[f"subj{j}_voice"] = (c.get("voices") or ["(none)"],)  # an older options file has no voices
         for i in range(1, c["max_shots"] + 1):
             for j in range(1, c["subjects"]["max_subjects"] + 1):
                 opt[f"s{i}_subj{j}_target"] = (TARGETS,)
@@ -474,11 +474,10 @@ class H3PromptBuilder:
             src = kw.get(f"subj{j}_source", "(none)")
             if not frame_pics:
                 return None
-            if src == "(none)":
-                return 1 if j == 1 else None
-            if src.startswith("Picture") and int(src.split()[1]) in frame_pics:
-                return int(src.split()[1])
-            return None
+            k = int(src.split()[1]) if src.startswith("Picture") else 0
+            if k in frame_pics:
+                return k
+            return 1 if j == 1 else None  # subject 1 stays in Picture 1, as before, even with a leftover source
 
         def short(j):
             return " ".join(x for x in ("the", strip(kw.get(f"subj{j}_identity", "")), pos_of(j)) if x)
@@ -505,8 +504,8 @@ class H3PromptBuilder:
         if level != CHECKS[2]:
             for a_i, a in enumerate(slots):
                 for b in slots[a_i + 1:]:
-                    ident = strip(kw.get(f"subj{a}_identity", ""))
-                    if ident != strip(kw.get(f"subj{b}_identity", "")) or pos_of(a) != pos_of(b):
+                    ident, pa, pb = strip(kw.get(f"subj{a}_identity", "")), pos_of(a), pos_of(b)
+                    if ident != strip(kw.get(f"subj{b}_identity", "")) or (pa and pb and pa != pb):
                         continue
                     where = ""
                     if ref:
@@ -514,14 +513,26 @@ class H3PromptBuilder:
                         if src == "(none)" or src != kw.get(f"subj{b}_source", "(none)"):
                             continue
                         where = f" from <{src}>"
-                    notes.append((True, f'Subject {a} and Subject {b} are both "{ident}"{where} with the same position, '
-                                        "so H3 can't tell them apart. Set a different position for each."))
+                    if pa == pb:
+                        notes.append((True, f'Subject {a} and Subject {b} are both "{ident}"{where} with the same position, '
+                                            "so H3 can't tell them apart. Set a different position for each."))
+                    else:
+                        notes.append((True, f'Subject {a} and Subject {b} are both "{ident}"{where}, but only one has a '
+                                            "position, so H3 can't tell them apart. Set a position for each."))
             if frame_pics:
                 have = " and ".join(f"<Picture {k}>" for k in frame_pics)
+                either = " or ".join(f"<Picture {k}>" for k in frame_pics)
                 for j in slots:
                     src = kw.get(f"subj{j}_source", "(none)")
-                    if src != "(none)" and pic_of(j) is None:
-                        notes.append((True, f"Subject {j} comes from <{src}>, but {mode} only has {have}."))
+                    if src in ("(none)", ""):
+                        if j != 1:
+                            notes.append((False, f"Subject {j} has no source, so it's written as someone new to the scene. "
+                                                 f"If they're already in {either}, set their source to that picture."))
+                    elif not (src.startswith("Picture") and int(src.split()[1]) in frame_pics):
+                        if j == 1:
+                            notes.append((False, f"Subject 1's source <{src}> isn't in {mode}, so they stay tied to <Picture 1>."))
+                        else:
+                            notes.append((True, f"Subject {j} comes from <{src}>, but {mode} only has {have}."))
 
         # ---- shots ----
         shots, last_cut, introduced, voiced = [], 0.0, set(), set()

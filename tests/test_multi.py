@@ -141,6 +141,43 @@ def test_image_mode_source_out_of_range():
     assert "the man shown in <Picture 2>" in p, p
 
 
+def test_missing_voices_key_still_loads():
+    orig = m.cfg
+    m.cfg = lambda: {k: v for k, v in orig().items() if k != "voices"}  # a user's own older options file
+    try:
+        assert m.H3PromptBuilder.INPUT_TYPES()["optional"]["subj1_voice"] == (["(none)"],)
+        assert "(S1) says: " in run("t2va", subj1_identity=W, s1_speaker="S1", s1_dialogue_line="Hi.")[0]
+    finally:
+        m.cfg = orig
+
+
+def test_one_position_is_not_enough():
+    out = two(subj1_position="on the left", subj2_identity=W, subj2_source="Picture 1")
+    assert ('Subject 1 and Subject 2 are both "woman", but only one has a position, so H3 can\'t tell them apart. '
+            "Set a position for each.") in out[6], out[6]
+    w = run("ref2va", subj1_identity=W, subj2_identity=W, subj1_source="Picture 1", subj2_source="Picture 1",
+            pic1_role="subject definition", subj2_position="on the right")[6]
+    assert 'are both "woman" from <Picture 1>, but only one has a position' in w, w
+
+
+def test_untied_subject_gets_a_note():
+    note = ("Subject 2 has no source, so it's written as someone new to the scene. If they're already in "
+            "<Picture 1>, set their source to that picture.")
+    out = two()
+    assert note in out[6], out[6]
+    assert not raises(lambda: two(check_level=STRICT))
+    assert "has no source" not in two(subj2_source="Picture 1")[6]
+    assert "has no source" not in run("t2va", subj1_identity=W, subj2_identity=M)[6]
+    assert "If they're already in <Picture 1> or <Picture 2>" in two("fl2va")[6]
+
+
+def test_subject1_keeps_its_picture():
+    out = run("i2va", subj1_identity=W, subj1_source="Picture 2", s1_subj1_action=WALKS)  # left over from Full reference
+    assert "The woman shown in <Picture 1> walks slowly forward." in out[0], out[0]
+    assert "Subject 1's source <Picture 2> isn't in i2va, so they stay tied to <Picture 1>." in out[6], out[6]
+    assert not raises(lambda: run("i2va", check_level=STRICT, subj1_identity=W, subj1_source="Picture 2"))
+
+
 def test_new_widgets_appended():
     names = list(m.H3PromptBuilder.INPUT_TYPES()["optional"])
     new = [f"subj{j}_{a}" for j in (1, 2, 3) for a in ("position", "voice")] + \

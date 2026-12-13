@@ -557,18 +557,21 @@ function compose(){
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
   const shots=[],intro=new Set(),voiced=new Set();let lastc=0;
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
-    picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;if(!s||s==="(none)")return j===1?1:0;return s.startsWith("Picture")&&fp.includes(+s.split(" ")[1])?+s.split(" ")[1]:0},
+    picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
     short=j=>["the",strip(v(`subj${j}_identity`)),posOf(j)].filter(Boolean).join(" ");
   /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
   const nameOf=j=>{if(ref)return[`<Subject ${lab[j]}>`,false];if(intro.has(j))return[short(j),false];intro.add(j);
     const id=strip(v(`subj${j}_identity`)),pos=posOf(j),k=picOf(j);
     if(k){const ex=[strip(v(`subj${j}_state`)),strip(v(`subj${j}_prop`))].filter(Boolean);return[(pos?`the ${id} ${pos} of <Picture ${k}>`:`the ${id} shown in <Picture ${k}>`)+ex.map(x=>", "+x).join(""),ex.length>0]}
     let t=full(j),c=t.includes(", ")||t.includes(" in the ");if(pos){t+=`, ${pos} of the frame`;c=true}return[t,c]};
-  for(let a=0;a<slots.length;a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`));
-    if(id!==strip(v(`subj${b}_identity`))||posOf(A)!==posOf(b))continue;let where="";
+  for(let a=0;a<slots.length;a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`)),pa=posOf(A),pb=posOf(b);
+    if(id!==strip(v(`subj${b}_identity`))||(pa&&pb&&pa!==pb))continue;let where="";
     if(ref){const s=v(`subj${A}_source`);if(s==="(none)"||s!==v(`subj${b}_source`))continue;where=` from <${s}>`}
-    W.push(["subjects",`Subject ${A} and Subject ${b} are both "${id}"${where} with the same position, so H3 can't tell them apart. Set a different position for each.`])}
-  if(fp.length){const have=fp.map(k=>`<Picture ${k}>`).join(" and ");for(const j of slots){const s=v(`subj${j}_source`);if(s&&s!=="(none)"&&!picOf(j))W.push(["subjects",`Subject ${j} comes from <${s}>, but ${mode} only has ${have}.`])}}
+    W.push(["subjects",pa===pb?`Subject ${A} and Subject ${b} are both "${id}"${where} with the same position, so H3 can't tell them apart. Set a different position for each.`:`Subject ${A} and Subject ${b} are both "${id}"${where}, but only one has a position, so H3 can't tell them apart. Set a position for each.`])}
+  if(fp.length){const have=fp.map(k=>`<Picture ${k}>`).join(" and "),either=fp.map(k=>`<Picture ${k}>`).join(" or ");
+    for(const j of slots){const s=v(`subj${j}_source`);
+      if(!s||s==="(none)"){if(j!==1)W.push(["subjects",`Subject ${j} has no source, so it's written as someone new to the scene. If they're already in ${either}, set their source to that picture.`])}
+      else if(!(s.startsWith("Picture")&&fp.includes(+s.split(" ")[1])))W.push(["subjects",j===1?`Subject 1's source <${s}> isn't in ${mode}, so they stay tied to <Picture 1>.`:`Subject ${j} comes from <${s}>, but ${mode} only has ${have}.`])}}
   for(const i of range(n)){
     const g=k=>v(`s${i}_${k}`);
     if(i>1){const ct=parseFloat(g("cut"));if(!(ct>lastc)||ct>=dur)W.push(["shots",`Shot ${i} starts at ${isNaN(ct)?"?":ct}s. It must come after ${lastc}s and before ${dur.toFixed(2)}s, or the node stops with an error.`]);if(!isNaN(ct))lastc=ct}

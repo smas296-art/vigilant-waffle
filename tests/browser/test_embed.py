@@ -248,11 +248,31 @@ def test_multi_subject_warnings_show(page, base):
     fr.evaluate("setMode('i2va');$('subj2_identity').value='human \u00b7 woman';filterSubj(2);"
                 "$('subj2_source').value='Picture 1';render()")
     assert "can't tell them apart" in frame.locator("#warns").inner_text()
-    fr.evaluate("$('subj2_position').value='on the right';$('subj3_identity').value='human \u00b7 child';filterSubj(3);"
+    fr.evaluate("$('subj1_position').value='on the left';$('subj2_position').value='on the right';$('subj3_identity').value='human \u00b7 child';filterSubj(3);"
                 "$('s1_subj1_action').value=[...$('s1_subj1_action').options].find(o=>o.value.includes('hands an object')).value;"
                 "render()")
     w = frame.locator("#warns").inner_text()
     assert "can't tell them apart" not in w and "Pick who it's toward." in w, w
+
+
+def test_multi_subject_notes_match_the_node(page, base):
+    """An old i2va state with two people and no new keys: the editor shows the same new notes as the node."""
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    old = {"v": 1, "ui": {"mode": "i2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+           "vals": {"subj1_identity": "human \u00b7 woman", "subj1_source": "Picture 2", "subj2_identity": "human \u00b7 woman",
+                    "s1_spk": "S2", "s1_line": "Over here."}}
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    out = UI().run(json.dumps(old), 0, core.PICK_MODES[0], core.CHECKS[0])
+    assert out[0] == fr.evaluate("last.plain")
+    w = frame.locator("#warns").inner_text()
+    for part in ("has no source, so it's written as someone new", "stay tied to <Picture 1>"):
+        assert part in w and part in out[6], (part, w, out[6])
+    fr.evaluate("$('subj1_position').value='on the left';render()")
+    assert "only one has a position" in frame.locator("#warns").inner_text()
 
 
 def test_source_is_live_in_image_modes(page, base):
