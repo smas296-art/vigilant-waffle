@@ -59,8 +59,12 @@ def test_length_socket_is_socket_only():
         opt = node.INPUT_TYPES().get("optional", {})
         assert opt.get("length") == ("INT", {"forceInput": True}), opt.get("length")
         names = list(opt)
-        after = names[names.index("length") + 1:]  # only widgets added later may follow, so length keeps its slot
-        assert all(re.fullmatch(r"subj\d_(position|voice)|s\d_subj\d_target", k) for k in after), after
+        after = names[names.index("length") + 1:]  # only inputs added later may follow, so length keeps its slot
+        if node is UI:  # the redesign's sockets, appended (tests/test_clip.py, tests/test_workflows.py)
+            assert names == ["length", "seconds", "width", "height"], names
+            assert all(opt[k][1] == {"forceInput": True} for k in after), opt
+        else:
+            assert all(re.fullmatch(r"subj\d_(position|voice)|s\d_subj\d_target", k) for k in after), after
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ DROP = {"matchType"}
 SHOT_RE = re.compile(r"^s(\d+)_(.+)$")
 BAD_JSON = "builder_state isn't valid JSON — open the editor and press Save"
 BAD_SHAPE = "builder_state isn't in the format the editor writes — open the editor and press Save"
-RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level", "wording"}
+RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level", "wording",
+            "length", "seconds", "width", "height"}  # the last four are sockets: a value typed into the state is not one
 EMPTY_NOTE = "Open the editor to set things up."
 NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
 WORDING = 2  # the newest wording version this node writes
@@ -74,6 +75,12 @@ OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
 TYPED_RE = re.compile(r"^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$")
 
 
+# the old size dropdown (core.ASPECTS labels) -> the editor's shape. The old square is above the pixel budget, so it
+# becomes a custom 1024x1024 (never a silent change of size); any other label was read as a custom size and still is.
+OLD_ASPECT = {a: "custom" if a.startswith("1:1") else a.split(" ")[0] for a in core.ASPECTS if a != "custom"}
+SIZE_FIELDS = ("shape", "tier", "draft", "refsize")  # text fields of the size card
+
+
 def upgrade_vals(vals, ui=None, ms=None):
     """Wording 2: fill each new field a state lacks from the old field it replaces, by the same formula as the
     editor's migrate() (the upgrade table in docs/superpowers/plans/2026-12-14-redesign.md). Returns a new dict;
@@ -81,9 +88,19 @@ def upgrade_vals(vals, ui=None, ms=None):
     when not given).
       s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang
       ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""; verb and off take their defaults, "says" and off)
-    Then a line field or on-screen text field that is not text (the voiceover switch: not true or false) is dropped,
-    so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
+      aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; tier and draft take their defaults,
+      "native" and "0.3")
+    Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false)
+    is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
     out = dict(vals)
+    if "aspect" in vals and "shape" not in vals:
+        a = vals["aspect"]
+        out["shape"] = OLD_ASPECT.get(a, "custom") if isinstance(a, str) else "custom"
+        if isinstance(a, str) and OLD_ASPECT.get(a) == "custom":
+            out["cw"] = out["ch"] = "1024"
+    for k in SIZE_FIELDS:
+        if k in out and not isinstance(out[k], str):
+            del out[k]
     for k, x in vals.items():
         m = OLD_LINE_RE.match(k) if isinstance(k, str) else None
         if not m:
@@ -145,10 +162,14 @@ class H3PromptBuilderUI:
         return {"required": {"builder_state": ("STRING", {"default": "{}"}),
                              "seed": classic["seed"], "pick_mode": classic["pick_mode"],
                              "check_level": classic["check_level"]},
-                "optional": {"length": ("INT", {"forceInput": True})}}
+                # sockets only. New ones are appended, so "length" stays input 0 and a saved link keeps its slot.
+                "optional": {"length": ("INT", {"forceInput": True}), "seconds": ("FLOAT", {"forceInput": True}),
+                             "width": ("INT", {"forceInput": True}), "height": ("INT", {"forceInput": True})}}
 
-    RETURN_TYPES = core.H3PromptBuilder.RETURN_TYPES
-    RETURN_NAMES = core.H3PromptBuilder.RETURN_NAMES
+    # the classic node's seven outputs in their places, then this node's own. "COMBO" is what the H3 reference node's
+    # ref_image_size takes (unconfirmed in a real ComfyUI; if it is refused, use ["match", "max"] as the type).
+    RETURN_TYPES = core.H3PromptBuilder.RETURN_TYPES + ("COMBO",)
+    RETURN_NAMES = core.H3PromptBuilder.RETURN_NAMES + ("ref_image_size",)
     FUNCTION = "run"
     CATEGORY = "utils/prompt"
 
@@ -156,7 +177,7 @@ class H3PromptBuilderUI:
     def IS_CHANGED(cls, **kw):
         return core.H3PromptBuilder.IS_CHANGED(**kw)
 
-    def run(self, builder_state, seed, pick_mode, check_level, length=None):
+    def run(self, builder_state, seed, pick_mode, check_level, length=None, seconds=None, width=None, height=None):
         try:
             state = json.loads(builder_state or "{}")
         except json.JSONDecodeError:
@@ -171,9 +192,13 @@ class H3PromptBuilderUI:
             kw["wording"] = WORDING
             if float(state["wording"]) > WORDING:
                 notes.append(NEWER_NOTE)
-        if length is not None:
-            kw["length"] = length
-        out = list(core.H3PromptBuilder().build(mode, label, shots, **kw))
+        for k, x in (("length", length), ("seconds", seconds), ("width", width), ("height", height)):
+            if x is not None:
+                kw[k] = x
+        # output 8, for the H3 reference node's ref_image_size; a state with the earlier wording gives that node's default
+        refsize = kw.pop("refsize", None)
+        refsize = "max" if wording >= 2 and refsize == "max" else "match"
+        out = list(core.H3PromptBuilder().build(mode, label, shots, **kw)) + [refsize]
         if notes:
             lines = "\n".join("- " + n for n in notes)
             out[6] = lines if out[6] == "No problems found." else lines + "\n" + out[6]

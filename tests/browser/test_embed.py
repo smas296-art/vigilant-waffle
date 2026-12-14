@@ -1036,6 +1036,159 @@ def test_reference_video_trim_note(page, base):
     assert shown(fr, ["vidTrim", "vidCard"]) == []
 
 
+# ---- Clip: the editor's own sizes (h3_core.SIZES), draft sizes, the reference picture size ----
+BUDGET = "{}×{} is above H3's pixel budget (1344×768 = 1,032,192 pixels)."
+SEG_ON = "id=>[...document.querySelectorAll('#'+id+' button')].filter(b=>b.classList.contains('on')).map(b=>b.textContent)"
+
+
+def core_mod():
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core
+    return load_core()
+
+
+def test_size_chips_and_draft_toggle(page, base):
+    core = core_mod()
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
+    assert fr.evaluate("[!!$('aspect'),v('shape'),v('tier'),v('draft'),v('refsize'),last.wh]") == [False, "16:9", "native", "0.3", "match", [1344, 768]]
+    assert fr.evaluate("[...document.querySelectorAll('#shapeSeg button')].map(b=>b.textContent)") == ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "Custom"]
+    assert fr.evaluate(SEG_ON, "shapeSeg") == ["16:9"]
+    assert shown(fr, ["shapeSeg", "f_tierDraft", "draftSeg", "cwF", "chF", "refsizeRow"]) == ["shapeSeg", "f_tierDraft"]
+    # chips, then the draft switch, then the draft size: each is one click and one undo step
+    page.wait_for_timeout(400)
+    frame.locator("#shapeSeg button", has_text="1:1").click()
+    assert fr.evaluate("[v('shape'),last.wh]") == ["1:1", [768, 768]] and fr.evaluate(SEG_ON, "shapeSeg") == ["1:1"]
+    assert "768×768" in frame.locator("#sizeInfo").inner_text() and "768×768" in frame.locator("#words").inner_text()
+    page.wait_for_timeout(400)
+    frame.locator("#f_tierDraft").click()
+    assert fr.evaluate("[v('tier'),$('tierDraft').checked,last.wh]") == ["draft", True, [576, 576]]
+    assert shown(fr, ["draftSeg"]) == ["draftSeg"] and fr.evaluate(SEG_ON, "draftSeg") == ["0.3 MP"]
+    page.wait_for_timeout(400)
+    frame.locator("#draftSeg button", has_text="0.4 MP").click()
+    assert fr.evaluate("[v('draft'),last.wh]") == ["0.4", [640, 640]] and fr.evaluate(SEG_ON, "draftSeg") == ["0.4 MP"]
+    page.wait_for_timeout(400)
+    plain = fr.evaluate("last.plain")
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    got = {k: saved["vals"].get(k) for k in ("shape", "tier", "draft", "refsize", "aspect", "tierDraft")}
+    assert got == {"shape": "1:1", "tier": "draft", "draft": "0.4", "refsize": "match", "aspect": None, "tierDraft": None}, got
+    out = node_run(saved)
+    assert out[0] == plain and out[4:6] == (640, 640) and out[7] == "match", out[4:]
+    for want in ([576, 576], [768, 768], [1344, 768]):
+        fr.evaluate("undo()")
+        assert fr.evaluate("last.wh") == want, (want, fr.evaluate("last.wh"))
+    assert fr.evaluate("[v('shape'),v('tier'),$('tierDraft').checked]") == ["16:9", "native", False] and fr.evaluate(SEG_ON, "shapeSeg") == ["16:9"]
+    # every cell of the table is the node's size for the same saved state
+    cells = fr.evaluate("""(()=>{const out=[];for(const sh of SHAPES.filter(x=>x!=='custom'))for(const[t,d]of[['native','0.3'],['draft','0.4'],['draft','0.3']]){
+      $('shape').value=sh;$('tier').value=t;$('draft').value=d;render();out.push([sh,t,d,last.wh,stateForSave(),last.W.map(w=>w[1])])}return out})()""")
+    assert len(cells) == 18
+    for sh, t, d, wh, state, warns in cells:
+        assert tuple(wh) == core.SIZES[sh]["native" if t == "native" else d], (sh, t, d, wh)
+        assert node_run(state)[4:6] == tuple(wh) and not [w for w in warns if "pixel budget" in w or "snapped" in w], (sh, t, d)
+    # Custom: its own width and height, no draft sizes; snapped as before, with the node's sentence
+    frame.locator("#shapeSeg button", has_text="Custom").click()
+    assert shown(fr, ["f_tierDraft", "draftSeg", "cwF", "chF"]) == ["cwF", "chF"]
+    frame.locator("#cw").fill("1350")
+    frame.locator("#ch").fill("770")
+    assert fr.evaluate("last.wh") == [1344, 768]
+    snap = "Custom size 1350×770 snapped to 1344×768 (sizes must be multiples of 32)."
+    assert snap in fr.evaluate("last.W.map(w=>w[1])")
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save", 2)["state"]
+    assert saved["vals"]["shape"] == "custom" and saved["vals"]["tier"] == "draft"  # kept, and ignored for a custom size
+    out = node_run(saved)
+    assert out[4:6] == (1344, 768) and snap in notes_of(out, "snapped"), out[4:]
+    # reopening shows what was saved
+    saved["vals"].update(shape="3:4", tier="draft", draft="0.4")
+    frame, fr = open_embedded(page, base, {"state": saved, "embeddings": []})
+    assert [fr.evaluate(SEG_ON, "shapeSeg"), fr.evaluate(SEG_ON, "draftSeg"), fr.evaluate("$('tierDraft').checked"), fr.evaluate("last.wh")] == \
+        [["3:4"], ["0.4 MP"], True, [544, 736]]
+    assert node_run(saved)[4:6] == (544, 736)
+    # the reference picture size is for Full reference only; it becomes the node's ref_image_size output
+    fr.evaluate("setMode('ref2va')")
+    assert shown(fr, ["refsizeRow"]) == ["refsizeRow"] and len(fr.evaluate(SEG_ON, "refsizeSeg")) == 1
+    frame.locator("#refsizeSeg button").nth(1).click()
+    assert fr.evaluate("v('refsize')") == "max"
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["vals"]["refsize"] == "max" and node_run(saved)[7] == "max"
+    # values the editor never writes take their defaults, here as in the node, before Save as well
+    for vals, want in (({"shape": "5:4", "tier": 5, "draft": 0.4}, [1344, 768]), ({"shape": 7, "tier": "draft", "draft": 0.4}, [736, 416]),
+                       ({"shape": "1:1", "tier": "draft", "draft": "0.5", "refsize": True}, [576, 576])):
+        st = json.loads(json.dumps(PLAIN))
+        st["vals"].update(vals)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        out = node_run(st)
+        assert fr.evaluate("last.wh") == want == list(out[4:6]) and fr.evaluate("last.plain") == out[0], (vals, fr.evaluate("last.wh"), out[4:6])
+        frame.locator("#bSave").click()
+        again = node_run(wait_msg(page, "h3pb:save")["state"])
+        assert again[4:6] == out[4:6] and again[7] == out[7] == "match", vals
+
+
+def test_old_1024_square_offers_768(page, base):
+    core = core_mod()
+    note = BUDGET.format(1024, 1024)
+    for wording in (2, None):  # saved by an earlier commit of the redesign, and saved before it
+        st = json.loads(json.dumps(PLAIN))
+        st["vals"].update(aspect="1:1 · 1024×1024", cw="1344", ch="768")
+        st["wording"] = wording
+        if wording is None:
+            del st["wording"]
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        assert fr.evaluate("[v('shape'),v('cw'),v('ch'),last.wh]") == ["custom", "1024", "1024", [1024, 1024]]  # never a silent change of size
+        assert fr.evaluate(SEG_ON, "shapeSeg") == ["Custom"]
+        assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # so Cancel does not ask
+        assert node_run(st)[4:6] == (1024, 1024)
+        warns = fr.evaluate("last.W.map(w=>[w[0],w[1],w[2]||''])")
+        assert ["clip", note, ""] in warns, warns
+        if wording:
+            assert note in notes_of(node_run(st), "pixel budget")
+        assert note in frame.locator("#warns").inner_text() and shown(fr, ["use768"]) == ["use768"]
+        assert frame.locator("#use768").inner_text() == "Use 768×768"
+        assert not fr.evaluate("document.querySelector('#warns button button')")  # no button inside a button
+        page.wait_for_timeout(400)
+        frame.locator("#use768").click()
+        assert fr.evaluate("[v('shape'),v('tier'),last.wh]") == ["1:1", "native", [768, 768]]
+        assert shown(fr, ["use768"]) == [] and note not in frame.locator("#warns").inner_text()
+        plain = fr.evaluate("last.plain")
+        frame.locator("#bSave").click()
+        saved = wait_msg(page, "h3pb:save")["state"]
+        out = node_run(saved)
+        assert out[0] == plain and out[4:6] == (768, 768) and not notes_of(out, "pixel budget"), out[4:]
+        assert "aspect" not in saved["vals"] and saved["wording"] == 2
+        page.wait_for_timeout(400)
+        fr.evaluate("undo()")  # one step back to the size the node had
+        assert fr.evaluate("[v('shape'),last.wh]") == ["custom", [1024, 1024]] and shown(fr, ["use768"]) == ["use768"]
+    # every other old choice opens on its chip, with the size it had and no note
+    for label, wh in core.ASPECTS.items():
+        if label.startswith("1:1"):
+            continue
+        st = json.loads(json.dumps(PLAIN))
+        st["vals"].update(aspect=label, cw="1350", ch="770")
+        del st["wording"]
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        want = list(wh or (1344, 768))
+        assert fr.evaluate("last.wh") == want == list(node_run(st)[4:6]), (label, fr.evaluate("last.wh"))
+        assert fr.evaluate(SEG_ON, "shapeSeg") == ["Custom" if label == "custom" else label.split(" ")[0]], label
+        assert fr.evaluate("[v('cw'),v('ch')]") == ["1350", "770"]
+        assert not fr.evaluate("last.W.some(w=>w[1].includes('pixel budget'))") and shown(fr, ["use768"]) == []
+        frame.locator("#bSave").click()
+        assert node_run(wait_msg(page, "h3pb:save")["state"])[4:6] == tuple(want), label
+    # a label from nowhere was a custom size, and still is; any other size above the budget gets the note without the button
+    st = json.loads(json.dumps(PLAIN))
+    st["vals"].update(aspect="2:1 · 2048×1024", cw="1344", ch="800")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    out = node_run(st)
+    assert fr.evaluate("last.wh") == [1344, 800] == list(out[4:6]) and fr.evaluate(SEG_ON, "shapeSeg") == ["Custom"]
+    assert fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('pixel budget'))") == notes_of(out, "pixel budget") == [BUDGET.format(1344, 800)]
+    assert shown(fr, ["use768"]) == []
+    # the stand-alone page migrates an old preset the same way
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    page.evaluate("setState({ui:{...ui},vals:{aspect:'9:16 · 768×1344'},locks:[]})")
+    assert page.evaluate("[v('shape'),last.wh]") == ["9:16", [768, 1344]]
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

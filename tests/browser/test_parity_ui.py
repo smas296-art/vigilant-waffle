@@ -19,14 +19,14 @@ from test_embed import open_embedded, wait_msg  # noqa: E402
 core = load_core()
 load_package()
 UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
-ASPECTS = list(core.ASPECTS)
+SHAPES = core.SHAPES
 LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
 ODD = "It costs $& and $1, {line} or {lang}"  # nothing here may be read as a pattern
 AS_PIC = "(as in the picture)"
 OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u201ctoday\u201d"]  # on-screen text, verbatim
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
-NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is )")
+NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is )|^\d+×\d+ is above H3's pixel budget|^Custom size ")
 
 
 def setup_js(t):
@@ -59,7 +59,10 @@ def setup_js(t):
         $('s1_ost').value={json.dumps(OST)}[({t}>>1)%4];$('s1_ost_on').value=SF[{t}%SF.length];
         $('s2_ost').value={json.dumps(OST)}[({t}>>2)%4];$('s2_ost_on').value=SF[({t}>>1)%SF.length]}}
       if({t}%9==4)$('s1_extra').value='A voice says "hello" to nobody';else if({t}%9==5)$('s1_extra').value='';
-      $('aspect').value={json.dumps(ASPECTS[t % len(ASPECTS)])}; $('cw').value=1350; $('ch').value=770;
+      /* size: every shape in turn, native and both draft sizes; a custom size that snaps, and now and then the old square (above the budget) */
+      $('shape').value={json.dumps(SHAPES[t % len(SHAPES)])}; $('tier').value={t}%3==1?'draft':'native'; $('draft').value={t}%2?'0.4':'0.3';
+      $('refsize').value={t}%4==2?'max':'match';
+      if({t}%14==13){{$('cw').value=1024;$('ch').value=1024}}else{{$('cw').value=1350;$('ch').value=770}}
       $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
       if({t}%5==4){{$('subj1_source').value='Picture 2';$('pic2_role').value='reference sheet (multi-panel)';
                     $('s1_anchor').value='Picture 1';$('pic1_role').value='frame anchor'}}
@@ -127,10 +130,30 @@ def test_preview_equals_queued_prompt(page, base):
                             ("on-screen quotation marks removed", any("on-screen text: removed the quotation marks" in w for w in warns)),
                             ("a dollar sign in on-screen text", bool(re.search(r' reading "[^"]*\$[&$]', desc))),
                             ("quoted speech in the extra text", any("on-screen text box" in w for w in warns)),
-                            ("a note about a spoken line", any(NOTE_RE.search(w) and ", line" in w for w in warns))):
+                            ("a note about a spoken line", any(NOTE_RE.search(w) and ", line" in w for w in warns)),
+                            ("a draft size", state["vals"]["tier"] == "draft" and state["vals"]["shape"] != "custom"
+                             and wh == list(core.SIZES[state["vals"]["shape"]][state["vals"]["draft"]])),
+                            ("a native size other than 16:9", state["vals"]["tier"] == "native" and state["vals"]["shape"] not in ("custom", "16:9")
+                             and wh == list(core.SIZES[state["vals"]["shape"]]["native"])),
+                            ("a custom size that snaps", any(w.startswith("Custom size 1350×770 snapped") for w in warns)),
+                            ("a size above the pixel budget", any("is above H3's pixel budget" in w for w in warns)),
+                            ("reference pictures at max", state["vals"]["refsize"] == "max")):
             seen[what] = seen.get(what, 0) + bool(there)
-        wired = 200 + t if t % 5 == 2 else None  # the length socket: same value the editor previews
-        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], length=wired)
+        assert "aspect" not in state["vals"]
+        # the sockets, wired to what the editor previews: the length socket; the seconds socket (a round number of
+        # seconds below the frame count, as a duration node would give); width and height before snapping to 32
+        sock = {}
+        if t % 5 == 2:
+            sock["length"] = 200 + t
+        elif t % 7 == 3:
+            sock["seconds"] = (frames - 3) / 24
+        if t % 9 == 7:
+            sock.update(width=wh[0] + 10, height=wh[1] - 6)
+        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], **sock)
+        for what, there in (("the seconds socket", "seconds" in sock and "Length comes from the seconds input: " in out[6]),
+                            ("the width and height sockets", "width" in sock and f"Size comes from the width/height inputs: {wh[0]}×{wh[1]}." in out[6])):
+            seen[what] = seen.get(what, 0) + bool(there)
+        assert out[7] == state["vals"]["refsize"], (t, out[7])
         # the notes about spoken lines, on-screen text and "(as in the picture)": the same sentences in the same order
         mine = [w for w in warns if NOTE_RE.search(w)]
         theirs = [n[2:] for n in out[6].split("\n") if n.startswith("- ") and NOTE_RE.search(n[2:])]

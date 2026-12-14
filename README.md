@@ -94,6 +94,12 @@ If a video's soundtrack is set to "(none)" in the editor, leave its `ref_video_a
 
 **The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so on the node face, in the editor and in `warnings`. Shot cut times are still the ones you set in the editor, so if the connected length differs from the editor's, `warnings` names both. H3 was trained on roughly 124–362 frames, so longer clips get a note.
 
+**The `seconds`, `width` and `height` sockets** (compact node only). Connect a FLOAT to `seconds` and the builder turns it into frames itself: 24 frames per second, rounded up to 17k+5 (5 s is 124 frames, 10 s is 243). `length` wins when both are connected, and a value that isn't above 0 is ignored with a note. A connected `width` or `height` replaces that side of the editor's size, snapped to a multiple of 32. The node face and `warnings` say where the length and size come from. These sockets come after `length`, so a workflow saved earlier keeps its links.
+
+**Sizes in the editor.** Once a node is saved by the current editor, its size is a shape (16:9, 9:16, 1:1, 4:3, 3:4, 21:9 or custom), at the native size or at a smaller draft size (about 0.3 or 0.4 megapixels) for quick tests. The square is 768×768. A node that used the earlier 1024×1024 square opens as a custom 1024×1024, with a note that it is above H3's pixel budget (1344×768) and a "Use 768×768" button; nothing changes until you press it. The classic node keeps its `aspect` dropdown as it was.
+
+**The `ref_image_size` output** (compact node only). Wire it into MiniMax H3 Reference to Video's `ref_image_size` to set that from the editor's Video size card in Full reference mode: `match` scales each reference picture down to the video's pixel area, `max` keeps up to 2048 px on the short edge. A node saved with the earlier wording gives `match`.
+
 **Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). The builder's `seed` is set to `fixed` so ComfyUI can reuse the text encoding when the prompt hasn't changed; switch it to `increment` or `randomize` once you mark fields to vary. `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
 
 ## Several people in one clip
@@ -179,6 +185,8 @@ The browser tests serve the repo over a local web server and use a stand-in for 
 - that step-through covers every combination exactly once and wraps around
 - each checker rule, and that strict mode stops while off stays silent
 - the size and length snapping maths, and the `length` socket
+- the `seconds`, `width` and `height` sockets, the editor's size table, the pixel-budget note and the `ref_image_size` output
+- that a workflow saved before those sockets existed keeps every builder link on the same slot
 - reference numbering: soundtracks before standalone audio, gaps, unused sources
 - several people: picture ties, positions, targets, the dialogue format for each mode, and their warnings
 - the example workflow: links agree at both ends, widget counts, and the wiring described above
@@ -193,7 +201,8 @@ These parts are my best reading of the sources, not quotes from MiniMax:
 - Camera sentences such as "The camera slowly pushes in" use the official motion vocabulary in my own phrasing.
 - In ref2va, the one-line explanation after each retention marker is my wording, except the `fully_copy` audio line. The reference-sheet wording and the video and soundtrack lines are my choices, as are the roles a newly added reference slot starts with (subject definition, structure reference, reference).
 - Full-reference generation prompts are usually 350–500 words in `detailed_description`. The sample options alone come out much shorter, so use the extra-text inputs or richer options.
-- The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count.
+- The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count. So are the editor's draft sizes (about 0.4 and 0.3 megapixels) and treating 1344×768 pixels as the budget a size should stay within.
+- Not yet tried in a real ComfyUI: the `ref_image_size` output is typed `COMBO`, which should connect to the reference node's `ref_image_size`; and a workflow saved before the `seconds`, `width` and `height` sockets existed should keep its links (the sockets are appended, and a test checks the slot numbers of the earlier example).
 - Where the embedding goes (first thing in Shot 1, as `embedding:name`) is my choice; the guide only says to use the `embedding:` syntax.
 - The position wording ("on the left of <Picture 1>", "on the left of the frame") and the voice list are my choices. The guides show positions only in examples, not as a rule.
 - The sample options in `prompt_options.json` are placeholders. Replace them with your own.

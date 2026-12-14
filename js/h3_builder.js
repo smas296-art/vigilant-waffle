@@ -47,8 +47,10 @@ function el(tag, cls, text) {
   return e;
 }
 
-// The optional length socket wins over the saved length (h3_core.build), so say so where the user looks.
-const lengthWired = node => !!node.inputs?.some(i => i.name === "length" && i.link != null);
+// The node's sockets win over what the editor saved (h3_core.build): length, else seconds, for the clip length, and
+// width / height for that side of the size. Found by name, so their order on the node does not matter. Say so where the user looks.
+const SOCKETS = ["length", "seconds", "width", "height"];
+const wiredInputs = node => Object.fromEntries(SOCKETS.map(k => [k, !!node.inputs?.some(i => i.name === k && i.link != null)]));
 
 function paintFace(node) {
   const face = node.__h3pb?.face;
@@ -58,7 +60,9 @@ function paintFace(node) {
   if (!s.vals || !Object.keys(s.vals).length) return face.replaceChildren(el("div", "h3pb-e", "Open the editor to set things up."));
   const head = el("div", "h3pb-s", s.summary || "Saved settings");
   const n = Number(s.warnings) || 0;
-  if (lengthWired(node)) head.append(el("span", "h3pb-l", " · length from the length input"));
+  const wired = wiredInputs(node);
+  if (wired.length || wired.seconds) head.append(el("span", "h3pb-l", ` · length from the ${wired.length ? "length" : "seconds"} input`));
+  if (wired.width || wired.height) head.append(el("span", "h3pb-l", " · size from the width/height inputs"));
   if (n > 0) head.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
   face.replaceChildren(head, el("div", "h3pb-p", s.preview || ""));
 }
@@ -150,7 +154,7 @@ function openEditor(node) {
     if (m.type === "h3pb:ready") {
       const [config, embeddings] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", [])]);
       ask({ type: "h3pb:init", config, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
-             lengthWired: lengthWired(node) });
+             wired: wiredInputs(node), lengthWired: wiredInputs(node).length });
       frame.contentWindow?.focus();
     } else if (m.type === "h3pb:save" && m.state) {
       writeState(node, JSON.stringify(m.state));
@@ -180,7 +184,7 @@ app.registerExtension({
     const connections = nodeType.prototype.onConnectionsChange;
     nodeType.prototype.onConnectionsChange = function (type) {
       const r = connections?.apply(this, arguments);
-      if (type === 1) paintFace(this); // NodeSlotType.INPUT: the length socket may have been (dis)connected
+      if (type === 1) paintFace(this); // NodeSlotType.INPUT: one of the sockets may have been (dis)connected
       return r;
     };
     const configured = nodeType.prototype.onConfigure;

@@ -24,8 +24,14 @@ def out_of(fn):
 
 
 def run_ui(case):
-    return out_of(lambda: ui.H3PromptBuilderUI().run(json.dumps(case["state"]), case["seed"], case["pick_mode"],
-                                                     case["check_level"], length=case["length"]))
+    """The editor node's first seven outputs, as recorded. Its eighth (ref_image_size, added by the redesign's Task 6)
+    is not in the recording: for these states, all saved with the earlier wording, it is always the H3 node's default."""
+    def go():
+        out = ui.H3PromptBuilderUI().run(json.dumps(case["state"]), case["seed"], case["pick_mode"],
+                                         case["check_level"], length=case["length"])
+        assert len(out) == 8 and out[7] == "match", out[7:]
+        return out[:7]
+    return out_of(go)
 
 
 def run_classic(case):

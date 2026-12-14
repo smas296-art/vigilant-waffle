@@ -1,4 +1,4 @@
-import json, os, random, re
+import json, math, os, random, re
 from decimal import Decimal, ROUND_HALF_UP
 
 DIR = os.path.dirname(os.path.abspath(__file__))
@@ -318,6 +318,43 @@ def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
 
+# --- wording 2: the editor node's own sizes. ASPECTS above stays as it is: it is the classic node's dropdown. ---
+# Native sizes are the ASPECTS ones except the square, which is 768x768 here (1024x1024 is above the pixel budget).
+# The draft sizes (about 0.4 and 0.3 megapixels, for quick tests) are my picks. All multiples of 32.
+SHAPES = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "custom"]
+SIZES = {"16:9": {"native": (1344, 768), "0.4": (832, 480), "0.3": (736, 416)},
+         "9:16": {"native": (768, 1344), "0.4": (480, 832), "0.3": (416, 736)},
+         "1:1": {"native": (768, 768), "0.4": (640, 640), "0.3": (576, 576)},
+         "4:3": {"native": (1152, 864), "0.4": (736, 544), "0.3": (640, 480)},
+         "3:4": {"native": (864, 1152), "0.4": (544, 736), "0.3": (480, 640)},
+         "21:9": {"native": (1536, 640), "0.4": (960, 416), "0.3": (832, 352)}}
+PIXEL_BUDGET = 1344 * 768  # the native size; a size above it gets a note
+
+
+def size_of(shape, tier, draft):
+    """(width, height) from the table, or None for a custom size (which ignores the tier). One default per field,
+    for anything the editor never writes: shape "16:9", tier "native", draft "0.3". The editor's sizeOf() is the same."""
+    if shape == "custom":
+        return None
+    row = SIZES[shape] if isinstance(shape, str) and shape in SIZES else SIZES["16:9"]
+    return row["native"] if tier != "draft" else row["0.4" if draft == "0.4" else "0.3"]
+
+
+def frames_from_seconds(s):
+    """The seconds input as frames: 24 fps, rounded half up, then up to the 17k+5 grid (5 -> 124, 10 -> 243).
+    None when it is not a number above 0."""
+    if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 < s < math.inf:
+        return None
+    return align_frames(math.floor(s * 24 + 0.5))
+
+
+def seconds_text(s):
+    """Seconds for a note, to two places without trailing zeros: 10 -> "10", 7.5 -> "7.5". Round half up with
+    floor(x + 0.5), then the shortest text of that number, as JavaScript's String() gives."""
+    t = repr(math.floor(s * 100 + 0.5) / 100)
+    return t[:-2] if t.endswith(".0") else t
+
+
 def align_frames(n):
     """ComfyUI's align_frame_count(max(5, n)): round up to the model's 17k+5 frame grid."""
     n = max(5, int(n))
@@ -598,29 +635,49 @@ class H3PromptBuilder:
         kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W)
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
 
-        # size and length
+        # size and length. The length socket wins over the seconds socket, which wins over the node's own length.
+        # "seconds", "width" and "height" are sockets of the editor node only (h3_ui.run); the classic node never sends them.
         wired = kw.pop("length", None)
+        wired_s = kw.pop("seconds", None)
+        from_s = frames_from_seconds(wired_s) if wired is None else None
+        if wired_s is not None and wired is None and from_s is None:
+            notes.append((False, "The seconds input isn't a number above 0, so it is ignored."))
         frames = LENGTHS.get(length_frames)
         if frames is None:
             want = int(kw.pop("custom_length", 124))
             frames = snap_len(want)
-            if frames != want and wired is None:
+            if frames != want and wired is None and from_s is None:
                 notes.append((False, f"Custom length {want} snapped to {frames} frames (lengths must be 17k+5)."))
         else:
             kw.pop("custom_length", None)
-        if wired is not None:
-            own, frames = frames, align_frames(wired)
-            msg = f"Length comes from the length input: {frames} frames."
+        if wired is not None or from_s is not None:
+            if wired is not None:
+                own, frames = frames, align_frames(wired)
+                msg = f"Length comes from the length input: {frames} frames"
+                msg += "; the seconds input is ignored." if wired_s is not None else "."
+            else:
+                own, frames = frames, from_s
+                msg = f"Length comes from the seconds input: {seconds_text(wired_s)} s -> {frames} frames."
             if own != frames:  # cut times were typed against the node's own length
                 msg += f" This node's own length is {own} frames, and shot cut times were placed for that length."
             notes.append((False, msg))
-        wh = ASPECTS.get(kw.pop("aspect", next(iter(ASPECTS))))
+        aspect = kw.pop("aspect", next(iter(ASPECTS)))
         cw, ch = int(kw.pop("custom_width", 1344)), int(kw.pop("custom_height", 768))
+        shape, tier, draft = kw.pop("shape", None), kw.pop("tier", None), kw.pop("draft", None)
+        # wording 2: the editor's shape, tier and draft size (h3_ui.upgrade_vals fills the shape from an old aspect)
+        wh = size_of(shape, tier, draft) if W >= 2 else ASPECTS.get(aspect)
         if wh is None:
             wh = (snap32(cw), snap32(ch))
             if wh != (cw, ch):
                 notes.append((False, f"Custom size {cw}×{ch} snapped to {wh[0]}×{wh[1]} (sizes must be multiples of 32)."))
         width, height = wh
+        sides = [kw.pop("width", None), kw.pop("height", None)]  # a wired side replaces that side of the size
+        sides = [snap32(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < math.inf else None for x in sides]
+        if sides != [None, None]:
+            width, height = sides[0] or width, sides[1] or height
+            notes.append((False, f"Size comes from the width/height inputs: {width}×{height}."))
+        if W >= 2 and width * height > PIXEL_BUDGET:
+            notes.append((False, f"{width}×{height} is above H3's pixel budget (1344×768 = 1,032,192 pixels)."))
         if frames > 362:
             notes.append((False, "Longer than H3's trained range (~124–362 frames); untested."))
         dur = frames / FPS

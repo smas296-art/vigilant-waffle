@@ -11,7 +11,8 @@ import sys
 # Widget-backed inputs in the order the frontend creates them. A "seed" widget gets an extra
 # control_after_generate value right after it.
 KNOWN = {
-    # vigilant-waffle's builder node (h3_ui.H3PromptBuilderUI, required inputs; "length" is a socket only)
+    # vigilant-waffle's builder node (h3_ui.H3PromptBuilderUI, required inputs; "length", "seconds", "width" and
+    # "height" are sockets only, so they have no widget value)
     "H3PromptBuilderUI": ["builder_state", "seed", "pick_mode", "check_level"],
     # ComfyUI v0.47.0, comfy_extras/nodes_minimax_h3.py
     "MiniMaxH3ReferenceToVideo": ["prompt", "width", "height", "length", "ref_image_size"],

@@ -668,7 +668,8 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
-let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},LEN_WIRED=false,OLD=false;
+let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false;
+let WIRED={length:false,seconds:false,width:false,height:false};  // which of the node's sockets are connected (embedded only)
 /* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = this editor's. */
 const WORDING=2,wordingOf=w=>(typeof w==="number"||typeof w==="string")&&parseFloat(w)>=2&&!isNaN(+w)?2:1;
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
@@ -741,7 +742,16 @@ const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entrie
 const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
 const flat=g=>flatP(g).map(p=>p[0]);
 const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
-const ASPECTS={"16:9 \u00b7 1344\u00d7768 (native)":[1344,768],"9:16 \u00b7 768\u00d71344":[768,1344],"1:1 \u00b7 1024\u00d71024":[1024,1024],"4:3 \u00b7 1152\u00d7864":[1152,864],"3:4 \u00b7 864\u00d71152":[864,1152],"21:9 \u00b7 1536\u00d7640":[1536,640],"custom":null};
+/* The editor's own sizes: h3_core.SHAPES, SIZES, PIXEL_BUDGET and size_of. Native, then draft sizes of about 0.4 and 0.3 megapixels. */
+const SHAPES=["16:9","9:16","1:1","4:3","3:4","21:9","custom"],PIXEL_BUDGET=1344*768,
+  SIZES={"16:9":{native:[1344,768],"0.4":[832,480],"0.3":[736,416]},"9:16":{native:[768,1344],"0.4":[480,832],"0.3":[416,736]},"1:1":{native:[768,768],"0.4":[640,640],"0.3":[576,576]},
+    "4:3":{native:[1152,864],"0.4":[736,544],"0.3":[640,480]},"3:4":{native:[864,1152],"0.4":[544,736],"0.3":[480,640]},"21:9":{native:[1536,640],"0.4":[960,416],"0.3":[832,352]}};
+const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+/* [width,height] from the table, or null for a custom size (which ignores the tier). One default per field for anything the editor never writes. */
+const sizeOf=(shape,tier,draft)=>{if(shape==="custom")return null;const row=has(SIZES,shape)?SIZES[shape]:SIZES["16:9"];return tier!=="draft"?row.native:row[draft==="0.4"?"0.4":"0.3"]};
+const shapeNow=()=>{const x=v("shape");return x==="custom"||has(SIZES,x)?x:"16:9"};
+/* h3_ui.OLD_ASPECT: the old size dropdown -> shape. The old square is above the pixel budget, so it becomes a custom 1024x1024. */
+const OLD_ASPECT={"16:9 \u00b7 1344\u00d7768 (native)":"16:9","9:16 \u00b7 768\u00d71344":"9:16","1:1 \u00b7 1024\u00d71024":"custom","4:3 \u00b7 1152\u00d7864":"4:3","3:4 \u00b7 864\u00d71152":"3:4","21:9 \u00b7 1536\u00d7640":"21:9"};
 const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
 function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Put a spoken line in the shot's dialogue lines so it goes in <d> tags, and text that is seen in the picture in the shot's on-screen text box.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
 const strip=x=>x&&typeof x==="string"?x.split(SEP).slice(-1)[0].trim():"";
@@ -828,9 +838,14 @@ function build(){
     card("Length",[],h("div",{class:"seg",id:"lenSeg"}),
       h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom"){ui.len=snapLen(+v("customLen")||124);fixCuts()}render()}})),
       h("div",{class:"hint",id:"lenInfo"})),
-    card("Video size",[],h("div",{class:"grid"},sel("aspect",Object.keys(ASPECTS),"aspect"),
-      h("div",{class:"f",id:"cwF"},h("div",{class:"fl"},h("label",{htmlFor:"cw"},"width")),h("input",{id:"cw",type:"number",min:256,max:4096,step:32,value:1344,oninput:render})),
-      h("div",{class:"f",id:"chF"},h("div",{class:"fl"},h("label",{htmlFor:"ch"},"height")),h("input",{id:"ch",type:"number",min:256,max:4096,step:32,value:768,oninput:render}))),
+    /* Chips write these hidden fields, which are saved like any other: one default each, the same as h3_core's kw.get. */
+    card("Video size",[],...[["shape","16:9"],["tier","native"],["draft","0.3"],["refsize","match"]].map(([id,value])=>h("input",{type:"hidden",id,value})),
+      h("div",{class:"seg",id:"shapeSeg"}),
+      h("div",{class:"row",id:"draftRow",style:"margin-top:12px"},draftTog(),h("div",{class:"seg sm",id:"draftSeg"})),
+      h("div",{class:"grid",id:"customRow",style:"margin-top:12px"},
+        h("div",{class:"f",id:"cwF"},h("div",{class:"fl"},h("label",{htmlFor:"cw"},"width")),h("input",{id:"cw",type:"number",min:256,max:4096,step:32,value:1344,oninput:render})),
+        h("div",{class:"f",id:"chF"},h("div",{class:"fl"},h("label",{htmlFor:"ch"},"height")),h("input",{id:"ch",type:"number",min:256,max:4096,step:32,value:768,oninput:render}))),
+      h("div",{id:"refsizeRow",style:"margin-top:12px"},h("div",{class:"fl"},h("label",{},"reference pictures (the H3 node's ref_image_size)")),h("div",{class:"seg sm",id:"refsizeSeg"})),
       h("div",{class:"hint",id:"sizeInfo"})),
     card("Style embedding",[],txt("emb","embedding name (file name, no extension)",false,"","e.g. film_grain"),h("div",{class:"hint"},"Added as embedding:name at the start of Shot 1. Put the file in ComfyUI/models/embeddings/. In the node this is a dropdown of the embeddings you have installed.")),
     card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Set where each shot starts by dragging the markers on the Shots tab.")));
@@ -908,6 +923,16 @@ function build(){
     card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},tog("nomus","No score (N/A)"))));
   paintSegs();showShot();tlKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
+/* ---------- video size ---------- */
+function draftTog(){const t=tog("tierDraft","Draft size, for quick tests",false,()=>{$("tier").value=$("tierDraft").checked?"draft":"native"});
+  t.id="f_tierDraft";t.querySelector("input").dataset.nosave="1";return t}  // the switch shows the saved field "tier"; it is not saved itself
+function paintSize(){const custom=shapeNow()==="custom",draft=v("tier")==="draft",put=id=>x=>{$(id).value=x;render()};
+  seg($("shapeSeg"),SHAPES.map(x=>[x,x==="custom"?"Custom":x]),shapeNow,put("shape"));  // seg() repaints after a click, so each getter reads the field
+  seg($("draftSeg"),[["0.3","0.3 MP"],["0.4","0.4 MP"]],()=>v("draft")==="0.4"?"0.4":"0.3",put("draft"));
+  seg($("refsizeSeg"),[["match","Scale down to the video's size (match)"],["max","Keep up to 2048 px (max)"]],()=>v("refsize")==="max"?"max":"match",put("refsize"));
+  $("tierDraft").checked=draft;$("draftRow").hidden=custom;$("draftSeg").hidden=!draft;$("customRow").hidden=!custom;$("cwF").hidden=!custom;$("chF").hidden=!custom;
+  $("refsizeRow").hidden=ui.mode!=="ref2va"}
+function use768(){$("shape").value="1:1";$("tier").value="native";render();toast("Size set to 768\u00d7768")}
 /* ---------- dialogue rows ---------- */
 const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
 let seenShots=1;  // the most shots in use since the state was loaded (setState); not saved
@@ -976,7 +1001,9 @@ function compose(){
   for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
   if(ui.lenMode==="custom"&&+v("customLen")!==frames)W.push(["clip",`Custom length ${v("customLen")} snapped to ${frames} frames (lengths must be 17k+5).`,"fix"]);
   if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
-  let wh=ASPECTS[v("aspect")];if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
+  let wh=sizeOf(v("shape"),v("tier"),v("draft"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
+  /* the old square preset arrives as a custom 1024x1024 (migrate): the note then offers the new square in one click */
+  if(wh[0]*wh[1]>PIXEL_BUDGET)W.push(["clip",`${wh[0]}\u00d7${wh[1]} is above H3's pixel budget (1344\u00d7768 = 1,032,192 pixels).`,"",wh[0]===1024&&wh[1]===1024?{id:"use768",label:"Use 768\u00d7768",run:use768}:null]);
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
   if(mode==="fl2va"&&n>1)W.push(["clip","First + last usually uses a single shot (official guide)."]);
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
@@ -1095,8 +1122,8 @@ function render(){
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(LEN_WIRED?" This node's length input is connected, so the clip length comes from there; shot cut times are placed for the length set here.":"");
-  $("customLenRow").hidden=ui.lenMode!=="custom";const cust=!ASPECTS[v("aspect")];$("cwF").hidden=!cust;$("chF").hidden=!cust;
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cut times are placed for the length set here."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cut times are placed for the length set here.":"");
+  $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();
   /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
      frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
   const fr=FRAMES[mode],u=Object.keys(fr).map(Number),L=refLabels();
@@ -1115,9 +1142,11 @@ function render(){
   const r=compose();last=r;paintOutput(r);
   for(const p of range(NP)){const e=$("picWho"+p),who=r.inPic[p];e.hidden=!who;  // set with textContent: an identity can come from a hand-edited options file
     if(who)e.textContent=who.length?"People in this picture: "+who.map(j=>`Subject ${j}${SEP}${strip(v(`subj${j}_identity`))}`).join(", "):"Nobody is tied to this picture yet."}
-  $("warns").replaceChildren(...r.W.map(([tab,m,kind])=>h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m))));
+  /* a note can carry one action (w[3]: id, label, run); its button comes after the note, not inside it */
+  $("warns").replaceChildren(...r.W.flatMap(([tab,m,kind,act])=>[h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m)),
+    act?h("button",{type:"button",class:"chip",id:act.id,style:"margin-top:6px",onclick:act.run},act.label):null]).filter(Boolean));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
-  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other presets keep a similar pixel count.`;
+  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(WIRED.width||WIRED.height?" This node's width/height input is connected, so that side of the size comes from there.":"");
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${ui.len} frames`;
   drawTimeline();snapshot();
@@ -1127,9 +1156,13 @@ function render(){
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
-   Then a line field or on-screen text field that is not text (the voiceover switch: not true or false) is dropped, so it takes its
-   default: a hand-edited state reads the same here and in the node, before and after Save. */
+   aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
+   Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false) is dropped, so it
+   takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
+  if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
+    if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
+  for(const k of["shape","tier","draft","refsize"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
   for(const k of Object.keys(vals)){const m=k.match(/^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$/);if(m&&typeof vals[k]!==(m[1]==="off"?"boolean":"string"))delete vals[k]}
@@ -1317,7 +1350,8 @@ if(EMBED){
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
-    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;LEN_WIRED=!!m.lengthWired;start(m.state);setEmbeddings(m.embeddings)}
+    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
+      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);start(m.state);setEmbeddings(m.embeddings)}
     else if(m.type==="h3pb:requestClose")requestClose()});
   parent.postMessage({type:"h3pb:ready"},"*");
 }else start(null);

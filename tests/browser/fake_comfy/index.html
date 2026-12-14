@@ -50,8 +50,14 @@ class FakeNode {
   }
   widget(name) { return this.widgets.find(w => w.name === name); }
 }
-// The builder node's optional forceInput INT is a slot with no widget; LiteGraph keeps the link id in input.link.
-class H3Node extends FakeNode { constructor() { super(); this.inputs = [{ name: "length", type: "INT", link: null }]; } }
+// The builder node's optional forceInput inputs are slots with no widget, in the order h3_ui.INPUT_TYPES lists them;
+// LiteGraph keeps the link id in input.link.
+class H3Node extends FakeNode {
+  constructor() {
+    super();
+    this.inputs = [["length", "INT"], ["seconds", "FLOAT"], ["width", "INT"], ["height", "INT"]].map(([name, type]) => ({ name, type, link: null }));
+  }
+}
 for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(H3Node, { name: "H3PromptBuilderUI" }, app);
 class OtherNode extends FakeNode {}
 for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(OtherNode, { name: "KSampler" }, app);

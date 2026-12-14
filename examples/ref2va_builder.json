@@ -2,7 +2,7 @@
  "id": "8f3c6f1e-7a52-4c1b-9d3e-a3b000000001",
  "revision": 0,
  "last_node_id": 20,
- "last_link_id": 27,
+ "last_link_id": 28,
  "nodes": [
   {
    "id": 1,
@@ -190,6 +190,24 @@
      "type": "INT",
      "link": null,
      "shape": 7
+    },
+    {
+     "name": "seconds",
+     "type": "FLOAT",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "width",
+     "type": "INT",
+     "link": null,
+     "shape": 7
+    },
+    {
+     "name": "height",
+     "type": "INT",
+     "link": null,
+     "shape": 7
     }
    ],
    "outputs": [
@@ -235,6 +253,13 @@
      "name": "warnings",
      "type": "STRING",
      "links": []
+    },
+    {
+     "name": "ref_image_size",
+     "type": "COMBO",
+     "links": [
+      28
+     ]
     }
    ],
    "properties": {
@@ -242,7 +267,7 @@
     "Node name for S&R": "H3PromptBuilderUI"
    },
    "widgets_values": [
-    "{\"v\": 1, \"ui\": {\"mode\": \"ref2va\", \"len\": 124, \"lenMode\": \"preset\", \"shots\": 1}, \"vals\": {\"customLen\": \"124\", \"aspect\": \"16:9 · 1344×768 (native)\", \"cw\": \"1344\", \"ch\": \"768\", \"emb\": \"\", \"pic1_role\": \"subject definition\", \"pic2_role\": \"(unused)\", \"pic3_role\": \"(unused)\", \"pic4_role\": \"(unused)\", \"pic5_role\": \"(unused)\", \"pic6_role\": \"(unused)\", \"pic7_role\": \"(unused)\", \"pic8_role\": \"(unused)\", \"pic9_role\": \"(unused)\", \"video1_role\": \"(unused)\", \"video1_soundtrack\": \"(none)\", \"video2_role\": \"(unused)\", \"video2_soundtrack\": \"(none)\", \"video3_role\": \"(unused)\", \"video3_soundtrack\": \"(none)\", \"audio1_role\": \"(unused)\", \"audio2_role\": \"(unused)\", \"audio3_role\": \"(unused)\", \"task_1\": \"reference generation\", \"task_2\": \"(none)\", \"matchType\": true, \"subj1_identity\": \"human · woman\", \"subj1_appearance\": \"\", \"subj1_attire\": \"human · in a long red wool coat\", \"subj1_state\": \"\", \"subj1_prop\": \"human · holding a paper lantern\", \"subj1_source\": \"Picture 1\", \"subj1_retention\": \"fully_preserved\", \"subj2_identity\": \"\", \"subj2_appearance\": \"\", \"subj2_attire\": \"\", \"subj2_state\": \"\", \"subj2_prop\": \"\", \"subj2_source\": \"(none)\", \"subj2_retention\": \"fully_preserved\", \"subj3_identity\": \"\", \"subj3_appearance\": \"\", \"subj3_attire\": \"\", \"subj3_state\": \"\", \"subj3_prop\": \"\", \"subj3_source\": \"(none)\", \"subj3_retention\": \"fully_preserved\", \"s1_style\": \"cinematic live-action\", \"s1_composition\": \"wide establishing shot\", \"s1_motion\": \"(none)\", \"s1_amp\": \"(default)\", \"s1_speed\": \"(default)\", \"s1_anchor\": \"(none)\", \"s1_setting\": \"in a misty forest\", \"s1_time_of_day\": \"at dusk\", \"s1_weather\": \"\", \"s1_atmosphere\": \"\", \"s1_lighting\": \"\", \"s1_subj1_here\": true, \"s1_subj1_action\": \"locomotion · walks slowly forward\", \"s1_subj2_here\": true, \"s1_subj2_action\": \"\", \"s1_subj3_here\": true, \"s1_subj3_action\": \"\", \"s1_spk\": \"(none)\", \"s1_lang\": \"English\", \"s1_line\": \"\", \"s1_extra\": \"\", \"s2_cut\": \"3.0\", \"s2_composition\": \"wide establishing shot\", \"s2_motion\": \"(none)\", \"s2_amp\": \"(default)\", \"s2_speed\": \"(default)\", \"s2_anchor\": \"(none)\", \"s2_setting\": \"in a misty forest\", \"s2_time_of_day\": \"\", \"s2_weather\": \"\", \"s2_atmosphere\": \"\", \"s2_lighting\": \"\", \"s2_subj1_here\": true, \"s2_subj1_action\": \"\", \"s2_subj2_here\": true, \"s2_subj2_action\": \"\", \"s2_subj3_here\": true, \"s2_subj3_action\": \"\", \"s2_spk\": \"(none)\", \"s2_lang\": \"English\", \"s2_line\": \"\", \"s2_extra\": \"\", \"s3_cut\": \"6.0\", \"s3_composition\": \"wide establishing shot\", \"s3_motion\": \"(none)\", \"s3_amp\": \"(default)\", \"s3_speed\": \"(default)\", \"s3_anchor\": \"(none)\", \"s3_setting\": \"in a misty forest\", \"s3_time_of_day\": \"\", \"s3_weather\": \"\", \"s3_atmosphere\": \"\", \"s3_lighting\": \"\", \"s3_subj1_here\": true, \"s3_subj1_action\": \"\", \"s3_subj2_here\": true, \"s3_subj2_action\": \"\", \"s3_subj3_here\": true, \"s3_subj3_action\": \"\", \"s3_spk\": \"(none)\", \"s3_lang\": \"English\", \"s3_line\": \"\", \"s3_extra\": \"\", \"snd_ambient\": \"steady rain\", \"snd_action_sfx\": \"\", \"snd_human_nonverbal\": \"\", \"exsnd\": \"\", \"silent\": false, \"mus_instrumentation\": \"solo piano\", \"mus_tempo\": \"\", \"mus_rhythm\": \"\", \"mus_dynamics\": \"\", \"nomus\": false}, \"vary\": [], \"summary\": \"ref2va · 5.17s · 1 shot(s) · 1 subject(s)\", \"preview\": \"subject_definitions: <Subject 1>: the woman shown in <Picture 1>.\\nsummary: [reference generation] A 5.2-second video in 1 shot(s) featuring <Subject 1>, in a misty forest, at dusk.\\nretention_analysis: <Subject 1>: fully_preserved - <Subject\", \"warnings\": 0}",
+    "{\"v\": 1, \"wording\": 2, \"ui\": {\"mode\": \"ref2va\", \"len\": 124, \"lenMode\": \"preset\", \"shots\": 1}, \"vals\": {\"customLen\": \"124\", \"shape\": \"16:9\", \"tier\": \"native\", \"draft\": \"0.3\", \"refsize\": \"match\", \"cw\": \"1344\", \"ch\": \"768\", \"emb\": \"\", \"pic1_role\": \"subject definition\", \"pic2_role\": \"(unused)\", \"pic3_role\": \"(unused)\", \"pic4_role\": \"(unused)\", \"pic5_role\": \"(unused)\", \"pic6_role\": \"(unused)\", \"pic7_role\": \"(unused)\", \"pic8_role\": \"(unused)\", \"pic9_role\": \"(unused)\", \"video1_role\": \"(unused)\", \"video1_soundtrack\": \"(none)\", \"video2_role\": \"(unused)\", \"video2_soundtrack\": \"(none)\", \"video3_role\": \"(unused)\", \"video3_soundtrack\": \"(none)\", \"audio1_role\": \"(unused)\", \"audio2_role\": \"(unused)\", \"audio3_role\": \"(unused)\", \"task_1\": \"reference generation\", \"task_2\": \"(none)\", \"matchType\": true, \"subj1_identity\": \"human · woman\", \"subj1_appearance\": \"\", \"subj1_attire\": \"human · in a long red wool coat\", \"subj1_state\": \"\", \"subj1_prop\": \"human · holding a paper lantern\", \"subj1_position\": \"(none)\", \"subj1_voice\": \"(none)\", \"subj1_source\": \"Picture 1\", \"subj1_retention\": \"fully_preserved\", \"subj2_identity\": \"\", \"subj2_appearance\": \"\", \"subj2_attire\": \"\", \"subj2_state\": \"\", \"subj2_prop\": \"\", \"subj2_position\": \"(none)\", \"subj2_voice\": \"(none)\", \"subj2_source\": \"(none)\", \"subj2_retention\": \"fully_preserved\", \"subj3_identity\": \"\", \"subj3_appearance\": \"\", \"subj3_attire\": \"\", \"subj3_state\": \"\", \"subj3_prop\": \"\", \"subj3_position\": \"(none)\", \"subj3_voice\": \"(none)\", \"subj3_source\": \"(none)\", \"subj3_retention\": \"fully_preserved\", \"s1_style\": \"cinematic live-action\", \"s1_composition\": \"wide establishing shot\", \"s1_motion\": \"(none)\", \"s1_amp\": \"(default)\", \"s1_speed\": \"(default)\", \"s1_anchor\": \"(none)\", \"s1_setting\": \"in a misty forest\", \"s1_time_of_day\": \"at dusk\", \"s1_weather\": \"\", \"s1_atmosphere\": \"\", \"s1_lighting\": \"\", \"s1_subj1_here\": true, \"s1_subj1_action\": \"locomotion · walks slowly forward\", \"s1_subj1_target\": \"(auto)\", \"s1_subj2_here\": true, \"s1_subj2_action\": \"\", \"s1_subj2_target\": \"(auto)\", \"s1_subj3_here\": true, \"s1_subj3_action\": \"\", \"s1_subj3_target\": \"(auto)\", \"s1_ost_on\": \"a sign\", \"s1_ost\": \"\", \"s1_l1_who\": \"\", \"s1_l1_verb\": \"says\", \"s1_l1_lang\": \"English\", \"s1_l1_off\": false, \"s1_l1_text\": \"\", \"s1_l2_who\": \"\", \"s1_l2_verb\": \"says\", \"s1_l2_lang\": \"English\", \"s1_l2_off\": false, \"s1_l2_text\": \"\", \"s1_l3_who\": \"\", \"s1_l3_verb\": \"says\", \"s1_l3_lang\": \"English\", \"s1_l3_off\": false, \"s1_l3_text\": \"\", \"s1_l4_who\": \"\", \"s1_l4_verb\": \"says\", \"s1_l4_lang\": \"English\", \"s1_l4_off\": false, \"s1_l4_text\": \"\", \"s1_extra\": \"\", \"s2_cut\": \"3.0\", \"s2_composition\": \"wide establishing shot\", \"s2_motion\": \"(none)\", \"s2_amp\": \"(default)\", \"s2_speed\": \"(default)\", \"s2_anchor\": \"(none)\", \"s2_setting\": \"in a misty forest\", \"s2_time_of_day\": \"\", \"s2_weather\": \"\", \"s2_atmosphere\": \"\", \"s2_lighting\": \"\", \"s2_subj1_here\": true, \"s2_subj1_action\": \"\", \"s2_subj1_target\": \"(auto)\", \"s2_subj2_here\": true, \"s2_subj2_action\": \"\", \"s2_subj2_target\": \"(auto)\", \"s2_subj3_here\": true, \"s2_subj3_action\": \"\", \"s2_subj3_target\": \"(auto)\", \"s2_ost_on\": \"a sign\", \"s2_ost\": \"\", \"s2_l1_who\": \"\", \"s2_l1_verb\": \"says\", \"s2_l1_lang\": \"English\", \"s2_l1_off\": false, \"s2_l1_text\": \"\", \"s2_l2_who\": \"\", \"s2_l2_verb\": \"says\", \"s2_l2_lang\": \"English\", \"s2_l2_off\": false, \"s2_l2_text\": \"\", \"s2_l3_who\": \"\", \"s2_l3_verb\": \"says\", \"s2_l3_lang\": \"English\", \"s2_l3_off\": false, \"s2_l3_text\": \"\", \"s2_l4_who\": \"\", \"s2_l4_verb\": \"says\", \"s2_l4_lang\": \"English\", \"s2_l4_off\": false, \"s2_l4_text\": \"\", \"s2_extra\": \"\", \"s3_cut\": \"6.0\", \"s3_composition\": \"wide establishing shot\", \"s3_motion\": \"(none)\", \"s3_amp\": \"(default)\", \"s3_speed\": \"(default)\", \"s3_anchor\": \"(none)\", \"s3_setting\": \"in a misty forest\", \"s3_time_of_day\": \"\", \"s3_weather\": \"\", \"s3_atmosphere\": \"\", \"s3_lighting\": \"\", \"s3_subj1_here\": true, \"s3_subj1_action\": \"\", \"s3_subj1_target\": \"(auto)\", \"s3_subj2_here\": true, \"s3_subj2_action\": \"\", \"s3_subj2_target\": \"(auto)\", \"s3_subj3_here\": true, \"s3_subj3_action\": \"\", \"s3_subj3_target\": \"(auto)\", \"s3_ost_on\": \"a sign\", \"s3_ost\": \"\", \"s3_l1_who\": \"\", \"s3_l1_verb\": \"says\", \"s3_l1_lang\": \"English\", \"s3_l1_off\": false, \"s3_l1_text\": \"\", \"s3_l2_who\": \"\", \"s3_l2_verb\": \"says\", \"s3_l2_lang\": \"English\", \"s3_l2_off\": false, \"s3_l2_text\": \"\", \"s3_l3_who\": \"\", \"s3_l3_verb\": \"says\", \"s3_l3_lang\": \"English\", \"s3_l3_off\": false, \"s3_l3_text\": \"\", \"s3_l4_who\": \"\", \"s3_l4_verb\": \"says\", \"s3_l4_lang\": \"English\", \"s3_l4_off\": false, \"s3_l4_text\": \"\", \"s3_extra\": \"\", \"snd_ambient\": \"steady rain\", \"snd_action_sfx\": \"\", \"snd_human_nonverbal\": \"\", \"exsnd\": \"\", \"silent\": false, \"mus_instrumentation\": \"solo piano\", \"mus_tempo\": \"\", \"mus_rhythm\": \"\", \"mus_dynamics\": \"\", \"nomus\": false}, \"vary\": [], \"summary\": \"ref2va · 5.17s · 1 shot(s) · 1 subject(s)\", \"preview\": \"subject_definitions: <Subject 1>: the woman shown in <Picture 1>.\\nsummary: [reference generation] A 5.2-second video in 1 shot(s) featuring <Subject 1>, in a misty forest, at dusk.\\nretention_analysis: <Subject 1>: fully_preserved - <Subject\", \"warnings\": 0}",
     0,
     "fixed",
     "random (seed picks, uses weights)",
@@ -538,6 +563,14 @@
      "link": 2,
      "widget": {
       "name": "length"
+     }
+    },
+    {
+     "name": "ref_image_size",
+     "type": "COMBO",
+     "link": 28,
+     "widget": {
+      "name": "ref_image_size"
      }
     }
    ],
@@ -1166,6 +1199,14 @@
    20,
    0,
    "VIDEO"
+  ],
+  [
+   28,
+   5,
+   7,
+   11,
+   12,
+   "COMBO"
   ]
  ],
  "groups": [],

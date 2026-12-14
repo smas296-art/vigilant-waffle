@@ -5,7 +5,11 @@ for when you have a video or audio reference.
     python tools/make_example_workflow.py
 
 The builder's saved settings below came from the editor's Save button (Full reference, the worked-example
-woman defined by <Picture 1>), so the node face shows the same text the node queues."""
+woman defined by <Picture 1>), so the node face shows the same text the node queues. They were saved again by the
+redesigned editor (wording 2), which is where the size fields shape / tier / draft / refsize come from.
+
+The builder's sockets and outputs are listed in the node's own order (h3_ui.H3PromptBuilderUI): what the redesign
+added comes after what was there, so the links of the earlier example keep their slots."""
 import json
 import os
 
@@ -14,6 +18,7 @@ OUT = os.path.join(ROOT, "examples", "ref2va_builder.json")
 HF = "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/"
 STATE = json.loads(r"""{
  "v": 1,
+ "wording": 2,
  "ui": {
   "mode": "ref2va",
   "len": 124,
@@ -22,7 +27,10 @@ STATE = json.loads(r"""{
  },
  "vals": {
   "customLen": "124",
-  "aspect": "16:9 · 1344×768 (native)",
+  "shape": "16:9",
+  "tier": "native",
+  "draft": "0.3",
+  "refsize": "match",
   "cw": "1344",
   "ch": "768",
   "emb": "",
@@ -52,6 +60,8 @@ STATE = json.loads(r"""{
   "subj1_attire": "human · in a long red wool coat",
   "subj1_state": "",
   "subj1_prop": "human · holding a paper lantern",
+  "subj1_position": "(none)",
+  "subj1_voice": "(none)",
   "subj1_source": "Picture 1",
   "subj1_retention": "fully_preserved",
   "subj2_identity": "",
@@ -59,6 +69,8 @@ STATE = json.loads(r"""{
   "subj2_attire": "",
   "subj2_state": "",
   "subj2_prop": "",
+  "subj2_position": "(none)",
+  "subj2_voice": "(none)",
   "subj2_source": "(none)",
   "subj2_retention": "fully_preserved",
   "subj3_identity": "",
@@ -66,6 +78,8 @@ STATE = json.loads(r"""{
   "subj3_attire": "",
   "subj3_state": "",
   "subj3_prop": "",
+  "subj3_position": "(none)",
+  "subj3_voice": "(none)",
   "subj3_source": "(none)",
   "subj3_retention": "fully_preserved",
   "s1_style": "cinematic live-action",
@@ -81,13 +95,35 @@ STATE = json.loads(r"""{
   "s1_lighting": "",
   "s1_subj1_here": true,
   "s1_subj1_action": "locomotion · walks slowly forward",
+  "s1_subj1_target": "(auto)",
   "s1_subj2_here": true,
   "s1_subj2_action": "",
+  "s1_subj2_target": "(auto)",
   "s1_subj3_here": true,
   "s1_subj3_action": "",
-  "s1_spk": "(none)",
-  "s1_lang": "English",
-  "s1_line": "",
+  "s1_subj3_target": "(auto)",
+  "s1_ost_on": "a sign",
+  "s1_ost": "",
+  "s1_l1_who": "",
+  "s1_l1_verb": "says",
+  "s1_l1_lang": "English",
+  "s1_l1_off": false,
+  "s1_l1_text": "",
+  "s1_l2_who": "",
+  "s1_l2_verb": "says",
+  "s1_l2_lang": "English",
+  "s1_l2_off": false,
+  "s1_l2_text": "",
+  "s1_l3_who": "",
+  "s1_l3_verb": "says",
+  "s1_l3_lang": "English",
+  "s1_l3_off": false,
+  "s1_l3_text": "",
+  "s1_l4_who": "",
+  "s1_l4_verb": "says",
+  "s1_l4_lang": "English",
+  "s1_l4_off": false,
+  "s1_l4_text": "",
   "s1_extra": "",
   "s2_cut": "3.0",
   "s2_composition": "wide establishing shot",
@@ -102,13 +138,35 @@ STATE = json.loads(r"""{
   "s2_lighting": "",
   "s2_subj1_here": true,
   "s2_subj1_action": "",
+  "s2_subj1_target": "(auto)",
   "s2_subj2_here": true,
   "s2_subj2_action": "",
+  "s2_subj2_target": "(auto)",
   "s2_subj3_here": true,
   "s2_subj3_action": "",
-  "s2_spk": "(none)",
-  "s2_lang": "English",
-  "s2_line": "",
+  "s2_subj3_target": "(auto)",
+  "s2_ost_on": "a sign",
+  "s2_ost": "",
+  "s2_l1_who": "",
+  "s2_l1_verb": "says",
+  "s2_l1_lang": "English",
+  "s2_l1_off": false,
+  "s2_l1_text": "",
+  "s2_l2_who": "",
+  "s2_l2_verb": "says",
+  "s2_l2_lang": "English",
+  "s2_l2_off": false,
+  "s2_l2_text": "",
+  "s2_l3_who": "",
+  "s2_l3_verb": "says",
+  "s2_l3_lang": "English",
+  "s2_l3_off": false,
+  "s2_l3_text": "",
+  "s2_l4_who": "",
+  "s2_l4_verb": "says",
+  "s2_l4_lang": "English",
+  "s2_l4_off": false,
+  "s2_l4_text": "",
   "s2_extra": "",
   "s3_cut": "6.0",
   "s3_composition": "wide establishing shot",
@@ -123,13 +181,35 @@ STATE = json.loads(r"""{
   "s3_lighting": "",
   "s3_subj1_here": true,
   "s3_subj1_action": "",
+  "s3_subj1_target": "(auto)",
   "s3_subj2_here": true,
   "s3_subj2_action": "",
+  "s3_subj2_target": "(auto)",
   "s3_subj3_here": true,
   "s3_subj3_action": "",
-  "s3_spk": "(none)",
-  "s3_lang": "English",
-  "s3_line": "",
+  "s3_subj3_target": "(auto)",
+  "s3_ost_on": "a sign",
+  "s3_ost": "",
+  "s3_l1_who": "",
+  "s3_l1_verb": "says",
+  "s3_l1_lang": "English",
+  "s3_l1_off": false,
+  "s3_l1_text": "",
+  "s3_l2_who": "",
+  "s3_l2_verb": "says",
+  "s3_l2_lang": "English",
+  "s3_l2_off": false,
+  "s3_l2_text": "",
+  "s3_l3_who": "",
+  "s3_l3_verb": "says",
+  "s3_l3_lang": "English",
+  "s3_l3_off": false,
+  "s3_l3_text": "",
+  "s3_l4_who": "",
+  "s3_l4_verb": "says",
+  "s3_l4_lang": "English",
+  "s3_l4_off": false,
+  "s3_l4_text": "",
   "s3_extra": "",
   "snd_ambient": "steady rain",
   "snd_action_sfx": "",
@@ -148,7 +228,9 @@ STATE = json.loads(r"""{
  "warnings": 0
 }""")
 BUILDER_OUT = [("prompt", "STRING"), ("length_frames", "INT"), ("duration_s", "FLOAT"), ("random_picks", "STRING"),
-               ("width", "INT"), ("height", "INT"), ("warnings", "STRING")]
+               ("width", "INT"), ("height", "INT"), ("warnings", "STRING"), ("ref_image_size", "COMBO")]
+BUILDER_IN = [("length", "INT", None, True), ("seconds", "FLOAT", None, True), ("width", "INT", None, True),
+              ("height", "INT", None, True)]
 NOTE = ("Video and audio references: Load Video, Get Video Components and Load Audio start bypassed (purple). "
         "When you have a file, pick it, select the nodes and press Ctrl+B to turn them on, then raise Videos or "
         "Audio files on the builder's References tab. Reference videos should be 24 fps and 2-15 seconds.\n\n"
@@ -213,7 +295,7 @@ def build():
                   props=model("vae", "minimax_h3_video_vae_fp16.safetensors"))
     avae = g.node("VAELoader", (0, 380), (560, 60), outputs=[("VAE", "VAE")], widgets=["minimax_h3_audio_vae_fp32.safetensors"],
                   props=model("vae", "minimax_h3_audio_vae_fp32.safetensors"))
-    builder = g.node("H3PromptBuilderUI", (600, 0), (460, 420), inputs=[("length", "INT", None, True)], outputs=BUILDER_OUT,
+    builder = g.node("H3PromptBuilderUI", (600, 0), (460, 420), inputs=BUILDER_IN, outputs=BUILDER_OUT,
                      widgets=[json.dumps(STATE, ensure_ascii=False), 0, "fixed", "random (seed picks, uses weights)", "warn"],
                      title="MiniMax H3 Prompt Builder", props={"aux_id": "smas296-art/vigilant-waffle"})
     image = g.node("LoadImage", (600, 460), (300, 330), outputs=[("IMAGE", "IMAGE"), ("MASK", "MASK")],
@@ -231,7 +313,8 @@ def build():
                          ("ref_video_audios.ref_video_audio_0", "AUDIO", None, True),
                          ("ref_audios.ref_audio_0", "AUDIO", None, True),
                          ("prompt", "STRING", "prompt", False), ("width", "INT", "width", False),
-                         ("height", "INT", "height", False), ("length", "INT", "length", False)],
+                         ("height", "INT", "height", False), ("length", "INT", "length", False),
+                         ("ref_image_size", "COMBO", "ref_image_size", False)],
                  outputs=[("positive", "CONDITIONING"), ("LATENT", "LATENT")], widgets=["", 1344, 768, 124, "match"])
     noise = g.node("RandomNoise", (1580, 0), (300, 90), outputs=[("NOISE", "NOISE")], widgets=[0, "randomize"])
     guider = g.node("BasicGuider", (1580, 130), (300, 50), inputs=[("model", "MODEL", None, False),
@@ -266,7 +349,8 @@ def build():
                        (sched, "SIGMAS", sca, "sigmas"), (ref, "LATENT", sca, "latent_image"),
                        (sca, "output", dec, "samples"), (vvae, "VAE", dec, "vae"),
                        (sca, "output", deca, "samples"), (avae, "VAE", deca, "vae"),
-                       (dec, "IMAGE", make, "images"), (deca, "AUDIO", make, "audio"), (make, "VIDEO", save, "video")]:
+                       (dec, "IMAGE", make, "images"), (deca, "AUDIO", make, "audio"), (make, "VIDEO", save, "video"),
+                       (builder, "ref_image_size", ref, "ref_image_size")]:
         g.link(a, o, b, i)
     return g.workflow()
 

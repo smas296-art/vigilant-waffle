@@ -165,6 +165,44 @@ def test_face_and_editor_show_wired_length(page, base):
     assert WIRED not in face(page)
 
 
+def test_new_sockets_come_after_length(page, base):
+    load(page, base)
+    assert page.evaluate("createNode().inputs.map(i=>[i.name,i.type])") == [["length", "INT"], ["seconds", "FLOAT"], ["width", "INT"], ["height", "INT"]]
+
+
+def test_face_and_editor_show_wired_seconds_and_size(page, base):
+    load(page, base)
+    page.evaluate(f"window.n=createNode(); n.configure({{widgets_values:[{json.dumps(json.dumps(SAVED))},0,'x','warn']}})")
+    link = "((name,id)=>{const k=n.inputs.findIndex(i=>i.name===name);n.inputs[k].link=id;n.onConnectionsChange?.(1,k,id!=null,id!=null?{id}:null,n.inputs[k])})"
+    assert "input" not in face(page)
+    page.evaluate(link + "('seconds',8)")
+    assert "length from the seconds input" in face(page) and WIRED not in face(page) and "size from" not in face(page), face(page)
+    page.evaluate(link + "('height',9)")
+    assert "length from the seconds input" in face(page) and "size from the width/height inputs" in face(page), face(page)
+    page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    assert "seconds input is connected" in fr.evaluate("$('lenInfo').textContent")
+    assert "length input is connected" not in fr.evaluate("$('lenInfo').textContent")
+    assert "width/height input is connected" in fr.evaluate("$('sizeInfo').textContent")
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # the length input wins over seconds, on the face and in the editor
+    page.evaluate(link + "('length',7)")
+    assert WIRED in face(page) and "seconds input" not in face(page), face(page)
+    page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    info = fr.evaluate("$('lenInfo').textContent")
+    assert "length input is connected" in info and "seconds input is ignored" in info, info
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    for name in ("length", "seconds", "height"):
+        page.evaluate(link + f"('{name}',null)")
+    assert "input" not in face(page)
+    page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    assert "connected" not in fr.evaluate("$('lenInfo').textContent+$('sizeInfo').textContent")
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     root = site()
