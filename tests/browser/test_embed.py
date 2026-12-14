@@ -1462,12 +1462,97 @@ def test_hand_edited_cuts_match_the_node(page, base):
         assert saved_run(page, frame)[1][0] == plain
 
 
+def test_cut_label_does_not_cover_even_spacing(page, base):
+    """A cut late in the clip: its (invisible) time label sits above the handle, where the "Even spacing" button is.
+    The label must not take the click."""
+    st = json.loads(json.dumps(PLAIN))
+    st["vals"]["s2_cutp"] = "0.9000"
+    del st["vals"]["s2_cut"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate(CUTS) == ["At 00:09.100"]
+    # the label does lie over the button ...
+    over = """(()=>{const a=$('evenCuts').getBoundingClientRect(),b=$('tl').querySelector('.hd span').getBoundingClientRect();
+      return a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom})()"""
+    assert fr.evaluate(over) is True
+    # ... and every point of the button still belongs to the button
+    hits = fr.evaluate("""(()=>{const r=$('evenCuts').getBoundingClientRect(),bad=[];
+      for(let x=r.left+4;x<r.right-4;x+=2)for(let y=r.top+4;y<r.bottom-4;y+=2){const e=document.elementFromPoint(x,y);  // inside its rounded corners
+        if(!e||!e.closest('#evenCuts'))bad.push([x,y,e&&e.tagName])}
+      return bad.length})()""")
+    assert hits == 0, hits
+    box, lab = frame.locator("#evenCuts").bounding_box(), frame.locator("#tl .hd span").bounding_box()
+    x = max(box["x"] + 2, min(lab["x"] + lab["width"] / 2, box["x"] + box["width"] - 2))  # a point under the label
+    page.mouse.click(x, max(box["y"] + 2, min(lab["y"] + lab["height"] / 2, box["y"] + box["height"] - 2)))
+    assert fr.evaluate("v('s2_cutp')") == "" and fr.evaluate(CUTS) == ["At 00:05.100"]
+    # the handle itself still drags
+    drag_cut(page, frame, 0, 0.9)
+    assert fr.evaluate(CUTS) == ["At 00:09.100"] and fr.evaluate("v('s2_cutp')") != ""
+
+
+def test_removed_shot_marks_and_even_cuts(page, base):
+    st = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 3},
+          "vary": ["s2_composition", "s2_weather", "s3_weather", "s3_motion", "s1_style"],
+          "vals": {"subj1_identity": "human · woman"}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    # cuts that were never moved are even: thirds. Removing a shot keeps the cuts that stay where they are.
+    assert fr.evaluate("[v('s2_cutp'),v('s3_cutp')]") == ["", ""] and fr.evaluate(CUTS) == ["At 00:03.400", "At 00:06.800"]
+    fr.evaluate("removeShot(2)")
+    assert fr.evaluate("[ui.shots,v('s2_cutp')]") == [2, "0.6667"] and fr.evaluate(CUTS) == ["At 00:06.800"]
+    # a mark on the removed shot goes with it: the shot that moves into its place brings only its own
+    assert fr.evaluate("[...locks].sort()") == ["s1_style", "s2_motion", "s2_weather"]
+    assert saved_run(page, frame)[0]["vary"] == ["s1_style", "s2_motion", "s2_weather"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("removeShot(3)")
+    assert fr.evaluate("[ui.shots,v('s2_cutp')]") == [2, "0.3333"] and fr.evaluate(CUTS) == ["At 00:03.400"]
+    assert fr.evaluate("[...locks].sort()") == ["s1_style", "s2_composition", "s2_weather"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("removeShot(1)")  # shot 1's look has no counterpart in shot 2, so its mark stays
+    assert fr.evaluate("[ui.shots,v('s2_cutp')]") == [2, "0.6667"]
+    assert fr.evaluate("[...locks].sort()") == ["s1_composition", "s1_style", "s1_weather", "s2_motion", "s2_weather"]
+
+
+def test_undo_keeps_text_typed_just_before_add_or_remove(page, base):
+    """Typing, then adding or removing a shot before the history has noted the typing: undo brings back the shot
+    count with the typed text, not with what was there before it."""
+    st = json.loads(json.dumps(PLAIN))
+    st["vals"].update(s2_l1_who="1", s2_l1_text="Before.")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotTab2").click()
+    page.wait_for_timeout(400)
+    frame.locator("#s2_l1_text").fill("Typed just now.")
+    frame.locator("#shotDel2").click()  # well inside the 300 ms the history waits
+    assert fr.evaluate("[ui.shots,v('s2_l1_text')]") == [1, ""]
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.shots,v('s2_l1_text')]") == [2, "Typed just now."]
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")  # the typing is its own step
+    assert fr.evaluate("[ui.shots,v('s2_l1_text')]") == [2, "Before."]
+    fr.evaluate("redo()")
+    fr.evaluate("redo()")
+    assert fr.evaluate("[ui.shots,v('s2_l1_text')]") == [1, ""]
+    # the same for adding a shot
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=shots]").click()
+    page.wait_for_timeout(400)
+    frame.locator("#s1_extra").fill("A note typed just now.")
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate("[ui.shots,v('s1_extra')]") == [3, "A note typed just now."]
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.shots,v('s1_extra')]") == [2, "A note typed just now."]
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.shots,v('s1_extra')]") == [2, ""]
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:
         browser = p.chromium.launch()
         for name, fn in list(globals().items()):
-            if name.startswith("test_") and callable(fn):
+            if name.startswith("test_") and callable(fn) and (len(sys.argv) < 2 or any(a in name for a in sys.argv[1:])):
                 page = browser.new_page(viewport={"width": 1340, "height": 920})
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 fn(page, base)

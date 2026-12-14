@@ -157,7 +157,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .tl .hd{position:absolute;top:-4px;bottom:-4px;width:18px;margin-left:-9px;cursor:ew-resize;z-index:2;display:grid;place-items:center}
 .tl .hd::before{content:"";width:4px;height:100%;border-radius:3px;background:var(--acc);box-shadow:0 0 0 2px var(--panel);transition:width .12s}
 .tl .hd:hover::before,.tl .hd.drag::before{width:7px}
-.tl .hd span{position:absolute;top:-22px;font:600 11px var(--mono);background:var(--fg);color:var(--bg);padding:1px 6px;border-radius:5px;opacity:0;transition:opacity .15s;white-space:nowrap}
+.tl .hd span{position:absolute;top:-22px;font:600 11px var(--mono);background:var(--fg);color:var(--bg);padding:1px 6px;border-radius:5px;opacity:0;transition:opacity .15s;white-space:nowrap;pointer-events:none}
 .tl .hd:hover span,.tl .hd.drag span{opacity:1}
 .tlx{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mut);margin-top:6px}
 .tlh{display:flex;align-items:center;gap:8px;margin:16px 0 8px}
@@ -717,14 +717,14 @@ function resetShot(i){const pf=FRAME_PICS[ui.mode]?picFields():[];for(const id o
 function writeCuts(){const n=ui.shots;for(let i=2;i<=n;i++)$(`s${i}_cutp`).value=cutpText(cutpOf(v(`s${i}_cutp`),i,n))}
 /* A new last shot: it takes the second half of the last one (the new cut is halfway between the last cut and the end), starts in
    the place and conditions of the shot before, and is otherwise empty, whatever its fields held. One undo step. */
-function addShot(){const n=ui.shots;if(n>=maxShots())return;writeCuts();
+function addShot(){const n=ui.shots;if(n>=maxShots())return;commit();writeCuts();
   resetShot(n+1);for(const k of INHERIT)copyVal(`s${n}_${k}`,`s${n+1}_${k}`);
   $(`s${n+1}_cutp`).value=cutpText(((n>1?cutpOf(v(`s${n}_cutp`),n,n):0)+1)/2);
   locks=new Set([...locks].filter(id=>!id.startsWith(`s${n+1}_`)));
   ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);syncLines();paintLocks();paintSegs();showShot();render()}
 /* Remove shot i: later shots move down one index with all their fields (a field only shot 1 has, the look, stays), the freed last
    index becomes a new shot again, and the per-run marks are renumbered the same way. One undo step. */
-function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;writeCuts();
+function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;commit();writeCuts();
   for(let k=i;k<max;k++)for(const id of shotIds(k)){const from=`s${k+1}_`+id.slice(`s${k}_`.length);if($(from))putVal(id,v(from))}
   resetShot(max);
   locks=new Set([...locks].flatMap(id=>{const m=id.match(/^s(\d+)_(.+)$/);if(!m||+m[1]<i)return[id];
@@ -955,7 +955,11 @@ function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assi
   syncCounts();syncLines();
   locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
-function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=>{const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()},300)}
+function pushSnap(){const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()}
+function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(pushSnap,300)}
+/* Before a step that changes many fields at once (add or remove a shot, a preset chip, a mode): note what is there now, so
+   text typed a moment ago is its own undo step and is not lost with the step that follows. */
+function commit(){if(restoring||!hist.length)return;clearTimeout(snapT);pushSnap()}
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}

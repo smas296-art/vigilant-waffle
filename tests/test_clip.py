@@ -47,6 +47,8 @@ def test_new_sockets_are_appended():
 
 def test_seconds_socket():
     assert [core.frames_from_seconds(s) for s in (5, 10, 7.5, 5.0, 0.01, 20.04)] == [124, 243, 192, 124, 5, 481]
+    # rounded half up before the grid: 5.18 s is 124.32 frames -> 124; 5.19 s is 124.56 -> 125 -> the next length, 141
+    assert [core.frames_from_seconds(s) for s in (5.18, 5.19, 124.5 / 24, 124.49 / 24)] == [124, 141, 141, 124]
     for wording in (2, None):  # the socket is new, so it works for a node saved with the earlier wording too
         out = run(st(wording=wording), seconds=10)
         assert out[1] == 243 and out[2] == 10.13, out[1:3]
@@ -85,6 +87,50 @@ def test_bad_seconds_ignored():
             assert out[1] == 243, (bad, out[1])
             assert [n for n in notes(out) if "input" in n] == ["The seconds input isn't a number above 0, so it is ignored."], (bad, out[6])
     assert not [n for n in notes(run(st())) if "input" in n]
+
+
+def test_huge_and_odd_socket_values():
+    """The seconds, width and height inputs: a value that is not a finite number is ignored with a note, and one
+    above what ComfyUI's H3 nodes take is cut down with a note. Nothing a socket sends stops the node."""
+    top = core.MAX_SOCKET_FRAMES
+    assert top == 3592 and top <= 3600 and core.align_frames(top) == top and core.align_frames(top + 1) > 3600
+    assert core.MAX_RESOLUTION == 16384
+    long_ = f"The seconds input is above the H3 node's limit of 3600 frames, so the length is {top} frames."
+    for wording in (2, None):
+        for s in (1e308, 1e300, 100000, 10 ** 400, 150, 149.7):  # 149.7 s is 3592.8 frames -> 3593, past the last length
+            assert core.frames_from_seconds(s) == top, s
+            out = run(st(wording=wording), seconds=s)
+            assert out[1] == top and out[2] == 149.67, (s, out[1:3])
+            assert [n for n in notes(out) if "seconds input" in n] == [long_ + (OWN if wording is None else "")], (s, out[6])
+        out = run(st(wording=wording), seconds=149.6)  # 3590.4 frames -> 3590 -> 3592: the last length, not cut
+        assert out[1] == top and [n for n in notes(out) if "seconds input" in n] == [
+            f"Length comes from the seconds input: 149.6 s -> {top} frames." + (OWN if wording is None else "")], out[6]
+        for side, k in (("width", 4), ("height", 5)):
+            own = (1344, 768)[k - 4]
+            for big in (10 ** 400, 100000, 16385, 16384.5):
+                out = run(st(wording=wording), **{side: big})
+                want = [16384 if k == 4 else 1344, 16384 if k == 5 else 768]
+                assert list(out[4:6]) == want, (side, big, out[4:6])
+                assert f"The {side} input is above 16384 (ComfyUI's largest size), so 16384 is used." in notes(out), (side, big, out[6])
+                assert f"Size comes from the width/height inputs: {want[0]}×{want[1]}." in notes(out), out[6]
+            out = run(st(wording=wording), **{side: 16384})
+            assert out[k] == 16384 and not [n for n in notes(out) if "is above 16384" in n], out[6]
+            for bad in (float("nan"), float("inf"), float("-inf"), "wide", "640", True, [640]):
+                out = run(st(wording=wording), **{side: bad})
+                assert out[k] == own, (side, bad, out[k])
+                assert [n for n in notes(out) if "input" in n] == [f"The {side} input isn't a number, so it is ignored."], (side, bad, out[6])
+    # both sides bad: one note each, and no "size comes from"
+    out = run(st(), width=float("nan"), height="tall")
+    assert [n for n in notes(out) if "input" in n] == ["The width input isn't a number, so it is ignored.",
+                                                       "The height input isn't a number, so it is ignored."], out[6]
+    # one bad, one good
+    out = run(st(), width=float("nan"), height=640)
+    assert list(out[4:6]) == [1344, 640] and [n for n in notes(out) if "input" in n] == [
+        "The width input isn't a number, so it is ignored.", "Size comes from the width/height inputs: 1344×640."], out[6]
+    # the old length input is as it was: no upper limit of its own, under either wording
+    for wording in (2, None):
+        out = run(st(wording=wording), length=100000)
+        assert out[1] == core.align_frames(100000) and not [n for n in notes(out) if "limit" in n], out[6]
 
 
 def test_size_table():
@@ -128,7 +174,7 @@ def test_wired_size():
         assert (out[4], out[5]) == (own, 640), out[4:6]
     out = run(st({"shape": "1:1"}))
     assert not [n for n in notes(out) if "inputs" in n]
-    # not a number: that side keeps the node's own size
+    # not a number: that side keeps the node's own size, and a note says so (test_huge_and_odd_socket_values)
     out = run(st({"shape": "1:1"}), width="wide", height=None)
     assert (out[4], out[5]) == (768, 768) and not [n for n in notes(out) if "inputs" in n], out
     # a value typed into the state is not a socket
@@ -219,6 +265,8 @@ def test_cut_tenths_table():
                              (5, [0.3, 0.6, 0.9], [1, 2]),  # 2.08 tenths long: only tenths 1 and 2 are inside, one shot dropped
                              (124, [], []),
                              (124, [0.9999, 0.9999], [50, 51]),  # pushed back from the end, in order
+                             (192, [0.9999], [79]),  # 8.0 s exactly: tenth 80 is the end itself, so the last one inside is 79
+                             (396, [0.9999, 0.9999], [163, 164]),  # 16.5 s exactly, the same
                              (124, [0.0001, 0.0001], [1, 2]),  # pushed forward from the start
                              (124, [0.8, 0.2], [41, 42]),  # out of order: the later one follows by a tenth
                              (5, [0.5, 0.5, 0.5, 0.5], [1, 2])):

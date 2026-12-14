@@ -210,6 +210,25 @@ def test_preview_equals_queued_prompt(page, base):
                 print("\n".join(difflib.unified_diff(preview.split("\n"), out[0].split("\n"), "builder", "node", lineterm="", n=0)))
                 print("size/len builder", wh, frames, "node", out[4], out[5], out[1])
                 print("\n".join(difflib.unified_diff(mine, theirs, "builder notes", "node notes", lineterm="", n=0)))
+    # A cut that lands exactly on the end of the clip: 192 frames are 8.0 s, so tenth 80 is the end itself and the last
+    # cut time inside the clip is 7.9 s. Once as the editor's own length, once from a length input the editor cannot see.
+    for q, (own, sock) in enumerate(((192, {}), (124, {"length": 192}), (124, {"seconds": 7.99}), (396, {}))):
+        fr.evaluate(f"""(()=>{{ui.mode='t2va';ui.shots=3;ui.lenMode='custom';$('customLen').value={own};ui.len=snapLen({own});
+          paintSegs();$('s2_cutp').value='0.9999';$('s3_cutp').value='0.9999';render()}})()""")
+        frames = 192 if sock else own
+        preview = fr.evaluate(f"(()=>{{const r=compose({frames});last=r;return r.plain}})()")
+        frame.locator("#bSave").click()
+        state = wait_msg(page, "h3pb:save", N + 1 + q)["state"]
+        assert state["ui"]["len"] == own == fr.evaluate("ui.len")
+        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], **sock)
+        end = frames * 10 // 24  # 80 or 165: the end of the clip, in tenths
+        want = [f"At {core.mmss((end - 2) / 10)}, the camera cuts to", f"At {core.mmss((end - 1) / 10)}, the camera cuts to"]
+        assert out[1] == frames and frames * 10 == end * 24, (out[1], frames)
+        for text in (preview, out[0]):
+            assert [m.group(0) for m in re.finditer(r"At [0-9:.]+, the camera cuts to", text)] == want, (own, sock, text)
+        if out[0] != preview:
+            bad += 1
+            print(f"MISMATCH in the cut-on-the-end case {own} {sock}")
     print(f"parity: {N - bad}/{N} identical")
     print("covered:", ", ".join(f"{k} {n}" for k, n in seen.items()))
     assert bad == 0

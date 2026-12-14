@@ -340,12 +340,39 @@ def size_of(shape, tier, draft):
     return row["native"] if tier != "draft" else row["0.4" if draft == "0.4" else "0.3"]
 
 
+# What the new sockets (seconds, width, height) may ask for. ComfyUI's H3 nodes take up to 3600 frames, and the longest
+# length on the 17k+5 grid within that is 3592; MAX_RESOLUTION is ComfyUI's own largest size (nodes.MAX_RESOLUTION).
+MAX_SOCKET_FRAMES = 3592
+MAX_RESOLUTION = 16384
+
+
+def seconds_too_long(s):
+    """Whether the seconds input asks for more frames than MAX_SOCKET_FRAMES (for a number above 0; any size of number)."""
+    return s * 24 >= MAX_SOCKET_FRAMES + 0.5  # the same as floor(s * 24 + 0.5) > MAX_SOCKET_FRAMES, and safe for a huge whole number
+
+
 def frames_from_seconds(s):
-    """The seconds input as frames: 24 fps, rounded half up, then up to the 17k+5 grid (5 -> 124, 10 -> 243).
-    None when it is not a number above 0."""
+    """The seconds input as frames: 24 fps, rounded half up, then up to the 17k+5 grid (5 -> 124, 10 -> 243), and never
+    more than MAX_SOCKET_FRAMES. None when it is not a number above 0."""
     if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 < s < math.inf:
         return None
+    if seconds_too_long(s):
+        return MAX_SOCKET_FRAMES
     return align_frames(math.floor(s * 24 + 0.5))
+
+
+def socket_side(x, name, notes):
+    """The width or height input as a size, or None when it is not connected or not a finite number (said in a note).
+    A side above MAX_RESOLUTION is cut down to it, with a note; then multiples of 32, never below 32, as before."""
+    if x is None:
+        return None
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or x != x or not abs(x) < math.inf:
+        notes.append((False, f"The {name} input isn't a number, so it is ignored."))
+        return None
+    if x > MAX_RESOLUTION:
+        notes.append((False, f"The {name} input is above {MAX_RESOLUTION} (ComfyUI's largest size), so {MAX_RESOLUTION} is used."))
+        x = MAX_RESOLUTION
+    return snap32(x)
 
 
 # --- wording 2: shot cuts are saved as proportions of the clip, s{i}_cutp for shot i >= 2 ("0.5000") ---
@@ -701,7 +728,10 @@ class H3PromptBuilder:
                 msg += "; the seconds input is ignored." if wired_s is not None else "."
             else:
                 own, frames = frames, from_s
-                msg = f"Length comes from the seconds input: {seconds_text(wired_s)} s -> {frames} frames."
+                if seconds_too_long(wired_s):
+                    msg = f"The seconds input is above the H3 node's limit of 3600 frames, so the length is {frames} frames."
+                else:
+                    msg = f"Length comes from the seconds input: {seconds_text(wired_s)} s -> {frames} frames."
             if own != frames and W < 2:  # cut times were typed against the node's own length (wording 2 places them for the real one)
                 msg += f" This node's own length is {own} frames, and shot cut times were placed for that length."
             notes.append((False, msg))
@@ -715,8 +745,8 @@ class H3PromptBuilder:
             if wh != (cw, ch):
                 notes.append((False, f"Custom size {cw}×{ch} snapped to {wh[0]}×{wh[1]} (sizes must be multiples of 32)."))
         width, height = wh
-        sides = [kw.pop("width", None), kw.pop("height", None)]  # a wired side replaces that side of the size
-        sides = [snap32(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and abs(x) < math.inf else None for x in sides]
+        # a wired side replaces that side of the size
+        sides = [socket_side(kw.pop(k, None), k, notes) for k in ("width", "height")]
         if sides != [None, None]:
             width, height = sides[0] or width, sides[1] or height
             notes.append((False, f"Size comes from the width/height inputs: {width}×{height}."))
