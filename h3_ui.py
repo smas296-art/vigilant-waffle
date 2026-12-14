@@ -14,8 +14,10 @@ DROP = {"matchType"}
 SHOT_RE = re.compile(r"^s(\d+)_(.+)$")
 BAD_JSON = "builder_state isn't valid JSON — open the editor and press Save"
 BAD_SHAPE = "builder_state isn't in the format the editor writes — open the editor and press Save"
-RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level"}
+RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level", "wording"}
 EMPTY_NOTE = "Open the editor to set things up."
+NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
+WORDING = 2  # the newest wording version this node writes
 
 
 def map_id(k):
@@ -125,6 +127,11 @@ class H3PromptBuilderUI:
             raise ValueError(BAD_JSON)
         mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg())
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
+        # state.wording: absent (every state saved before the redesign) or below 2 keeps the earlier text
+        if core.wording_of(state.get("wording")) >= 2:
+            kw["wording"] = WORDING
+            if float(state["wording"]) > WORDING:
+                notes.append(NEWER_NOTE)
         if length is not None:
             kw["length"] = length
         out = list(core.H3PromptBuilder().build(mode, label, shots, **kw))

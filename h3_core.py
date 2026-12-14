@@ -140,6 +140,17 @@ def gap_notes(kw):
     return out
 
 
+def wording_of(value):
+    """The wording version of a saved state: 1 is the text as it was before the redesign, 2 the redesign's rules.
+    Missing, non-numeric or below 2 means 1; above 2 (a newer editor) is read as 2."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return 1
+    try:
+        return 2 if float(value) >= 2 else 1  # NaN compares false
+    except ValueError:
+        return 1
+
+
 def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
@@ -406,6 +417,9 @@ class H3PromptBuilder:
     def build(self, mode, length_frames, shot_count, **kw):
         c = cfg()
         notes = []  # (blocking, message)
+        # Only the editor node sends "wording". Every rule added by the redesign sits behind `if W >= 2`, so the
+        # classic node and states saved before it (W == 1) keep their text; tests/test_baseline.py pins that.
+        W = wording_of(kw.pop("wording", 1))  # noqa: F841 (no rule reads it yet)
         level = kw.pop("check_level", CHECKS[0])
         seed = int(kw.pop("seed", 0))
         scope = kw.pop("random_scope", SCOPES[0])

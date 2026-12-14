@@ -167,6 +167,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 </style>
 <div class="layout">
   <section>
+    <div class="note" id="oldNote" hidden><span>Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is.</span></div>
     <nav class="tabs" id="tabs" aria-label="Sections"></nav>
     <div id="panels"></div>
   </section>
@@ -648,7 +649,9 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
-let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},LEN_WIRED=false;
+let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},LEN_WIRED=false,OLD=false;
+/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = this editor's. */
+const WORDING=2,wordingOf=w=>(typeof w==="number"||typeof w==="string")&&parseFloat(w)>=2&&!isNaN(+w)?2:1;
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
 const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
@@ -1149,6 +1152,7 @@ function cleanState(st){
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
+  OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary})}
   else{/* worked example so the output isn't empty */
     const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
@@ -1157,12 +1161,13 @@ function start(state){
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
 }
 /* ---------- embedded in ComfyUI: talk to the node by postMessage ---------- */
-function stateForSave(){const s=getState();return{v:1,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort()}}
+function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort()}}
+function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
 function saveToNode(){
   const st=stateForSave(),dur=(ui.len/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${st.vary.length} vary`:"");
   st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
-  LOADED=JSON.stringify(stateForSave());parent.postMessage({type:"h3pb:save",state:st},"*");
+  LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();parent.postMessage({type:"h3pb:save",state:st},"*");
 }
 function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;parent.postMessage({type:"h3pb:cancel"},"*")}
 function setEmbeddings(list){EMB_LIST=(list||[]).filter(x=>typeof x==="string");let dl=$("embList");if(!dl){dl=h("datalist",{id:"embList"});document.body.append(dl)}

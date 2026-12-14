@@ -67,6 +67,7 @@ def test_preview_equals_queued_prompt(page, base):
         frame.locator("#bSave").click()
         state = wait_msg(page, "h3pb:save", t + 1)["state"]
         assert state["vary"] == [], state["vary"]
+        assert state["wording"] == 2, state.get("wording")  # the editor's own wording, which the node then uses
         wired = 200 + t if t % 5 == 2 else None  # the length socket: same value the editor previews
         out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], length=wired)
         if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames:

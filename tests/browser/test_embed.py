@@ -296,6 +296,62 @@ def test_old_state_gets_new_defaults(page, base):
     assert UI().run(json.dumps(REF), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
 
 
+OLD_NOTE = ("Saved with the earlier wording. Save to node switches this node to the new format; "
+            "Cancel leaves it as it is.")
+NOTE_SHOWN = "(()=>{const e=document.getElementById('oldNote');return !!e&&!e.hidden&&e.getClientRects().length>0})()"
+
+
+def test_save_writes_wording_2(page, base):
+    for init in (STATE, dict(STATE, wording=1), dict(STATE, wording=2), dict(STATE, wording=5), {}):
+        frame, fr = open_embedded(page, base, {"state": init, "embeddings": []})
+        assert fr.evaluate("stateForSave().wording") == 2
+        frame.locator("#bSave").click()
+        st = wait_msg(page, "h3pb:save")["state"]
+        assert st["wording"] == 2 and st["v"] == 1, (init.get("wording"), st.get("wording"), st.get("v"))
+        assert list(st)[:5] == ["v", "wording", "ui", "vals", "vary"], list(st)
+
+
+def test_old_state_shows_upgrade_note(page, base):
+    frame, fr = open_embedded(page, base, {"state": STATE, "embeddings": []})
+    assert fr.evaluate(NOTE_SHOWN) is True
+    assert frame.locator("#oldNote").inner_text().strip() == OLD_NOTE
+    assert fr.evaluate("document.getElementById('oldNote').classList.contains('note')")
+    # above the tabs
+    assert fr.evaluate("!!(document.getElementById('oldNote').compareDocumentPosition(document.getElementById('tabs'))"
+                       "&Node.DOCUMENT_POSITION_FOLLOWING)")
+    frame.locator("#bSave").click()  # saved: the node now has the new format, so the note has nothing left to say
+    wait_msg(page, "h3pb:save")
+    assert fr.evaluate(NOTE_SHOWN) is False
+    for old in (dict(STATE, wording=1), dict(STATE, wording="x"), dict(STATE, wording=None), dict(STATE, wording=[2])):
+        frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+        assert fr.evaluate(NOTE_SHOWN) is True, old["wording"]
+    # nothing to upgrade: saved by this editor, by a newer one, or a node that was never set up
+    for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), {}, {"v": 1, "vals": {}}, None):
+        frame, fr = open_embedded(page, base, {"state": new, "embeddings": []})
+        assert fr.evaluate(NOTE_SHOWN) is False, new
+    page.goto(base + "/docs/index.html")  # the stand-alone page edits no node
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate(NOTE_SHOWN) is False
+
+
+def test_cancel_on_old_state_does_not_ask(page, base):
+    frame, fr = open_embedded(page, base, {"state": STATE, "embeddings": []})
+    dialogs = []
+    page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
+    assert fr.evaluate(NOTE_SHOWN) is True  # it is an old state, and the editor has upgraded it in memory
+    assert fr.evaluate("JSON.parse(LOADED).wording") == 2
+    frame.locator("h1").click()
+    page.keyboard.press("Escape")
+    wait_msg(page, "h3pb:cancel")
+    assert dialogs == [], dialogs
+    assert page.evaluate("window.msgs.filter(m=>m.type==='h3pb:save').length") == 0  # Cancel leaves the node as it is
+    fr.evaluate("document.getElementById('s1_weather').value='in light rain';render()")
+    frame.locator("h1").click()
+    page.keyboard.press("Escape")
+    wait_msg(page, "h3pb:cancel", 2)
+    assert dialogs == ["Discard your changes?"], dialogs
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:
