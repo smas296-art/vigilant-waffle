@@ -302,5 +302,10 @@
     "casual young male",
     "casual young female",
     "small child's"
-  ]
+  ],
+  "headers_v2": {
+    "i2va": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+    "fl2va": "How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot {last_shot}) aligns with the {end_time}-second mark of the target video.",
+    "l2va": "How the reference pictures align with the target video — <Picture 1> (from [Shot {last_shot}]) aligns with the {end_time}-second mark of the target video."
+  }
 }

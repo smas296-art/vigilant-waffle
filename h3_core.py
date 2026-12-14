@@ -151,6 +151,33 @@ def wording_of(value):
         return 1
 
 
+# --- wording 2 (the redesign): the guide's alignment lines; prompt_options.json "headers_v2" overrides them ---
+HEADERS_V2 = {
+    "i2va": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+    "fl2va": "How the reference pictures align with the target video \u2014 Picture 1 (from Shot 1) aligns with the 0.00-second "
+             "mark of the target video; Picture 2 (from Shot {last_shot}) aligns with the {end_time}-second mark of the target video.",
+    "l2va": "How the reference pictures align with the target video \u2014 <Picture 1> (from [Shot {last_shot}]) aligns with the "
+            "{end_time}-second mark of the target video.",
+}
+SUBST_RE = re.compile(r"\{([A-Za-z_]+)\}")
+SPEAKER_RE = re.compile(r"S[1-9][0-9]*(?:,S[1-9][0-9]*)*")
+
+
+def subst(template, values):
+    """Put values into a template's {name} places in one pass. Unlike str.format, any other brace stays as typed
+    and text that was put in is not read again. The editor's subst() is the same."""
+    return SUBST_RE.sub(lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0), template)
+
+
+def speaker_ids(value, max_subjects):
+    """Wording 2: the subject slots of a speaker value ("S1" -> [1], "S1,S2" -> [1, 2]), or None when it is
+    anything else: no speaker, a slot past the last subject, a repeat, or text the editor never writes."""
+    if not isinstance(value, str) or not SPEAKER_RE.fullmatch(value):
+        return None
+    ids = [int(x[1:]) for x in value.split(",")]
+    return ids if max(ids) <= max_subjects and len(set(ids)) == len(ids) else None
+
+
 def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
@@ -419,7 +446,7 @@ class H3PromptBuilder:
         notes = []  # (blocking, message)
         # Only the editor node sends "wording". Every rule added by the redesign sits behind `if W >= 2`, so the
         # classic node and states saved before it (W == 1) keep their text; tests/test_baseline.py pins that.
-        W = wording_of(kw.pop("wording", 1))  # noqa: F841 (no rule reads it yet)
+        W = wording_of(kw.pop("wording", 1))
         level = kw.pop("check_level", CHECKS[0])
         seed = int(kw.pop("seed", 0))
         scope = kw.pop("random_scope", SCOPES[0])
@@ -605,10 +632,17 @@ class H3PromptBuilder:
                 if pic_role[int(anchor.split()[1])] != "frame anchor" and level != CHECKS[2]:
                     notes.append((True, f"Shot {i} opens on <{anchor}>, but that picture's role isn't \"frame anchor\"."))
             tail = "The final frame matches <Picture 1>." if (mode == "l2va" and i == shot_count) else ""
+            if W >= 2 and mode == "fl2va" and i == shot_count:
+                tail = "The final frame matches <Picture 2>."  # my wording, after the l2va sentence
             parts = [head + " ".join(x for x in [env] + subs if x), anc,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
             line = kw.get(f"s{i}_dialogue_line", "").strip()
             spk = g("speaker")
+            no_spk = f"Shot {i} has a spoken line but no speaker, so the line is left out."
+            if W >= 2 and speaker_ids(spk, ms) is None:  # wording 1 raises on these, as it always did
+                if isinstance(spk, str) and spk.strip() and not spk.startswith("("):
+                    no_spk = f'Shot {i}: the speaker "{spk}" isn\'t one this editor writes, so the line is left out.'
+                spk = "(none)"
             if line and level != CHECKS[2]:
                 if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
                     line = line[1:-1].strip()
@@ -621,9 +655,11 @@ class H3PromptBuilder:
                     line = line.rstrip(",;: ") + "."
                     notes.append((False, f"Shot {i}: added a full stop to the end of the spoken line."))
                 if spk.startswith("("):
-                    notes.append((True, f"Shot {i} has a spoken line but no speaker, so the line is left out."))
+                    notes.append((True, no_spk))
             if line and not spk.startswith("("):
-                tag = c["dialogue_format"].format(lang=kw.get(f"s{i}_dialogue_lang", "English") or "English", line=line)
+                lang = kw.get(f"s{i}_dialogue_lang", "English") or "English"
+                tag = (subst(c["dialogue_format"], {"lang": lang, "line": line}) if W >= 2
+                       else c["dialogue_format"].format(lang=lang, line=line))
                 ids = [int(x[1:]) for x in spk.split(",")]
                 for sj in ids:
                     if sj not in slots:
@@ -675,6 +711,13 @@ class H3PromptBuilder:
             return (text, frames, float(secs(dur)), picks_txt, width, height, warn_txt)
 
         # ---- assemble ----
+        if not ref and W >= 2:  # the guide's layout: alignment line, then the three fields, a blank line between each
+            hv = c.get("headers_v2")  # an older options file has no headers_v2
+            hdr = (hv if isinstance(hv, dict) else HEADERS_V2).get(mode, "")
+            blocks = [subst(hdr, {"last_shot": shot_count, "end_time": secs(dur)})] if mode != "t2va" and hdr else []
+            blocks += ["integrated_multimodal_description: " + " ".join(shots), "overall_soundscape: " + snd,
+                       "non_diegetic_music: " + mus]
+            return finish("\n\n".join(blocks))
         if not ref:
             blocks = []
             hdr = c["headers"].get(mode, "")

@@ -580,7 +580,12 @@ const DEF={
     "casual young male",
     "casual young female",
     "small child's"
-  ]
+  ],
+  "headers_v2": {
+    "i2va": "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+    "fl2va": "How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot {last_shot}) aligns with the {end_time}-second mark of the target video.",
+    "l2va": "How the reference pictures align with the target video — <Picture 1> (from [Shot {last_shot}]) aligns with the {end_time}-second mark of the target video."
+  }
 };
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
 const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"],SPK=["(none)","S1","S2","S3","S1,S2"];
@@ -657,6 +662,15 @@ const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch"};
 let cfg=DEF,locks=new Set(),restoring=false,last={plain:"",blocks:[],W:[],words:0},INIT=null,batch=[],bopt={n:20,f:"sep",u:true,mode:"rand",start:1};
 const range=n=>Array.from({length:n},(_,k)=>k+1);
+/* Wording 2 alignment lines (the guide's text); prompt_options.json "headers_v2" overrides them. Same as h3_core.HEADERS_V2. */
+const HEADERS_V2={i2va:"For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.",
+  fl2va:"How the reference pictures align with the target video \u2014 Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot {last_shot}) aligns with the {end_time}-second mark of the target video.",
+  l2va:"How the reference pictures align with the target video \u2014 <Picture 1> (from [Shot {last_shot}]) aligns with the {end_time}-second mark of the target video."};
+/* h3_core.subst: {name} places filled in one pass by a function, so "$&" in typed text is never read as a pattern, any other brace
+   stays as typed, and text that was put in is not read again. Use this, never a replacement string, for typed or config text. */
+const subst=(tpl,vals)=>String(tpl).replace(/\{([A-Za-z_]+)\}/g,(m,k)=>Object.prototype.hasOwnProperty.call(vals,k)?String(vals[k]):m);
+/* h3_core.speaker_ids: the subject slots of "S1" or "S1,S2"; null for no speaker, a slot past the last subject, a repeat or anything else */
+const speakerIds=(s,ms)=>{if(typeof s!=="string"||!/^S[1-9][0-9]*(?:,S[1-9][0-9]*)*$/.test(s))return null;const ids=s.split(",").map(x=>+x.slice(1));return Math.max(...ids)<=ms&&new Set(ids).size===ids.length?ids:null};
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
 const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
@@ -891,7 +905,7 @@ function compose(){
       if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
-        if(who)act=act.replaceAll("the other subject",nameOf(who)[0])}
+        if(who){const nm=nameOf(who)[0];act=act.split("the other subject").join(nm)}}
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
     const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
@@ -900,15 +914,16 @@ function compose(){
     if(ref&&anchor.startsWith("Picture")){parts.push(`This shot opens on the frame shown in <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
-    let line=g("line").trim();const spk=g("spk");
+    let line=g("line").trim(),spk=g("spk"),noSpk=`Shot ${i} has a spoken line but no speaker, so the line is left out.`;
+    if(!speakerIds(spk,ms)){if(typeof spk==="string"&&spk.trim()&&!spk.startsWith("("))noSpk=`Shot ${i}: the speaker "${spk}" isn't one this editor writes, so the line is left out.`;spk="(none)"}
     if(line){
       if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=line.slice(1,-1).trim();W.push(["shots",`Shot ${i}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
       if(/\.\.\.|\u2026/.test(line))W.push(["shots",`Shot ${i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !`]);
       if(EMO.test(line))W.push(["shots",`Shot ${i}: the spoken line has an emoji, which can make speech harder to understand.`]);
       if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`Shot ${i}: added a full stop to the end of the spoken line.`,"fix"])}
-      if(spk.startsWith("("))W.push(["shots",`Shot ${i} has a spoken line but no speaker, so the line is left out.`])}
+      if(spk.startsWith("("))W.push(["shots",noSpk])}
     if(line&&!spk.startsWith("(")){
-      const tag=cfg.dialogue_format.replace("{lang}",g("lang")||"English").replace("{line}",line),ids=spk.split(",").map(x=>+x.slice(1));
+      const tag=subst(cfg.dialogue_format,{lang:g("lang")||"English",line}),ids=spk.split(",").map(x=>+x.slice(1));
       for(const sj of ids){if(!slots.includes(sj))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} has no identity.`]);else if(!v(`s${i}_subj${sj}_here`))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} isn't in this shot. Tick them in, or say in the extra text that the voice is off-screen.`])}
       const names=ids.filter(sj=>slots.includes(sj)).map(sj=>ref?`<Subject ${lab[sj]}>`:short(sj));let voice="";
       if(ids.length===1&&slots.includes(ids[0])){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}
@@ -916,6 +931,7 @@ function compose(){
       const verb=ids.length>1?"say together":"says"+(voice&&ref?` in a ${voice} voice`:"");
       parts.push(cap(`${who} ${verb}${ref?", ":": "}${tag}`))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
+    if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
   let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
@@ -923,10 +939,10 @@ function compose(){
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
   const desc=shots.join(" "),blocks=[];let plain;
   if(!ref){
-    const hd=cfg.headers[mode];
-    if(mode!=="t2va"&&hd)blocks.push({k:"alignment line",t:hd.replaceAll("{last_shot}",n).replaceAll("{end_time}",dur.toFixed(2)),raw:true});
+    const hv=cfg.headers_v2,hd=(hv&&typeof hv==="object"&&!Array.isArray(hv)?hv:HEADERS_V2)[mode];  // an older options file has no headers_v2
+    if(mode!=="t2va"&&hd)blocks.push({k:"alignment line",t:subst(hd,{last_shot:n,end_time:dur.toFixed(2)}),raw:true});
     blocks.push({k:"integrated_multimodal_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
-    plain=(blocks[0].raw?blocks[0].t+"\n\n":"")+blocks.filter(b=>!b.raw).map(b=>b.k+": "+b.t).join("\n");
+    plain=blocks.map(b=>b.raw?b.t:b.k+": "+b.t).join("\n\n");  // the guide's layout: a blank line between the alignment line and each field
   }else{
     const defs=[],ret=[],role=p=>v(`pic${p}_role`);let ns=slots.length;
     const ex={fully_preserved:(l,s)=>`${l} keeps the look defined by ${s} exactly as it appears.`,partially_preserved:(l,s)=>`${l} keeps its identity and key features from ${s}, while other details may change.`,attribute_transfer:(l,s)=>`selected attributes from ${s} are transferred onto ${l}.`,weak_reference:(l,s)=>`${s} is only a loose reference for ${l}.`};
@@ -941,8 +957,8 @@ function compose(){
     for(const k of range(NV)){const r=v(`video${k}_role`),st=v(`video${k}_soundtrack`);
       if(r==="(unused)"){if(st!=="(none)")W.push(["refs",`<Video ${k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored.`]);continue}
       ret.push(`<Video ${k}>: partially_preserved - serves as the ${r} for the target video.`);
-      if(L.st[k])ret.push(`<Audio ${L.st[k]}>: ${st} - `+AL[st].replaceAll("{a}",`<Audio ${L.st[k]}> (the soundtrack of <Video ${k}>)`))}
-    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);ret.push(`<Audio ${j}>: ${r} - `+AL[r].replaceAll("{a}",`<Audio ${j}>`))}
+      if(L.st[k])ret.push(`<Audio ${L.st[k]}>: ${st} - `+subst(AL[st],{a:`<Audio ${L.st[k]}> (the soundtrack of <Video ${k}>)`}))}
+    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);ret.push(`<Audio ${j}>: ${r} - `+subst(AL[r],{a:`<Audio ${j}>`}))}
     for(const g of gapNotes())W.push(["refs",g]);
     const tasks=[...new Set([v("task_1"),v("task_2")].filter(x=>x&&!x.startsWith("(")))];
     const e1=[v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");

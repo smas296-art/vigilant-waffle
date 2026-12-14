@@ -20,6 +20,7 @@ load_package()
 UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
 ASPECTS = list(core.ASPECTS)
 LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
+ODD = "It costs $& and $1, {line} or {lang}"  # nothing here may be read as a pattern
 N = 60
 
 
@@ -31,7 +32,8 @@ def setup_js(t):
       else{{ui.lenMode='preset';ui.len=[124,243,362,481][{t}%4]}}
       fixCuts();
       locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id)); shuffleCore(); locks=new Set(); paintLocks();
-      $('s1_spk').value='S1'; $('s1_line').value={json.dumps(LINES[t % 4])};
+      $('s1_spk').value='S1'; $('s1_line').value={json.dumps(ODD if t % 3 == 0 else LINES[t % 4])};
+      if({t}%6==3)$('s1_lang').value="$'";
       $('aspect').value={json.dumps(ASPECTS[t % len(ASPECTS)])}; $('cw').value=1350; $('ch').value=770;
       $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
       if({t}%5==4){{$('subj1_source').value='Picture 2';$('pic2_role').value='reference sheet (multi-panel)';

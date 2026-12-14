@@ -9,8 +9,11 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from serve import serve  # noqa: E402
 
-# last.plain of the worked example in docs/index.html before embedded mode existed (commit 8d070df)
-STANDALONE_SHA = "59b9a76ae6deeda0b2fcff242a6c8bb7d7560291d47316f1dbb03eb0267af8f1"
+# last.plain of the worked example in docs/index.html. The page composes wording 2 since the redesign's Task 2:
+# the three fields are separated by blank lines. With single newlines it is still the text from before embedded
+# mode existed (commit 8d070df), which test_standalone_unchanged checks through OLD_STANDALONE_SHA.
+STANDALONE_SHA = "389c362a4643daa3cead3a589fa4788cd55ee6d54196619e767b779928efee06"
+OLD_STANDALONE_SHA = "59b9a76ae6deeda0b2fcff242a6c8bb7d7560291d47316f1dbb03eb0267af8f1"
 STATE = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
          "vals": {"s1_weather": "in thick fog"}, "vary": []}
 
@@ -36,6 +39,7 @@ def test_standalone_unchanged(page, base):
     page.goto(base + "/docs/index.html")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert hashlib.sha256(page.evaluate("last.plain").encode()).hexdigest() == STANDALONE_SHA
+    assert hashlib.sha256(page.evaluate("last.plain").replace("\n\n", "\n").encode()).hexdigest() == OLD_STANDALONE_SHA
     assert page.is_visible("#bBatch") and page.is_visible("#bHist")
     assert not page.is_visible("#bSave")
 
@@ -167,7 +171,8 @@ def test_old_state_opens_unchanged(page, base):
     frame.locator("#bSave").click()
     st = wait_msg(page, "h3pb:save")["state"]
     assert UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
-    assert UI().run(json.dumps(old), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    # the editor shows the new wording of an old state; the old node keeps its old text only until it is saved
+    assert UI().run(json.dumps(dict(old, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
 
 
 def test_sources_list_all_slots(page, base):
@@ -199,7 +204,7 @@ def test_old_preset_reproduces_its_prompt(page, base):
       setRefCount('videos',2);$('video2_soundtrack').value='fully_copy';render()}""")
     assert "<Picture 6>" in page.evaluate("last.plain")
     page.evaluate("s=>setState(s)", old)
-    want = UI().run(json.dumps({"v": 1, "ui": old["ui"], "vals": old["vals"], "vary": []}), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
+    want = UI().run(json.dumps({"v": 1, "wording": 2, "ui": old["ui"], "vals": old["vals"], "vary": []}), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
     assert page.evaluate("last.plain") == want
     assert page.evaluate("[refCount('pics'),refCount('videos'),refCount('audios')]") == [1, 0, 0]
 
@@ -266,8 +271,9 @@ def test_multi_subject_notes_match_the_node(page, base):
            "vals": {"subj1_identity": "human \u00b7 woman", "subj1_source": "Picture 2", "subj2_identity": "human \u00b7 woman",
                     "s1_spk": "S2", "s1_line": "Over here."}}
     frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
-    out = UI().run(json.dumps(old), 0, core.PICK_MODES[0], core.CHECKS[0])
+    out = UI().run(json.dumps(dict(old, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])
     assert out[0] == fr.evaluate("last.plain")
+    assert out[0] != UI().run(json.dumps(old), 0, core.PICK_MODES[0], core.CHECKS[0])[0]  # i2va: the layout differs
     w = frame.locator("#warns").inner_text()
     for part in ("has no source, so it's written as someone new", "stay tied to <Picture 1>"):
         assert part in w and part in out[6], (part, w, out[6])
@@ -293,7 +299,7 @@ def test_old_state_gets_new_defaults(page, base):
     frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
     assert fr.evaluate("[$('subj1_position').value,$('subj1_voice').value,$('s1_subj1_target').value]") == \
         ["(none)", "(none)", "(auto)"]
-    assert UI().run(json.dumps(REF), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    assert UI().run(json.dumps(dict(REF, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
 
 
 OLD_NOTE = ("Saved with the earlier wording. Save to node switches this node to the new format; "
@@ -350,6 +356,95 @@ def test_cancel_on_old_state_does_not_ask(page, base):
     page.keyboard.press("Escape")
     wait_msg(page, "h3pb:cancel", 2)
     assert dialogs == ["Discard your changes?"], dialogs
+
+
+def node_run(state, level=0):
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    return UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[level])
+
+
+TALK = {"v": 1, "wording": 2, "ui": {"mode": "fl2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+        "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man", "s1_spk": "S1",
+                 "s1_line": "Over here.", "s2_cut": "4.0", "s1_subj1_action": "", "s1_subj2_action": ""}}
+
+
+def talk(mode="fl2va", **vals):
+    s = json.loads(json.dumps(TALK))
+    s["ui"]["mode"] = mode
+    s["vals"].update(vals)
+    return s
+
+
+def test_dollar_signs_survive(page, base):
+    """Typed text never goes through a String.replace replacement string, where $& $1 $' $` mean something."""
+    line, lang = "It costs $& and $1, or $$ and $` {lang} {line}.", "$'"
+    frame, fr = open_embedded(page, base, {"state": talk("i2va", s1_line=line, s1_lang=lang), "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    assert f"<d>[{lang}] {line}</d>" in plain, plain
+    assert plain == node_run(talk("i2va", s1_line=line, s1_lang=lang))[0]
+    frame.locator("#bSave").click()
+    assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
+    # the same for a name put into an action, and for templates from the options file
+    odd = {"dialogue_format": "<d>{[{lang}] {line} {oops} $& {} }{</d>",
+           "headers_v2": {"fl2va": "Ends {end_time} at {last_shot} {x} $& { {}"}}
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    plain = page.evaluate("""([s,odd])=>{cfg=Object.assign(JSON.parse(JSON.stringify(DEF)),odd);build();setState(s);
+      const acts=[...$('s1_subj1_action').options].map(o=>o.value);
+      cfg.subjects.identity.human=["wo$&man","man"];build();
+      s.vals.subj2_identity='human \u00b7 wo$&man';s.vals.s1_subj1_action=acts.find(a=>a.includes('the other subject'));
+      setState(s);return last.plain}""", [dict(talk(s1_line=line, s1_lang="{line}"), locks=[]), odd])
+    assert plain.split("\n")[0] == "Ends 10.13 at 2 {x} $& { {}", plain
+    assert "<d>{[{line}] " + line + " {oops} $& {} }{</d>" in plain, plain
+    assert "hands an object to a wo$&man. The wo$&man is present" in plain, plain
+
+
+def test_editor_writes_official_layout(page, base):
+    for mode in ("t2va", "i2va", "fl2va", "l2va"):
+        frame, fr = open_embedded(page, base, {"state": talk(mode), "embeddings": []})
+        plain = fr.evaluate("last.plain")
+        assert plain == node_run(talk(mode))[0], mode
+        assert len(plain.split("\n\n")) == (3 if mode == "t2va" else 4) and "\n" not in plain.replace("\n\n", ""), plain
+        if mode == "fl2va":
+            assert plain.split("\n")[0].startswith("How the reference pictures align with the target video \u2014 Picture 1 (from Shot 1)")
+            assert plain.split("\n\n")[1].endswith("The final frame matches <Picture 2>.")
+        # "Copy this section" and the formatted view keep the same pieces
+        assert fr.evaluate("last.blocks.map(b=>b.raw?b.t:b.k+': '+b.t).join('\\n\\n')") == plain
+    # an options file from before headers_v2: the built-in lines are used, as in the node
+    cfg = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "prompt_options.json"), encoding="utf-8").read())
+    with_key = dict(cfg)
+    del cfg["headers_v2"]
+    for mode in ("i2va", "fl2va", "l2va"):
+        frame, fr = open_embedded(page, base, {"state": talk(mode), "embeddings": [], "config": cfg})
+        assert fr.evaluate("'headers_v2' in cfg") is False
+        assert fr.evaluate("last.plain") == node_run(talk(mode))[0], mode
+    # ...and the key is read when it is there
+    with_key["headers_v2"] = dict(with_key["headers_v2"], l2va="Custom {end_time} / {last_shot}")
+    frame, fr = open_embedded(page, base, {"state": talk("l2va"), "embeddings": [], "config": with_key})
+    assert fr.evaluate("last.plain").split("\n")[0] == "Custom 10.13 / 2"
+
+
+def test_bad_speaker_is_left_out_like_the_node(page, base):
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    for value in ("banana", "S9", "S1,S1", "S0", ""):
+        st = talk("i2va", s1_spk=value)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        plain, out = fr.evaluate("last.plain"), node_run(st)
+        assert plain == out[0] and "<d>" not in plain and "says" not in plain, (value, plain)
+        notes = [n[2:] for n in out[6].split("\n") if "left out" in n]
+        assert len(notes) == 1, out[6]
+        assert fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('left out'))") == notes, (value, notes)
+        if value:
+            assert notes[0] == f'Shot 1: the speaker "{value}" isn\'t one this editor writes, so the line is left out.'
+            assert "NaN" not in frame.locator("#warns").inner_text()
+        frame.locator("#bSave").click()
+        assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain, value
+    assert errors == [], errors
 
 
 if __name__ == "__main__":
