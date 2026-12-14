@@ -456,6 +456,218 @@ def test_classic_outputs_still_seven():
     assert len(out) == 7 and (out[4], out[5]) == (1024, 1024) and out[6] == "No problems found.", out[4:]
 
 
+# ---------- look presets: random runs stay inside the chosen look ----------
+GOLD, OVERCAST, CANDLE, FLUO = ("with warm golden-hour light", "under soft overcast light", "in dim candlelight",
+                                "under harsh fluorescent light")
+SEEDS = range(200)
+
+
+def look_state(look="Warm drama", vary=("s1_lighting",), **vals):
+    s = st({"look": look, **vals})
+    s["vary"] = list(vary)
+    return s
+
+
+def run_at(state, seed, step=False):
+    return Node().run(json.dumps(state), seed, core.PICK_MODES[1 if step else 0], core.CHECKS[0])
+
+
+def picked(out):
+    """random_picks as {field: value}, without the "combination x of N" line"""
+    return dict(x.split(" = ", 1) for x in out[3].split("\n") if " = " in x)
+
+
+def drawn(state, field, step=False, seeds=SEEDS):
+    return {picked(run_at(state, n, step))[field] for n in seeds}
+
+
+def with_cfg(change, fn):
+    """Run fn() with the options file changed in memory by change(dict)."""
+    real = core.cfg
+
+    def fake():
+        c = real()
+        change(c)
+        return c
+    core.cfg = fake
+    try:
+        return fn()
+    finally:
+        core.cfg = real
+
+
+def test_look_values_exist():
+    """Every value a built-in look names is in the option list of its field, and the chips are ones the editor has."""
+    c = core.cfg()
+    lists = {"style": c["fields"]["style"], "lighting": c["fields"]["lighting"], "atmosphere": c["fields"]["atmosphere"],
+             "snd_ambient": c["soundscape"]["ambient"], **{"mus_" + k: o for k, o in c["music"].items()}}
+    assert list(c["looks"]) == ["Conversation", "Warm drama", "Documentary", "Neon night", "Thriller", "Dreamy", "Animated"]
+    for name, look in c["looks"].items():
+        for k, x in look.items():
+            if k in lists:
+                assert isinstance(x, list) and x and not [o for o in x if o not in core.opts_of(lists[k])], (name, k, x)
+            else:
+                assert k in ("mount", "coverage", "tempo", "nomus"), (name, k)
+        assert look["mount"] in ("tripod", "dolly", "handheld", "steadicam", "crane", "drone"), name
+        assert look["coverage"] in ("wide to close", "stay wide", "stay close", "over the shoulder", "low and high"), name
+        assert look["tempo"] in ("single take", "calm", "dynamic", "chaotic"), name
+        assert {"style", "lighting", "atmosphere", "snd_ambient"} <= set(look), name
+        assert look.get("nomus") is True or {"mus_instrumentation", "mus_tempo", "mus_rhythm", "mus_dynamics"} <= set(look), name
+    # only H3's own camera and shot words: no lens, aperture or camera-body wording in anything a look can write
+    words = " ".join(str(o) for look in c["looks"].values() for x in look.values() for o in (x if isinstance(x, list) else [x]))
+    assert not re.search(r"\b(lens|aperture|f/\d|bokeh|anamorphic|arri|alexa|red camera|sony|canon|\d+mm lens)\b", words, re.I), words
+
+
+def test_look_pool_is_intersection():
+    # the options file as shipped: lighting and atmosphere stay inside Warm drama's lists, in both pick modes
+    s = look_state(vary=("s1_lighting", "s1_atmosphere", "s1_weather"))
+    for step in (False, True):
+        assert drawn(s, "s1_lighting", step) == {GOLD, CANDLE}, drawn(s, "s1_lighting", step)
+        assert drawn(s, "s1_atmosphere", step) == {"with floating dust motes", "(none)"}
+        assert len(drawn(s, "s1_weather", step)) == 8  # a field no look governs draws from its whole list
+    assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 32", run_at(s, 0, True)[3]
+    # every field a look governs, in every shot in use, and the music and ambience
+    s = look_state("Neon night", ("s1_style", "s1_lighting", "s2_lighting", "s2_atmosphere", "mus_instrumentation", "mus_tempo",
+                                  "mus_rhythm", "snd_ambient", "snd_action_sfx"))
+    s["ui"]["shots"] = 2
+    for step in (False, True):
+        got = {k: set() for k in s["vary"]}
+        for n in SEEDS:
+            for k, x in picked(run_at(s, n, step)).items():
+                got[k].add(x)
+        assert got["s1_lighting"] == got["s2_lighting"] == {"lit by neon signs", "with cold moonlight"}, got
+        assert got["s2_atmosphere"] == {"with drifting steam", "with a hazy, dreamlike feel"}, got
+        assert got["mus_tempo"] == {"moderate tempo", "slow tempo"} and got["snd_ambient"] == {"distant city traffic", "steady rain"}, got
+        assert len(got["snd_action_sfx"]) == 6 and not got["s1_style"] and not got["mus_instrumentation"] and not got["mus_rhythm"], got
+    assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 192", run_at(s, 0, True)[3]  # 2*2*2 * 2 * 2 * 6
+    # step-through goes in the options file's order, not the look's (Thriller lists "35mm film look" first)
+    t = look_state("Thriller", ("s1_style",))
+    assert [picked(run_at(t, n, True))["s1_style"] for n in (0, 1, 2)] == ["cinematic live-action", "35mm film look", "cinematic live-action"]
+
+    # a hand-edited options file: the look names a lighting the file no longer has, and one the file still has
+    def edit(c):
+        c["fields"]["lighting"] = [x for x in c["fields"]["lighting"] if x != CANDLE]
+        c["looks"]["Warm drama"]["lighting"] = [GOLD, CANDLE, FLUO, "by torchlight"]
+
+    def check():
+        s = look_state()
+        for step in (False, True):
+            got = drawn(s, "s1_lighting", step)
+            assert got == {GOLD, FLUO}, (step, got)  # never the missing value, and never one from outside the look
+        assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 2"
+    with_cfg(edit, check)
+
+    # weights come from the options file: weight 0 is never drawn at random and is left out of step-through
+    def weigh(c):
+        c["fields"]["lighting"] = {x: (0 if x == GOLD else 1) for x in c["fields"]["lighting"]}
+        c["looks"]["Warm drama"]["lighting"] = [GOLD, CANDLE, FLUO]
+
+    def check_weights():
+        s = look_state()
+        assert drawn(s, "s1_lighting") == drawn(s, "s1_lighting", True) == {CANDLE, FLUO}
+    with_cfg(weigh, check_weights)
+
+    # nothing of the look is in the list any more: the whole list, as without a look
+    def none_left(c):
+        c["looks"]["Warm drama"]["lighting"] = ["by torchlight", 7]
+
+    def check_none():
+        s = look_state()
+        assert len(drawn(s, "s1_lighting")) == 8 and len(drawn(s, "s1_lighting", True)) == 8
+        assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 8"
+    with_cfg(none_left, check_none)
+    # "(as in the picture)" is never part of a pool, also when a hand-edited look names it
+    with_cfg(lambda c: c["looks"]["Warm drama"].update(style=[core.AS_PIC, "anime", "stop-motion"]),
+             lambda: [assert_eq(drawn(look_state(vary=("s1_style",)), "s1_style", step), {"anime", "stop-motion"}) for step in (False, True)])
+
+
+def assert_eq(a, b):
+    assert a == b, (a, b)
+
+
+def test_single_value_pool_is_fixed_and_uncounted():
+    # Conversation has one style: a style marked to vary is that style, whatever the field held, and is no pick
+    s = look_state("Conversation", ("s1_style", "s1_lighting"), s1_style="anime")
+    only = look_state("Conversation", ("s1_lighting",), s1_style="cinematic live-action")
+    for step in (False, True):
+        for n in range(60):
+            out = run_at(s, n, step)
+            assert out[0].startswith("integrated_multimodal_description: [Shot 1] Cinematic live-action. "), out[0]
+            assert set(picked(out)) == {"s1_lighting"}, out[3]
+            # no random draw is spent on it: the fields after it draw exactly as if it had not been marked
+            assert out == run_at(only, n, step), (step, n)
+    assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 2"
+    # only fixed fields vary: nothing is random
+    s = look_state("Conversation", ("s1_style", "s1_atmosphere", "snd_ambient"), s1_style="anime", s1_atmosphere="with falling leaves",
+                   snd_ambient="steady rain")
+    out = run_at(s, 5)
+    assert out[3] == "(nothing set to random)", out[3]
+    assert "Cinematic live-action." in out[0] and "falling leaves" not in out[0] and "overall_soundscape: Quiet room tone." in out[0], out[0]
+    assert run_at(s, 5, True)[3] == "combination 1 of 1 (seed has wrapped around)", run_at(s, 5, True)[3]
+
+
+def test_look_dice_off_draws_from_all():
+    on, off = look_state(vary=("s1_lighting", "s1_style")), look_state(vary=("s1_lighting", "s1_style"), lookDice=False)
+    bare = look_state(vary=("s1_lighting", "s1_style"))
+    del bare["vals"]["look"]
+    for step in (False, True):
+        assert len(drawn(off, "s1_lighting", step)) == 8 and len(drawn(off, "s1_style", step)) == 6
+        assert len(drawn(on, "s1_lighting", step)) == 2
+        for n in range(40):
+            assert run_at(off, n, step) == run_at(bare, n, step)
+    assert run_at(off, 0, True)[3].split("\n")[0] == "combination 1 of 48"
+    # the switch is true or false; anything else a hand-edited state holds is its default, on (the editor reads it the same)
+    for odd in ("no", 0, None, "false", []):
+        s = look_state(vary=("s1_lighting",), lookDice=odd)
+        assert drawn(s, "s1_lighting", seeds=range(60)) == {GOLD, CANDLE}, odd
+
+
+def test_no_look_draws_as_before():
+    vary = ("s1_style", "s1_lighting", "s1_atmosphere", "s1_weather", "s1_motion", "mus_tempo", "snd_ambient", "subj1_attire")
+    bare = look_state(vary=vary)
+    del bare["vals"]["look"]
+    for look in ("", "Nope", 3, None, ["Warm drama"], {"Warm drama": 1}, "warm drama"):
+        s = look_state(look, vary)
+        for step in (False, True):
+            for n in range(40):
+                assert run_at(s, n, step) == run_at(bare, n, step), (look, step, n)
+    # a state saved with the earlier wording never has a look: the keys are ignored there
+    old, old_bare = look_state(vary=vary), look_state(vary=vary)
+    del old["wording"], old_bare["wording"], old_bare["vals"]["look"]
+    for step in (False, True):
+        for n in range(40):
+            assert run_at(old, n, step) == run_at(old_bare, n, step), (step, n)
+    assert len(drawn(old, "s1_lighting")) == 8
+    # the look and its switch are settings, not text: nothing about them is written or warned about
+    out = run_at(look_state("Dreamy", ()), 0)
+    assert out[6] == "No problems found." and "Dreamy" not in out[0] and "look" not in out[3], out
+
+
+def test_missing_looks_key_loads():
+    assert core.LOOKS == core.cfg()["looks"]  # the built-in looks are the ones the options file ships
+    s = look_state()
+
+    def gone(c):
+        del c["looks"]
+    # an older options file without "looks": the built-in looks apply, on both sides
+    with_cfg(gone, lambda: assert_eq(drawn(s, "s1_lighting"), {GOLD, CANDLE}))
+    with_cfg(gone, lambda: core.H3PromptBuilder.INPUT_TYPES() and Node.INPUT_TYPES())
+    with_cfg(gone, lambda: assert_eq(run_at(look_state(vary=()), 0)[6], "No problems found."))
+    # ... and so does a "looks" that is not a table of looks
+    for bad in ("x", ["Warm drama"], 5, None):
+        with_cfg(lambda c: c.update(looks=bad), lambda: assert_eq(drawn(s, "s1_lighting", seeds=range(80)), {GOLD, CANDLE}))
+    # an empty table is the owner's choice: there are no looks, and a saved look name means nothing
+    with_cfg(lambda c: c.update(looks={}), lambda: assert_eq(len(drawn(s, "s1_lighting")), 8))
+    # "" is "no look" (the editor's own default), also in a file that has a look by that name
+    with_cfg(lambda c: c["looks"].update({"": c["looks"]["Warm drama"]}), lambda: assert_eq(len(drawn(look_state(""), "s1_lighting")), 8))
+    # a look that is not a table, or a list that is not a list, is as good as absent
+    with_cfg(lambda c: c["looks"].update({"Warm drama": "cosy"}), lambda: assert_eq(len(drawn(s, "s1_lighting")), 8))
+    with_cfg(lambda c: c["looks"]["Warm drama"].update(lighting=GOLD), lambda: assert_eq(len(drawn(s, "s1_lighting")), 8))
+    # the classic node never sees a look
+    names = core.H3PromptBuilder.INPUT_TYPES()
+    assert not {"look", "lookDice"} & (set(names["required"]) | set(names["optional"]))
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

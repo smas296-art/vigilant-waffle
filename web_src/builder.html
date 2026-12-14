@@ -180,7 +180,14 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .camrow{margin-top:14px}.ch+input+input+input+.camrow{margin-top:0}
 .camrow>label{display:block;font-size:12px;color:var(--mut);font-weight:500;margin-bottom:5px}
 .camrow .hint{margin-top:6px}
-.f.own .fl label::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--lab);margin-left:6px;vertical-align:middle}
+.f.own .fl label::after,.camrow.own>label::after,.tg.own>span::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--lab);margin-left:6px;vertical-align:middle}
+/* look cards */
+.looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
+.lk{text-align:left;border:1px solid var(--bd);background:var(--panel);border-radius:12px;padding:9px 11px;cursor:pointer;min-width:0;transition:border-color .18s,box-shadow .18s,transform .1s}
+.lk:hover{border-color:var(--acc3)}.lk:active{transform:scale(.98)}
+.lk b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lk span{display:block;font-size:11.5px;color:var(--mut);line-height:1.4;margin-top:2px}
+.lk.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc2)}
 .sis{display:grid;gap:8px;align-content:start;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px}
 .ln{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px;margin-bottom:8px}
 .ln[hidden]{display:none}
@@ -418,14 +425,44 @@ const COVERAGES={"wide to close":["Wide to close",(i,n)=>n<2?LADDER[1]:LADDER[Ma
 /* tempo -> where shots 2.. start, as saved proportions; Custom leaves shots and cuts alone */
 const TEMPOS={"single take":["Single take",[]],calm:["Calm",["0.5000"]],dynamic:["Dynamic",["0.3333","0.6667"]],chaotic:["Chaotic",["0.2000","0.3500","0.6000","0.7500"]],custom:["Custom",null]};
 let own=new Set();
-const GOV=/^s([0-9]+)_(style|composition|setting|motion|amp|speed)$/,CAMK=["motion","amp","speed"];  // the fields a preset can set
-const govIds=()=>Object.keys(FRESH).filter(id=>GOV.test(id));
+/* The fields a preset can set: a shot's look, framing, place, camera move, lighting and atmosphere (GOV), and, under a look, the
+   music, the ambience and the "no score" switch. The three chips are in `own` too when the user picked them: a look sets a chip
+   only while it is not the user's. */
+const GOV=/^s([0-9]+)_(style|composition|setting|motion|amp|speed|lighting|atmosphere)$/,CAMK=["motion","amp","speed"];
+const CHIPS=["mount","coverage","tempo"],CHIP_T={mount:MOUNTS,coverage:COVERAGES,tempo:TEMPOS},CHIP_DEF={mount:"",coverage:"",tempo:"custom"},LOOKK=["style","lighting","atmosphere"];
+const isGov=id=>GOV.test(id)||/^mus_/.test(id)||id==="snd_ambient"||id==="nomus"||CHIPS.includes(id);
+const govIds=()=>Object.keys(FRESH).filter(id=>isGov(id)&&!CHIPS.includes(id));
+/* ---------- look presets (h3_core: LOOKS, looks_of, look_of, look_key, look_pool) ----------
+   A look is a table of lists in prompt_options.json "looks": the first entry of a list that the field's own options have is
+   what a click sets, and the whole list is what Shuffle and a random run may draw for that field while "Shuffle stays within
+   the look" is on. An older options file without the key gets the looks this page was built with (the node has the same ones
+   built in); an empty table means no looks. */
+const isObj=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+const looksOf=c=>isObj(c.looks)?c.looks:isObj(DEF.looks)?DEF.looks:{};
+const lookNow=()=>{const x=v("look"),L=looksOf(cfg);return x&&has(L,x)&&isObj(L[x])?x:""},lookObj=()=>{const x=lookNow();return x?looksOf(cfg)[x]:null};
+/* the key of a look's list for a field: "style", "lighting", "atmosphere" for a shot's fields, the field's own id for music and ambience */
+const lookKey=id=>{const m=id.match(/^s[0-9]+_(style|lighting|atmosphere)$/);return m?m[1]:/^mus_/.test(id)||id==="snd_ambient"?id:null};
+/* the options-file values of such a field, in the file's order; "(as in the picture)" is never one of a shot field's */
+const lookOpts=id=>{const k=lookKey(id);return k===id?pairs(id==="snd_ambient"?cfg.soundscape.ambient:cfg.music[id.slice(4)]).map(p=>p[0]):pairs(cfg.fields[k]).map(p=>p[0]).filter(x=>x!==AS_PIC)};
+/* what look L lists for a field, or null when it says nothing about it */
+const lookNames=(L,id)=>{const k=lookKey(id),x=L&&k?L[k]:null;return Array.isArray(x)?x.filter(a=>typeof a==="string"):null};
+/* h3_core.look_pool: what Shuffle and a run may draw for a field. null: the whole list, as without a look (no look, the switch
+   is off, the look says nothing about the field, or it names nothing the field has). One value: the field is set to it, not drawn. */
+function lookPool(id){if(v("lookDice")===false)return null;const names=lookNames(lookObj(),id);if(!names)return null;const p=lookOpts(id).filter(x=>names.includes(x));return p.length?p:null}
+const lookFixed=id=>{const p=lookPool(id);return!!p&&p.length===1};
+/* the value a click on look L gives a field. undefined: the look names nothing the field's list has, so the field stays as it is. */
+function lookFirst(L,id){const names=lookNames(L,id);if(!names)return FRESH[id];const o=lookOpts(id);return names.find(x=>o.includes(x))}
 /* a shot's camera move, amplitude and speed are one choice: one of them set by hand keeps all three */
 const owned=id=>{const m=id.match(GOV);return m&&CAMK.includes(m[2])?CAMK.some(k=>own.has(`s${m[1]}_${k}`)):own.has(id)};
 const mountNow=()=>{const x=v("mount");return has(MOUNTS,x)?x:""},coverNow=()=>{const x=v("coverage");return has(COVERAGES,x)?x:""},tempoNow=()=>{const x=v("tempo");return has(TEMPOS,x)?x:"custom"};
 /* What a governed field holds when it is not the user's, from the chips, the number of shots and the mode alone. undefined: leave it
    as it is (the framing a coverage asks for is not in a hand-edited options file). */
-function presetOf(id){const m=id.match(GOV);if(!m)return;const i=+m[1],k=m[2],pic=!!FRAME_PICS[ui.mode];
+function presetOf(id){const L=lookObj();
+  if(CHIPS.includes(id)){const x=L?L[id]:null;return typeof x==="string"&&has(CHIP_T[id],x)?x:CHIP_DEF[id]}  // a look's chip, else no chip
+  if(id==="nomus")return L?L.nomus===true:FRESH[id];
+  const m=id.match(GOV);if(!m)return isGov(id)?(L?lookFirst(L,id):FRESH[id]):undefined;  // music and ambience
+  const i=+m[1],k=m[2],pic=!!FRAME_PICS[ui.mode];
+  if(k==="lighting"||k==="atmosphere"||(k==="style"&&!pic))return L?lookFirst(L,id):FRESH[id];  // with an input picture the style is the picture's
   if(CAMK.includes(k)){const mt=mountNow();return mt?MOUNTS[mt][1+CAMK.indexOf(k)]:FRESH[id]}
   if(k==="composition"){const c=coverNow();
     if(c&&i<=ui.shots&&!(pic&&i===1)){const x=COVERAGES[c][1](i,ui.shots);return pairs(cfg.fields.composition).some(o=>o[0]===x)?x:undefined}}  // in a picture mode shot 1 is left to the picture
@@ -434,14 +471,18 @@ function presetOf(id){const m=id.match(GOV);if(!m)return;const i=+m[1],k=m[2],pi
 function tempoPlan(){const c=TEMPOS[tempoNow()][1];if(!c)return null;const n=Math.min(c.length+1,maxShots());return{n,cuts:range(n).slice(1).map(i=>n===c.length+1?c[i-2]:"")}}
 /* Recompute everything the presets govern. Run after a chip, the number of shots or the mode changed. It reads no earlier value
    of a governed field (the comparison only saves a write). */
-function applyPresets(){const tp=tempoPlan();
-  if(tp){if(ui.shots!==tp.n)setShots(tp.n);tp.cuts.forEach((c,q)=>{$(`s${q+2}_cutp`).value=c})}
+function applyPresets(){
+  for(const id of CHIPS)if(!own.has(id))$(id).value=presetOf(id);  // the chips first: the fields below read them
+  const tp=tempoPlan();
+  if(tp){if(ui.shots!==tp.n)setShots(tp.n);range(maxShots()).slice(1).forEach(i=>{$(`s${i}_cutp`).value=tp.cuts[i-2]||""})}  // shots not in use: no cut left over from an earlier tempo
   for(const id of govIds()){if(owned(id))continue;const x=presetOf(id);if(x!==undefined&&v(id)!==x)putVal(id,x)}}
 /* Keep the rule "not the user's = the preset's value" true for whatever is on the page: a governed field that holds something
    else was set by the user, a shuffle or a loaded state, so it is theirs; a tempo whose shots or cuts were changed is Custom; a
    chip value the editor does not know is no chip. Runs in render() and before every step that changes chips, shots or mode. */
-function syncOwn(){if($("mount").value!==mountNow())$("mount").value="";if($("coverage").value!==coverNow())$("coverage").value="";
+function syncOwn(){if($("look").value!==lookNow())$("look").value="";
+  if($("mount").value!==mountNow())$("mount").value="";if($("coverage").value!==coverNow())$("coverage").value="";
   const tp=tempoPlan();if($("tempo").value!==tempoNow()||(tp&&(ui.shots!==tp.n||tp.cuts.some((c,q)=>v(`s${q+2}_cutp`)!==c))))$("tempo").value="custom";
+  for(const id of CHIPS)if(!own.has(id)&&v(id)!==presetOf(id))own.add(id);
   for(const id of govIds()){if(owned(id))continue;const x=presetOf(id);if(x!==undefined&&v(id)!==x)own.add(id)}}
 const copyOwn=(from,to)=>{if(!GOV.test(to))return;own.has(from)?own.add(to):own.delete(to)};
 /* marks (per-run dice, own) after shot i was removed: its own go, except on a field the next shot has no counterpart for (the
@@ -449,16 +490,58 @@ const copyOwn=(from,to)=>{if(!GOV.test(to))return;own.has(from)?own.add(to):own.
 const renumber=(set,i,max)=>new Set([...set].flatMap(id=>{const m=id.match(/^s(\d+)_(.+)$/);if(!m||+m[1]<i)return[id];
   if(+m[1]===i)return i<max&&!$(`s${i+1}_${m[2]}`)?[id]:[];
   const to=`s${m[1]-1}_${m[2]}`;return $(to)?[to]:[]}));
-function pickChip(id,val,toggle){commit();$(id).value=toggle&&v(id)===val?"":val;applyPresets();paintSegs();showShot();render()}
+/* A chip clicked by hand is the user's, and a look leaves it alone; picking the very value the look gives hands it back. */
+function pickChip(id,val,toggle){commit();const x=toggle&&v(id)===val?"":val;$(id).value=x;x===presetOf(id)?own.delete(id):own.add(id);applyPresets();paintSegs();showShot();render()}
+/* Shots or cuts changed by hand: the tempo is Custom. Under a look that asks for another tempo that makes it the user's own, so
+   the look does not put its shots and cuts back. */
+const customTempo=()=>{$("tempo").value="custom";if(presetOf("tempo")!=="custom")own.add("tempo")};
+/* One click on a look: every field and chip it governs that is not the user's takes the look's value. The look that is on,
+   clicked again, is off. One undo step. */
+function pickLook(name){commit();$("look").value=lookNow()===name?"":name;applyPresets();paintSegs();showShot();render()}
+/* Reset to look: the look takes back its chips and fields, and the chips the camera moves and framings they set. The place of a
+   shot is not a look's and stays. One undo step. */
+function resetLook(){if(!lookObj())return;commit();for(const id of CHIPS)own.delete(id);
+  const m=presetOf("mount"),c=presetOf("coverage");
+  for(const id of govIds()){const g=id.match(GOV),k=g?g[2]:"";if(CAMK.includes(k)?m:k==="composition"?c:k!=="setting")own.delete(id)}
+  applyPresets();paintSegs();showShot();render();toast("Everything follows the look again","reset")}
 /* Reset: the chips that are set take back the fields the user set by hand */
 function resetCam(){commit();const m=mountNow(),c=coverNow();
-  for(const id of govIds()){const k=id.match(GOV)[2];if((m&&CAMK.includes(k))||(c&&k==="composition"))own.delete(id)}
+  for(const id of govIds()){const g=id.match(GOV),k=g?g[2]:"";if((m&&CAMK.includes(k))||(c&&k==="composition"))own.delete(id)}
   applyPresets();render();toast("Camera and framing follow the chips again","reset")}
+const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
+/* how many of the fields marked to vary a run really draws: one that the look holds to a single value is not drawn */
+const varyCount=ids=>ids.filter(id=>!lookFixed(id)).length;
+/* The look card: which look is on, a dot on every field and chip of the look that the user set instead, and what the dice will do. */
+function paintLook(camDots){const L=lookObj(),name=lookNow(),n=ui.shots,kept=[];let dots=camDots;
+  for(const b of $("lookSeg").children){const on=b.dataset.look===name;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))}
+  for(const id of CHIPS){const on=!!L&&own.has(id);$(id+"Seg").closest(".camrow").classList.toggle("own",on);if(on){dots++;kept.push(id==="mount"?"camera mount":id)}}
+  for(const id of govIds()){const g=id.match(GOV);if(g&&!LOOKK.includes(g[2]))continue;  // camera moves and framings: paintCam
+    const f=$("f_"+id),on=!!L&&owned(id)&&(id==="nomus"||lookNames(L,id)!==null);if(!f)continue;
+    f.classList.toggle("own",on);f.title=on?"Set by hand: the look leaves this alone. Reset to look, on the Clip tab, hands it back.":"";
+    if(on){dots++;if(!g||+g[1]<=n)kept.push(g?(g[2]==="style"?"style":`Shot ${g[1]} ${g[2]}`):id==="nomus"?"the score switch":id==="snd_ambient"?"ambience":"music "+id.slice(4))}}
+  if(camDots)kept.push("camera moves or framings");
+  $("lookReset").hidden=!L||!dots;$("lookDiceRow").hidden=!L;
+  if(!L){$("lookInfo").textContent="One click sets the style, lighting, atmosphere, music, ambience, camera mount, coverage and tempo. What you set yourself is kept.";return}
+  /* what the look names that this options file does not have: never offered, never set, never drawn */
+  const missing=["s1_style","s1_lighting","s1_atmosphere","snd_ambient"].concat(Object.keys(cfg.music).map(k=>"mus_"+k)).flatMap(id=>{const o=lookOpts(id);return(lookNames(L,id)||[]).filter(x=>!o.includes(x)).map(x=>`"${x||"(none)"}" (${lookKey(id).replace(/^mus_/,"music ").replace("snd_ambient","ambience")})`)})
+    .concat(CHIPS.filter(id=>typeof L[id]==="string"&&!has(CHIP_T[id],L[id])).map(id=>`"${L[id]}" (${id==="mount"?"camera mount":id})`));
+  $("lookInfo").textContent=(kept.length?`Kept as you set them: ${kept.join(", ")}. Reset to look hands them back.`:"Every field follows this look.")
+    +(FRAME_PICS[ui.mode]&&lookNames(L,"s1_style")&&!owned("s1_style")?" Shot 1's style is left to the picture.":"")
+    +(missing.length?` Not in prompt_options.json, so not used: ${missing.join(", ")}.`:"");
+  if(v("lookDice")===false){$("lookDiceInfo").textContent=EMBED?"Off: random runs draw from every option, as without a look.":"Off: Shuffle and Batch draw from every option, as without a look.";return}
+  const free=[...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>{const m=id.match(/^s(\d+)_/);return!fixedField(id)&&!(m&&+m[1]>n)}),
+    K=free.filter(id=>{const p=lookPool(id);return p&&p.length>1}).length,F=free.filter(lookFixed).length;
+  const none=`so ${F===1?"it is":"they are"} not drawn and not counted.`;
+  $("lookDiceInfo").textContent=EMBED&&!K&&!F?"No field of this look is marked to vary.":
+    EMBED&&!K?`${plural(F,"field")} marked to vary ${F===1?"holds":"hold"} the look's only value, ${none}`:
+    (EMBED?`${plural(K,"field")} marked to vary ${K===1?"draws":"draw"} from this look`:`Shuffle and Batch draw ${plural(K,"unlocked field")} from this look`)
+    +(F?`; ${F} more ${F===1?"holds":"hold"} the look's only value, ${none}`:".")}
 function paintCam(){
   for(const[el,get]of[["mountSeg",mountNow],["coverageSeg",coverNow],["tempoSeg",tempoNow]])for(const b of $(el).children){const on=b.dataset.v===get();b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))}
   const n=ui.shots,m=mountNow(),c=coverNow(),pic=!!FRAME_PICS[ui.mode],list=a=>a.length?" "+a.join(" \u00b7 ")+".":"";let dots=0;
-  for(const id of govIds()){const g=id.match(GOV),on=owned(id)&&((!!m&&CAMK.includes(g[2]))||(!!c&&g[2]==="composition"&&+g[1]<=n));if(on)dots++;const f=$("f_"+id);f.classList.toggle("own",on);f.title=on?"Set by hand: the chips on the Clip tab leave this field alone. Reset there hands it back.":""}
-  $("camReset").hidden=!dots;
+  for(const id of govIds()){const g=id.match(GOV);if(!g||!(CAMK.includes(g[2])||g[2]==="composition"))continue;  // the look's own fields: paintLook
+    const on=owned(id)&&((!!m&&CAMK.includes(g[2]))||(!!c&&g[2]==="composition"&&+g[1]<=n));if(on)dots++;const f=$("f_"+id);f.classList.toggle("own",on);f.title=on?"Set by hand: the chips on the Clip tab leave this field alone. Reset there hands it back.":""}
+  $("camReset").hidden=!dots;paintLook(dots);
   if(m){const hand=range(n).filter(i=>CAMK.some((k,q)=>v(`s${i}_${k}`)!==MOUNTS[m][1+q]));
     $("mountInfo").textContent=`Applied to ${n-hand.length} of ${n} shots: ${cam(MOUNTS[m][1],MOUNTS[m][2],MOUNTS[m][3])}`+list(hand.map(i=>`Shot ${i}: set by hand`))}
   else $("mountInfo").textContent="Each mount writes one of H3's own camera moves into every shot. A move picked on a shot's own card is kept.";
@@ -553,7 +636,7 @@ async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(
 /* ---------- form widgets ---------- */
 function sel(id,opts,label,o={}){
   const list=pairs(opts);
-  const s=h("select",{id,onchange:()=>{if(GOV.test(id))own.add(id);o.onchange&&o.onchange();render()}});  // a governed field changed by hand is the user's from now on
+  const s=h("select",{id,onchange:()=>{if(isGov(id))own.add(id);o.onchange&&o.onchange();render()}});  // a governed field changed by hand is the user's from now on
   const groups=new Map();
   for(const[x,w]of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x,data:{w}},it))}else s.append(h("option",{value:x,data:{w}},x===""?"(none)":x))}
   if(o.def!=null)s.value=o.def;
@@ -562,13 +645,15 @@ function sel(id,opts,label,o={}){
   return h("div",{class:"f",id:"f_"+id},h("div",{class:"fl"},h("label",{htmlFor:id},label),lk),s);
 }
 function txt(id,label,ta,val,ph){const e=h(ta?"textarea":"input",{id,type:ta?null:"text",value:val||"",placeholder:ph||"",oninput:render});if(ta)e.rows=2;return h("div",{class:"f"},h("div",{class:"fl"},h("label",{htmlFor:id},label)),e)}
-function tog(id,label,on,cb){return h("label",{class:"tg"},h("input",{type:"checkbox",id,checked:!!on,onchange:()=>{cb&&cb();render()}}),h("i"),h("span",{},label))}
+function tog(id,label,on,cb){return h("label",{class:"tg"},h("input",{type:"checkbox",id,checked:!!on,onchange:()=>{if(isGov(id))own.add(id);cb&&cb();render()}}),h("i"),h("span",{},label))}
 const dice=()=>h("button",{type:"button",class:"mini",title:"Shuffle this card (locked fields stay)",onclick:e=>shuffle(e.currentTarget.closest(".card"))},svg("dice"));
 const note=(id,text)=>h("div",{class:"note"},svg("info"),h("span",{id},text||""));
 function card(title,acts,...kids){return h("div",{class:"card"},h("div",{class:"ch"},h("h3",{},title),h("span",{class:"sp"}),...(acts||[])),...kids)}
 function seg(el,items,get,set){el.replaceChildren(...items.map(([val,lab])=>h("button",{type:"button",class:get()===val?"on":"",onclick:()=>{set(val);seg(el,items,get,set)}},lab)))}
 function toggleLock(id){locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()}
-function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});$("lockInfo").textContent=locks.size?(EMBED?`${locks.size} vary per run`:`${locks.size} locked`):""}
+function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});paintLockInfo()}
+/* embedded: how many fields a run really draws (render() repaints it, since a look or its switch changes the answer) */
+function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):""}
 
 /* ---------- subjects: type-aware options ---------- */
 const roleId=(k,n)=>({pics:"pic",videos:"video",audios:"audio"}[k])+n+"_role",inUse=id=>v(id)!=="(unused)";
@@ -615,11 +700,26 @@ function buildChrome(){
   seg($("viewSeg"),[["fmt","Formatted"],["plain","Plain"]],()=>ui.view,x=>{ui.view=x;paintOutput(last)});
 }
 function build(){
-  const S=cfg.subjects,ms=S.max_subjects,P=$("panels");
+  const S=cfg.subjects,ms=S.max_subjects,P=$("panels"),F=cfg.fields;
+  /* a shot's dropdown from the options file; the three kinds a picture can settle get AS_PIC on top (weight 0), the default stays the first real option */
+  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
+    const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
+    f.querySelector("option").dataset.aspic="1";return f};
   P.querySelectorAll(".panel.gen").forEach(p=>p.remove());
   const mkp=id=>{const d=h("div",{class:"panel gen"+(ui.tab===id?" on":""),id:"p_"+id});P.insertBefore(d,$("p_opts"));return d};
   /* clip */
-  mkp("clip").append(note("modeNote"),
+  const LK=looksOf(cfg),lookList=Object.keys(LK).filter(k=>isObj(LK[k])),first=(L,k)=>Array.isArray(L[k])&&typeof L[k][0]==="string"?L[k][0]:"";
+  const lookDice=tog("lookDice","Shuffle stays within the look",true);lookDice.id="f_lookDice";
+  /* The look card. `look` is saved like any field; the node reads it and the switch to keep random runs inside the look.
+     Shot 1's style lives here (the key is still s1_style). Names and values come from the options file: text nodes only. */
+  const lookCard=card("Look",[h("button",{type:"button",class:"mini",id:"lookReset",hidden:true,title:"The look takes back everything you set by hand that it would set",onclick:resetLook},svg("reset"),"Reset to look")],
+    h("input",{type:"hidden",id:"look",value:""}),
+    h("div",{id:"lookBox",hidden:!lookList.length},
+      h("div",{class:"looks",id:"lookSeg",role:"group","aria-label":"Looks"},...lookList.map(name=>h("button",{type:"button",class:"lk",data:{look:name},onclick:()=>pickLook(name)},h("b",{},name),h("span",{},[first(LK[name],"style"),first(LK[name],"lighting")].filter(Boolean).join(" \u00b7 "))))),
+      h("div",{class:"hint",id:"lookInfo"}),
+      h("div",{id:"lookDiceRow",style:"margin-top:12px",hidden:true},lookDice,h("div",{class:"hint",id:"lookDiceInfo",style:"margin-top:6px"}))),
+    cfg.fields.style?h("div",{class:"grid",style:"margin-top:12px"},fsel(1,"style","style")):null);lookCard.id="lookCard";
+  mkp("clip").append(note("modeNote"),lookCard,
     card("Length",[],h("div",{class:"lenrow",id:"lenSeg"}),
       h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom")ui.len=snapLen(+v("customLen")||124);render()}})),
       h("div",{class:"hint",id:"lenInfo"}),
@@ -681,11 +781,7 @@ function build(){
   /* shots */
   const ps=mkp("shots");
   ps.append(h("div",{class:"stabs",id:"shotTabs",role:"tablist","aria-label":"Shots"}));
-  const F=cfg.fields,frame=["style","composition"].filter(k=>F[k]),cond=Object.keys(F).filter(k=>!frame.includes(k));
-  /* a shot's dropdown from the options file; the three kinds a picture can settle get AS_PIC on top (weight 0), the default stays the first real option */
-  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
-    const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
-    f.querySelector("option").dataset.aspic="1";return f};
+  const frame=["composition"].filter(k=>F[k]),cond=Object.keys(F).filter(k=>k!=="style"&&!frame.includes(k));  // the style is on the Clip tab's look card
   for(const i of range(maxShots())){
     const acts=[];
     if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>{copyVal(`s${i-1}_${k}`,`s${i}_${k}`);copyOwn(`s${i-1}_${k}`,`s${i}_${k}`)});render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
@@ -694,7 +790,7 @@ function build(){
       h("div",{class:"sec",style:"margin-top:0"},"Framing and camera"),
       h("div",{class:"grid"},
         i>1?h("input",{type:"hidden",id:`s${i}_cutp`,value:""}):null,  // where the shot starts, as a proportion of the clip; "" is even spacing
-        ...frame.filter(k=>!(k==="style"&&i>1)).map(k=>fsel(i,k,k)),
+        ...frame.map(k=>fsel(i,k,k)),
         sel(`s${i}_motion`,MOTIONS,"camera motion",{shuf:true}),sel(`s${i}_amp`,AMPS,"amplitude"),sel(`s${i}_speed`,SPEEDS,"speed"),sel(`s${i}_anchor`,PICS,"frame anchor (full ref)")),
       h("div",{class:"sec"},"Place and conditions"),
       h("div",{class:"grid"},...cond.map(k=>fsel(i,k,k.replace(/_/g," ")))),
@@ -710,9 +806,10 @@ function build(){
     c.id="shot"+i;c.querySelector(".ch h3").after(h("span",{class:"pill",id:"shotTime"+i}));ps.append(c);
   }
   /* audio */
+  const nomus=tog("nomus","No score (N/A)");nomus.id="f_nomus";  // a look can set it; set by hand it carries the dot
   mkp("audio").append(
     card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
-    card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},tog("nomus","No score (N/A)"))));
+    card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},nomus)));
   paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 /* ---------- video size ---------- */
@@ -750,14 +847,14 @@ function paintLen(){
     h("span",{class:"seg"},...items.filter(x=>x[0]>362).map(btn),btn(["custom","Custom"])))}
 function paintSegs(){
   paintLen();
-  seg($("shotSeg"),range(maxShots()).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{commit();$("tempo").value="custom";setShots(x);applyPresets();showShot();render()});
+  seg($("shotSeg"),range(maxShots()).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{commit();customTempo();setShots(x);applyPresets();showShot();render()});
 }
 /* Use x shots. An added shot starts in the place and conditions of the one before. A shot that was already in use since this
    state was loaded is left alone, and so is any field that no longer holds its default (or the AS_PIC a picture mode put there):
    lowering the count and raising it again loses nothing. */
 function setShots(x){const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
   for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);
-    if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode])){copyVal(`s${i-1}_${k}`,id);copyOwn(`s${i-1}_${k}`,id)}}
+    if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode])||(LOOKK.includes(k)&&!owned(id))){copyVal(`s${i-1}_${k}`,id);copyOwn(`s${i-1}_${k}`,id)}}
   seenShots=Math.max(seenShots,x);fixCuts()}
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
 /* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
@@ -797,14 +894,14 @@ function addShot(){const n=ui.shots;if(n>=maxShots())return;commit();writeCuts()
   $(`s${n+1}_cutp`).value=cutpText(((n>1?cutpOf(v(`s${n}_cutp`),n,n):0)+1)/2);
   locks=new Set([...locks].filter(id=>!id.startsWith(`s${n+1}_`)));own=new Set([...own].filter(id=>!id.startsWith(`s${n+1}_`)));
   for(const k of INHERIT)copyOwn(`s${n}_${k}`,`s${n+1}_${k}`);
-  $("tempo").value="custom";ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);applyPresets();syncLines();paintLocks();paintSegs();showShot();render()}
+  customTempo();ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);applyPresets();syncLines();paintLocks();paintSegs();showShot();render()}
 /* Remove shot i: later shots move down one index with all their fields (a field only shot 1 has, the look, stays), the freed last
    index becomes a new shot again, and the per-run marks are renumbered the same way. One undo step. */
 function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;commit();writeCuts();
   for(let k=i;k<max;k++)for(const id of shotIds(k)){const from=`s${k+1}_`+id.slice(`s${k}_`.length);if($(from))putVal(id,v(from))}
   resetShot(max);
   locks=renumber(locks,i,max);own=renumber(own,i,max);
-  $("tempo").value="custom";ui.shots=n-1;if(ui.shotTab>i)ui.shotTab--;if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=Math.max(seenShots-1,ui.shots);
+  customTempo();ui.shots=n-1;if(ui.shotTab>i)ui.shotTab--;if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=Math.max(seenShots-1,ui.shots);
   applyPresets();syncLines();paintLocks();paintSegs();showShot();render();toast(`Shot ${i} removed \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"trash")}
 
 /* ---------- cut strip ---------- */
@@ -814,7 +911,7 @@ const cutps=()=>range(ui.shots).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,ui.shot
 const cutsNow=()=>cutTenths(ui.len,cutps());
 /* After the number of shots changed: cuts that are not in rising order go back to even spacing. */
 function fixCuts(){const p=cutps();if(p.every((x,k)=>x>(k?p[k-1]:0)))return;for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value=""}
-function autoSpace(){commit();$("tempo").value="custom";for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
+function autoSpace(){commit();customTempo();for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
 function drawTimeline(){
   const tl=$("tl");if(!tl)return;const n=ui.shots,dur=ui.len/24,c=[0].concat(cutsNow().map(x=>x/10));
   while(c.length<n)c.push(dur);  // only a length below the editor's shortest could leave a shot without a cut
@@ -831,7 +928,7 @@ function drawTimeline(){
    saved is the proportion of the clip, which prints the same tenth at this length. */
 function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),frames=ui.len,dur=frames/24;
   const mv=ev=>{const c=cutsNow(),lo=(i>2?c[i-3]:0)+1,hi=(i<ui.shots?c[i-1]:Math.floor((frames*10-1)/24)+1)-1;
-    const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);$("tempo").value="custom";render()};
+    const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);customTempo();render()};
   const up=()=>{hd.classList.remove("drag");hd.removeEventListener("pointermove",mv);hd.removeEventListener("pointerup",up);hd.removeEventListener("pointercancel",up)};
   hd.addEventListener("pointermove",mv);hd.addEventListener("pointerup",up);hd.addEventListener("pointercancel",up)}
 
@@ -969,7 +1066,7 @@ function render(){
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
   $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"");
-  $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();syncOwn();paintCam();
+  $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();syncOwn();paintCam();paintLockInfo();
   /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
      frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
   const fr=FRAMES[mode],u=Object.keys(fr).map(Number),L=refLabels();
@@ -1010,7 +1107,8 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
     if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
-  for(const k of["shape","tier","draft","refsize"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
+  for(const k of["shape","tier","draft","refsize","look"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
+  if("lookDice" in vals&&typeof vals.lookDice!=="boolean")delete vals.lookDice;  // h3_core: the switch is on unless it is false
   const own=(s.ui&&+s.ui.len)||ui.len;
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
@@ -1031,7 +1129,7 @@ function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assi
      for the shots in use count as the user's, also where they equal the defaults, so a mode switch does not rewrite them. Then
      render() adds every governed field that holds something else than the presets would put there (syncOwn), so nothing a state
      brings is ever rewritten by opening it. */
-  own=new Set(Array.isArray(s.own)?s.own.filter(id=>typeof id==="string"&&GOV.test(id)&&$(id)):Object.keys(s.vals).filter(id=>{const m=id.match(GOV);return m&&!CAMK.includes(m[2])&&+m[1]<=ui.shots&&$(id)}));
+own=new Set(Array.isArray(s.own)?s.own.filter(id=>typeof id==="string"&&isGov(id)&&$(id)):Object.keys(s.vals).filter(id=>{const m=id.match(GOV);return m&&PIC_KINDS.includes(m[2])&&+m[1]<=ui.shots&&$(id)}));
   locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
 function pushSnap(){const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()}
@@ -1042,13 +1140,15 @@ function commit(){syncOwn();if(restoring||!hist.length)return;clearTimeout(snapT
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}
-function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(!o.length)return;
+function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));
+  const P=lookPool(s.id);if(P)o=o.filter(x=>P.includes(x.value));  // inside the look; a pool of one value sets it
+  if(!o.length)return;
   const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0){s.value=o[Math.floor(Math.random()*o.length)].value;return}
   let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
   const root=scope||$("panels");
   const sels=[...root.querySelectorAll("select[data-shuf]")].filter(s=>{if(fixedField(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)});
-  for(const s of sels)if(GOV.test(s.id))own.add(s.id);  // what a shuffle draws is the user's doing: no chip or mode switch takes it back
+  for(const s of sels)if(isGov(s.id)&&!lookFixed(s.id))own.add(s.id);  // what a shuffle draws is the user's doing: no chip, look or mode switch takes it back
   sels.filter(s=>/^subj\d+_identity$/.test(s.id)).forEach(s=>{if(!(s.value||scope))return;const j=s.id.match(/\d+/)[0],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(id=>fixedField(id)&&v(id));rnd(s,keep?v(keep).split(SEP)[0]:"")});
   range(cfg.subjects.max_subjects).forEach(filterSubj);
   sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;rnd(s)});
@@ -1066,12 +1166,12 @@ function fmtBatch(arr,f){return f==="json"?JSON.stringify(arr,null,2):f==="num"?
 function comboSpace(){
   const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[];
   const live=os=>{os=os.filter(o=>o.value!==AS_PIC);const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
-  const ok=s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)};
+  const ok=s=>{if(fixedField(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)},fixed=[];
   for(const j of range(ms)){
     const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)continue;
     const attrs=["appearance","attire","state","prop"].map(a=>$(`subj${j}_${a}`));
     let ids=[cur];
-    if(ok(idS)){const fx=attrs.find(s=>locks.has(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
+    if(ok(idS)){const fx=attrs.find(s=>fixedField(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
     const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])}));
     const counts=per.map(p=>p.lists.reduce((a,l)=>a*BigInt(Math.max(1,l.length)),1n));
     dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));attrs[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});
@@ -1079,11 +1179,13 @@ function comboSpace(){
   for(const s of $("panels").querySelectorAll("select[data-shuf]")){
     if(/^subj\d+_/.test(s.id)||!ok(s))continue;
     const am=s.id.match(/^s(\d+)_subj(\d+)_action$/);if(am&&(!v(`subj${am[2]}_identity`)||!v(`s${am[1]}_subj${am[2]}_here`)))continue;
-    const vals=live([...s.options]).map(o=>o.value);if(vals.length<2)continue;
+    /* inside the look (h3_core.look_pool): a pool of one value fixes the field to it and is no dimension */
+    const P=lookPool(s.id);if(P&&P.length===1){fixed.push([s,P[0]]);continue}
+    const vals=live([...s.options].filter(o=>!P||P.includes(o.value))).map(o=>o.value);if(vals.length<2)continue;
     dims.push({n:BigInt(vals.length),apply:i=>{s.value=vals[Number(i)]}});
   }
   const total=dims.reduce((a,d)=>a*d.n,1n);
-  return{total,decode(idx){for(let k=dims.length-1;k>=0;k--){const d=dims[k];d.apply(idx%d.n);idx/=d.n}}};
+  return{total,decode(idx){for(const[s,x]of fixed)s.value=x;for(let k=dims.length-1;k>=0;k--){const d=dims[k];d.apply(idx%d.n);idx/=d.n}}};
 }
 function readBopt(){if($("bN"))bopt.n=Math.min(Math.max(parseInt($("bN").value)||1,1),1000);if($("bF"))bopt.f=$("bF").value;if($("bU"))bopt.u=$("bU").checked;if($("bS"))bopt.start=Math.max(1,parseInt($("bS").value)||1)}
 function runBatch(){
@@ -1194,7 +1296,7 @@ function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,va
 function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
 function saveToNode(){
   const st=stateForSave(),dur=(ui.len/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
-  st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${st.vary.length} vary`:"");
+  st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
   st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
   LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();parent.postMessage({type:"h3pb:save",state:st},"*");
 }
@@ -1206,7 +1308,7 @@ if(EMBED){
   $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
   document.querySelector(".hdr .sub").textContent="Editing a ComfyUI node \u00b7 Save writes these settings into it";
   $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
-  $("varyAll").onclick=()=>{locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>!/^subj\d+_identity$/.test(id)||v(id)));paintLocks();render();toast(`${locks.size} fields vary per run`,"dice")};
+  $("varyAll").onclick=()=>{locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>!/^subj\d+_identity$/.test(id)||v(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;

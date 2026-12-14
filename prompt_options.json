@@ -318,5 +318,14 @@
     "a subtitle",
     "a phone screen",
     "a chalkboard"
-  ]
+  ],
+  "looks": {
+    "Conversation": {"style": ["cinematic live-action"], "lighting": ["under soft overcast light", "with warm golden-hour light"], "atmosphere": [""], "snd_ambient": ["quiet room tone"], "nomus": true, "mount": "tripod", "coverage": "over the shoulder", "tempo": "calm"},
+    "Warm drama": {"style": ["cinematic live-action", "35mm film look"], "lighting": ["with warm golden-hour light", "in dim candlelight"], "atmosphere": ["with floating dust motes", ""], "mus_instrumentation": ["soft strings", "solo piano"], "mus_tempo": ["slow tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["quiet room tone"], "mount": "dolly", "coverage": "wide to close", "tempo": "calm"},
+    "Documentary": {"style": ["documentary handheld look"], "lighting": ["under soft overcast light", "under harsh fluorescent light"], "atmosphere": [""], "snd_ambient": ["distant city traffic", "crowd murmur"], "nomus": true, "mount": "handheld", "coverage": "over the shoulder", "tempo": "dynamic"},
+    "Neon night": {"style": ["cinematic live-action"], "lighting": ["lit by neon signs", "with cold moonlight"], "atmosphere": ["with drifting steam", "with a hazy, dreamlike feel"], "mus_instrumentation": ["low synth pads"], "mus_tempo": ["moderate tempo", "slow tempo"], "mus_rhythm": ["steady pulse"], "mus_dynamics": [""], "snd_ambient": ["distant city traffic", "steady rain"], "mount": "steadicam", "coverage": "stay close", "tempo": "dynamic"},
+    "Thriller": {"style": ["35mm film look", "cinematic live-action"], "lighting": ["with hard backlight", "under harsh fluorescent light"], "atmosphere": ["with a tense, quiet mood"], "mus_instrumentation": ["sparse percussion", "low synth pads"], "mus_tempo": [""], "mus_rhythm": [""], "mus_dynamics": ["gradually building"], "snd_ambient": ["quiet room tone"], "mount": "handheld", "coverage": "low and high", "tempo": "chaotic"},
+    "Dreamy": {"style": ["35mm film look"], "lighting": ["with warm golden-hour light", "under soft overcast light"], "atmosphere": ["with a hazy, dreamlike feel", "with falling leaves"], "mus_instrumentation": ["solo piano", "acoustic guitar"], "mus_tempo": ["slow tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["light wind through trees", "crashing waves"], "mount": "crane", "coverage": "stay wide", "tempo": "single take"},
+    "Animated": {"style": ["3D animated", "anime", "stop-motion"], "lighting": ["under soft overcast light", "with warm golden-hour light"], "atmosphere": [""], "mus_instrumentation": ["acoustic guitar"], "mus_tempo": ["moderate tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["light wind through trees"], "mount": "tripod", "coverage": "wide to close", "tempo": "dynamic"}
+  }
 }

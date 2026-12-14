@@ -56,8 +56,29 @@ TEMPO_CASES = [t for t in range(N) if t % 7 < 5 and t % 3 == 1]  # not the cases
 HAND = "aerial shot"
 
 
+# the looks, in turn (the first is "no look"). On two cases in three the look's own fields (style, lighting, atmosphere, music,
+# ambience, the score switch) follow it; on the third they stay the user's. On a few cases the look sets the chips too.
+LOOKS = core.cfg()["looks"]
+LOOK_NAMES = [""] + list(LOOKS)
+MUSIC = core.cfg()["music"]
+
+
+def look_of(t):
+    return LOOK_NAMES[t % len(LOOK_NAMES)]
+
+
+def look_led(t):
+    return bool(look_of(t)) and t % 3 != 0
+
+
+def look_chips(t):
+    return bool(look_of(t)) and t % 5 == 3 and t % 7 < 5 and t not in TEMPO_CASES
+
+
 def chips_of(t):
     """-> (mount, coverage, tempo) of case t"""
+    if look_chips(t):
+        return tuple(LOOKS[look_of(t)][k] for k in ("mount", "coverage", "tempo"))
     return MOUNTS[t % 7], COVERS[t % 6], list(TEMPO)[TEMPO_CASES.index(t) % 4] if t in TEMPO_CASES else "custom"
 
 
@@ -127,12 +148,16 @@ def setup_js(t):
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
       {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
-      /* the chips. Everything set so far is the user's; then the chips of this case take over what they govern. */
-      own=new Set(govIds());
+      /* the look and the chips. Everything set so far is the user's, the chips too; then the look and the chips of this case
+         take over what they govern. Where the look sets the chips, they are not the user's. */
+      own=new Set(govIds().concat(CHIPS));
       const [mount,coverage,tempo]={json.dumps(chips_of(t))};
+      $('look').value={json.dumps(look_of(t))};$('lookDice').checked=true;
       $('mount').value=mount;$('coverage').value=coverage;$('tempo').value=tempo;
-      for(const id of govIds()){{const k=id.match(GOV)[2];
-        if((mount&&{t}%3!=2&&CAMK.includes(k))||(coverage&&{t}%4!=1&&k==='composition'))own.delete(id)}}
+      if({json.dumps(look_chips(t))})CHIPS.forEach(id=>own.delete(id));
+      for(const id of govIds()){{const g=id.match(GOV),k=g?g[2]:'';
+        if((mount&&{t}%3!=2&&CAMK.includes(k))||(coverage&&{t}%4!=1&&k==='composition'))own.delete(id);
+        if({json.dumps(look_led(t))}&&(lookKey(id)||id==='nomus'))own.delete(id)}}
       if({t}%4==0){{$('s2_composition').value={json.dumps(HAND)};own.add('s2_composition')}}
       applyPresets(); paintSegs(); showShot();
       render(); }})()"""
@@ -216,6 +241,29 @@ def test_preview_equals_queued_prompt(page, base):
         assert [vals["mount"], vals["coverage"], vals["tempo"]] == [mount, cover, tempo], (t, vals["mount"], vals["coverage"], vals["tempo"])
         assert state["own"] == sorted(state["own"]) and all(isinstance(x, str) for x in state["own"])
         cam_led, frame_led = bool(mount) and t % 3 != 2, bool(cover) and t % 4 != 1
+        # the look: saved by name, and the fields it leads hold its first values in every shot (the style only where
+        # there is no input picture); the music line is the look's
+        lk = look_of(t)
+        L = LOOKS.get(lk)
+        assert vals["look"] == lk and vals["lookDice"] is True, (t, vals["look"])
+        music = next(x for x in preview.split("\n") if x.startswith("non_diegetic_music: "))
+        if look_led(t):
+            assert vals["s1_style"] == (AS_PIC if pic else L["style"][0]), (t, vals["s1_style"])
+            for i in range(1, 6):
+                assert [vals[f"s{i}_lighting"], vals[f"s{i}_atmosphere"]] == [L["lighting"][0], L["atmosphere"][0]], (t, i)
+            assert vals["snd_ambient"] == L["snd_ambient"][0] and vals["nomus"] is (L.get("nomus") is True), (t, lk)
+            bits = [x for x in (L[k][0] if k in L else core.opts_of(MUSIC[k[4:]])[0] for k in ("mus_" + m for m in MUSIC)) if x]
+            assert [vals["mus_" + m] for m in MUSIC] == [L["mus_" + m][0] if "mus_" + m in L else core.opts_of(MUSIC[m])[0] for m in MUSIC], (t, lk)
+            assert music == "non_diegetic_music: " + ("N/A" if L.get("nomus") else core.cap(bits[0]) + "".join(", " + x for x in bits[1:]) + "."), (t, music)
+            assert not [x for x in state["own"] if x.startswith(("mus_", "snd_ambient", "nomus")) or x.endswith(("_lighting", "_atmosphere", "_style"))], state["own"]
+        for name in LOOKS:
+            seen["look: " + name] = seen.get("look: " + name, 0) + bool(look_led(t) and lk == name and (pic or core.cap(L["style"][0]) + ". " in shot1))
+        for what, there in (("a look whose fields stay the user's", bool(lk) and not look_led(t) and "s1_lighting" in state["own"]),
+                            ("a look that sets the chips", look_chips(t) and not {"mount", "coverage", "tempo"} & set(state["own"])),
+                            ("chips kept from a look", bool(lk) and not look_chips(t) and {"mount", "coverage"} <= set(state["own"])),
+                            ("a look in a picture mode, style left to the picture", look_led(t) and pic and vals["s1_style"] == AS_PIC),
+                            ("a look with no score", look_led(t) and music.endswith(": N/A") and vals["nomus"] is True)):
+            seen[what] = seen.get(what, 0) + bool(there)
         if cam_led:
             assert all([vals[f"s{i}_{k}"] for k in ("motion", "amp", "speed")] == list(MOUNT[mount][:3]) for i in range(1, 6)), (t, mount)
             assert not [x for x in state["own"] if x.endswith(("_motion", "_amp", "_speed"))], state["own"]
@@ -300,13 +348,96 @@ def test_preview_equals_queued_prompt(page, base):
     assert all(n >= 3 for n in seen.values()), {k: n for k, n in seen.items() if n < 3}
 
 
+DICE_CASES = [1, 2, 3, 5, 6, 7, 9, 11, 12, 15]  # ten setups, every look at least once
+PICK_RE = re.compile(r"^combination ([0-9,]+) of ([0-9,]+)")
+
+
+def field_pairs(c, k):
+    """The options a field draws from, as the node lists them: [(value, weight)]."""
+    if k.startswith("mus_"):
+        return core.pairs_of(c["music"][k[4:]])
+    if k == "snd_ambient":
+        return core.pairs_of(c["soundscape"]["ambient"])
+    return [p for p in core.pairs_of(c["fields"][k.split("_", 1)[1]]) if p[0] != AS_PIC]
+
+
+def test_look_dice_match_the_node(page, base):
+    """Random runs under a look: the editor and the node draw each field from the same pool, count the same fields as
+    varying and count the same number of combinations. Ten of the sixty setups, with fields marked to vary."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    c, seen = core.cfg(), {}
+    for q, t in enumerate(DICE_CASES):
+        fr.evaluate(setup_js(t))
+        lk, n, dice = look_of(t), fr.evaluate("ui.shots"), q % 5 != 4
+        L = LOOKS[lk]
+        gov = ["s1_style", "snd_ambient"] + ["mus_" + m for m in MUSIC] + [f"s{i}_{k}" for i in range(1, n + 1) for k in ("lighting", "atmosphere")]
+        plain = ["s1_weather", "s1_motion", "snd_action_sfx", f"s{n}_time_of_day", "subj1_state"]
+        vary = sorted(set(gov[q % 3::2] + gov[:2] + plain[q % 2::2]))
+        fr.evaluate(f"(()=>{{if(!{json.dumps(dice)})$('lookDice').checked=false;locks=new Set({json.dumps(vary)});paintLocks();render()}})()")
+        total, info = fr.evaluate("String(comboSpace().total)"), fr.evaluate("$('lockInfo').textContent")
+        pools = fr.evaluate("Object.fromEntries(Object.keys(FRESH).filter(id=>lookKey(id)).map(id=>[id,lookPool(id)]))")
+        frame.locator("#bSave").click()
+        state = wait_msg(page, "h3pb:save", q + 1)["state"]
+        assert state["vary"] == vary and state["vals"]["look"] == lk and state["vals"]["lookDice"] is dice, (t, state["vary"])
+        # the same pools, field for field (every shot, in use or not): the node's look_pool against the editor's lookPool
+        look = core.look_of(c, lk) if dice else None
+        assert set(pools) == set(gov) | {f"s{i}_{k}" for i in range(1, 6) for k in ("lighting", "atmosphere")}, sorted(pools)
+        for k, mine in pools.items():
+            theirs = core.look_pool(look, k, field_pairs(c, k))
+            assert mine == (None if theirs is None else [p[0] for p in theirs]), (t, k, mine, theirs)
+        fixed = [k for k in vary if pools.get(k) and len(pools[k]) == 1]
+        drawn = [k for k in vary if k not in fixed]
+        assert info == f"{len(drawn)} vary per run", (t, info, drawn)
+        assert state["summary"].endswith(f" · {len(drawn)} vary"), state["summary"]
+        # the node: the same number of combinations, the same fields as picks, and every pick inside the editor's pool
+        got = {k: set() for k in drawn}
+        for step in (False, True):
+            for seed in range(40):
+                out = UI().run(json.dumps(state), seed, core.PICK_MODES[1 if step else 0], core.CHECKS[0])
+                lines = out[3].split("\n")
+                if step:
+                    m = PICK_RE.match(lines.pop(0))
+                    assert m and m.group(2).replace(",", "") == total, (t, out[3].split("\n")[0], total)
+                picks = dict(x.split(" = ", 1) for x in lines)
+                assert sorted(picks) == drawn, (t, sorted(picks), drawn)
+                for k, x in picks.items():
+                    got[k].add(x)
+                    assert not pools.get(k) or x in [p or "(none)" for p in pools[k]], (t, k, x, pools[k])
+        # the editor's own draws: Preview a run stays in the same pools and writes the one value of a fixed field
+        for _ in range(25):
+            fr.evaluate("shuffleCore()")
+            now = fr.evaluate(f"{json.dumps(vary)}.map(v)")
+            for k, x in zip(vary, now):
+                assert not pools.get(k) or x in pools[k], (t, k, x, pools[k])
+                if k in got:
+                    got[k].add("ed:" + x)
+        for k in drawn:
+            if pools.get(k):  # both sides reach every value of a look's pool
+                assert {x for x in got[k] if not x.startswith("ed:")} == {p or "(none)" for p in pools[k]}, (t, k, got[k])
+                assert {x[3:] for x in got[k] if x.startswith("ed:")} == set(pools[k]), (t, k, got[k])
+        for what, there in (("the switch off", not dice), ("a field the look fixes", bool(fixed) and dice),
+                            ("a pool of two or more", any(pools.get(k) and len(pools[k]) > 1 for k in drawn)),
+                            ("a field no look governs", any(k not in pools for k in drawn)),
+                            ("more than a thousand combinations", int(total) > 1000)):
+            seen[what] = seen.get(what, 0) + bool(there)
+        seen["look: " + lk] = seen.get("look: " + lk, 0) + 1
+        fr.evaluate("(()=>{locks=new Set();paintLocks();render()})()")
+    print("look dice:", ", ".join(f"{k} {n}" for k, n in seen.items()))
+    assert set(LOOKS) == {k[6:] for k in seen if k.startswith("look: ")} and all(n >= 1 for n in seen.values()), seen
+    assert seen["the switch off"] == 2 and seen["a field the look fixes"] >= 3 and seen["a pool of two or more"] >= 5, seen
+
+
 if __name__ == "__main__":
-    errors = []
+    n, errors = 0, []
     with serve() as base, sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1340, "height": 920})
-        page.on("pageerror", lambda e: errors.append(str(e)))
-        test_preview_equals_queued_prompt(page, base)
+        for name, fn in list(globals().items()):  # test-name filters as arguments, like test_embed.py
+            if name.startswith("test_") and callable(fn) and (len(sys.argv) < 2 or any(a in name for a in sys.argv[1:])):
+                page = browser.new_page(viewport={"width": 1340, "height": 920})
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                fn(page, base)
+                page.close()
+                n += 1
         browser.close()
     assert not errors, errors
-    print("\n1 tests passed")
+    print(f"\n{n} tests passed")

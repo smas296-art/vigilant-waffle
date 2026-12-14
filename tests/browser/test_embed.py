@@ -1594,7 +1594,7 @@ def test_mount_writes_camera_sentences(page, base):
         assert len(shots) == 3 and all(x.count("The camera ") == 1 and (" " + sentence) in x for x in shots), (name, plain)
         assert fr.evaluate("$('mountInfo').textContent").lower().startswith("applied to 3 of 3 shots"), fr.evaluate("$('mountInfo').textContent")
         state, out = saved_run(page, frame, q + 1)
-        assert out[0] == plain and state["vals"]["mount"] == name and state["own"] == [], state["own"]
+        assert out[0] == plain and state["vals"]["mount"] == name and state["own"] == ["mount"], state["own"]  # the chip picked by hand is the user's; the moves it wrote are not
     # one undo step per chip
     page.wait_for_timeout(400)
     fr.evaluate("undo()")
@@ -1614,7 +1614,7 @@ def test_mount_writes_camera_sentences(page, base):
     assert fr.evaluate("['motion','amp','speed'].map(k=>v('s2_'+k))") == ["pan left", "(default)", "(default)"]
     assert fr.evaluate("['motion','amp','speed'].map(k=>v('s3_'+k))") == ["arc shot", "large", "slow"]
     assert "applied to 2 of 3 shots" in fr.evaluate("$('mountInfo').textContent").lower()
-    assert fr.evaluate("getState().own") == ["s2_motion"]
+    assert fr.evaluate("getState().own") == ["mount", "s2_motion"]
     plain = fr.evaluate("last.plain")
     assert plain.count("The camera pans left.") == 1 and plain.count(MOUNTS["drone"][3]) == 2, plain
     assert saved_run(page, frame, 7)[1][0] == plain
@@ -1648,7 +1648,7 @@ def test_coverage_same_result_any_click_order(page, base):
         seen.append(fr.evaluate("JSON.stringify(getState())"))
         assert seen[-1] == seen[0], order
     st = json.loads(seen[0])
-    assert st["ui"]["shots"] == 5 and st["ui"]["mode"] == "i2va" and st["own"] == []
+    assert st["ui"]["shots"] == 5 and st["ui"]["mode"] == "i2va" and st["own"] == ["coverage", "mount", "tempo"]
     # in a picture mode coverage leaves shot 1 to the picture
     assert [st["vals"][f"s{i}_composition"] for i in range(1, 6)] == [AS_PIC, MED, MED, CLOSE, CLOSE]
     assert [st["vals"][f"s{i}_cutp"] for i in range(2, 6)] == TEMPOS["chaotic"] and st["vals"]["s4_motion"] == "push in"
@@ -1681,7 +1681,7 @@ def test_user_framing_is_kept(page, base):
     frame.locator("#tabs button[data-t=shots]").click()
     frame.locator("#shotTab2").click()
     frame.locator("#s2_composition").select_option("aerial shot")
-    assert fr.evaluate("getState().own") == ["s2_composition"]
+    assert fr.evaluate("getState().own") == ["coverage", "s2_composition"]
     assert fr.evaluate("$('f_s2_composition').classList.contains('own')") and not fr.evaluate("$('f_s3_composition').classList.contains('own')")
     frame.locator("#tabs button[data-t=clip]").click()
     for name in ("stay close", "low and high"):  # switch coverage twice: unchanged
@@ -1694,24 +1694,24 @@ def test_user_framing_is_kept(page, base):
     chip(frame, "mount", "crane")
     frame.locator("#modes button[data-m=i2va]").click()
     frame.locator("#modes button[data-m=t2va]").click()
-    assert fr.evaluate(COMPS) == [LOW, "aerial shot"] and fr.evaluate("getState().own") == ["s2_composition"]
+    assert fr.evaluate(COMPS) == [LOW, "aerial shot"] and fr.evaluate("getState().own") == ["coverage", "mount", "s2_composition", "tempo"]
     state, out = saved_run(page, frame)
-    assert state["own"] == ["s2_composition"] and out[0] == fr.evaluate("last.plain") and " an aerial shot: " in out[0]
+    assert state["own"] == ["coverage", "mount", "s2_composition", "tempo"] and out[0] == fr.evaluate("last.plain") and " an aerial shot: " in out[0]
     # the saved list comes back with the state
     frame2, fr2 = open_embedded(page, base, {"state": state, "embeddings": []})
-    assert fr2.evaluate("getState().own") == ["s2_composition"] and fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
+    assert fr2.evaluate("getState().own") == ["coverage", "mount", "s2_composition", "tempo"] and fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
     chip(frame2, "coverage", "stay wide")
     assert fr2.evaluate(COMPS) == [WIDE, "aerial shot"]
     # Reset: the chip takes the field back. One undo step, and undo brings the mark back with the value.
     page.wait_for_timeout(400)
     assert shown(fr2, ["camReset"]) == ["camReset"]
     frame2.locator("#camReset").click()
-    assert fr2.evaluate(COMPS) == [WIDE, WIDE] and fr2.evaluate("getState().own") == []
+    assert fr2.evaluate(COMPS) == [WIDE, WIDE] and fr2.evaluate("getState().own") == ["coverage", "mount", "tempo"]
     assert not fr2.evaluate("$('f_s2_composition').classList.contains('own')")
     assert "applied to 2 of 2 shots" in fr2.evaluate("$('coverageInfo').textContent").lower()
     page.wait_for_timeout(400)
     fr2.evaluate("undo()")
-    assert fr2.evaluate(COMPS) == [WIDE, "aerial shot"] and fr2.evaluate("getState().own") == ["s2_composition"]
+    assert fr2.evaluate(COMPS) == [WIDE, "aerial shot"] and fr2.evaluate("getState().own") == ["coverage", "mount", "s2_composition", "tempo"]
     chip(frame2, "coverage", "stay close")
     assert fr2.evaluate(COMPS) == [CLOSE, "aerial shot"]
     # Reset leaves alone what no chip governs: with no mount set, a camera move picked by hand stays
@@ -1721,7 +1721,7 @@ def test_user_framing_is_kept(page, base):
     fr2.evaluate("$('mount').value='';applyPresets();render()")
     frame2.locator("#tabs button[data-t=clip]").click()
     frame2.locator("#camReset").click()
-    assert fr2.evaluate("[v('s1_motion'),getState().own]") == ["pan left", ["s1_motion"]] and fr2.evaluate(COMPS) == [CLOSE, CLOSE]
+    assert fr2.evaluate("[v('s1_motion'),getState().own]") == ["pan left", ["coverage", "mount", "s1_motion", "tempo"]] and fr2.evaluate(COMPS) == [CLOSE, CLOSE]
     # a removed shot takes its marks with it; the shot that moves up brings its own
     frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
     chip(frame, "coverage", "stay wide")
@@ -1731,13 +1731,13 @@ def test_user_framing_is_kept(page, base):
         frame.locator(f"#s{i}_composition").select_option(x)
     frame.locator("#shotTab3").click()
     frame.locator("#s3_motion").select_option("tilt up")
-    assert fr.evaluate("getState().own") == ["s2_composition", "s3_composition", "s3_motion"]
+    assert fr.evaluate("getState().own") == ["coverage", "s2_composition", "s3_composition", "s3_motion"]
     frame.locator("#shotDel2").click()
-    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up"] and fr.evaluate("getState().own") == ["s2_composition", "s2_motion"]
+    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up"] and fr.evaluate("getState().own") == ["coverage", "s2_composition", "s2_motion"]
     frame.locator("#shotAdd").click()  # the new shot is nobody's yet: it follows the chip
-    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up", WIDE] and fr.evaluate("getState().own") == ["s2_composition", "s2_motion"]
+    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up", WIDE] and fr.evaluate("getState().own") == ["coverage", "s2_composition", "s2_motion"]
     frame.locator("#shotDel2").click()
-    assert fr.evaluate(COMPS) == [WIDE, WIDE] and fr.evaluate("getState().own") == []
+    assert fr.evaluate(COMPS) == [WIDE, WIDE] and fr.evaluate("getState().own") == ["coverage"]
     assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
 
 
@@ -1841,7 +1841,7 @@ def test_missing_option_is_marked(page, base):
     info = fr.evaluate("$('coverageInfo').textContent")
     assert "applied to 1 of 3 shots" in info.lower() and OTS in info and "prompt_options.json" in info, info
     assert not fr.evaluate("[...$('s2_composition').options].some(o=>o.value===%s)" % json.dumps(OTS))
-    assert fr.evaluate("getState().own") == [] and not fr.evaluate("last.W.some(w=>w[1].includes('prompt_options.json'))")
+    assert fr.evaluate("getState().own") == ["coverage"] and not fr.evaluate("last.W.some(w=>w[1].includes('prompt_options.json'))")
     assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
     chip(frame, "coverage", "low and high")
     assert fr.evaluate(COMPS) == [LOW, HIGH, LOW] and "applied to 3 of 3 shots" in fr.evaluate("$('coverageInfo').textContent").lower()
@@ -1908,6 +1908,446 @@ def test_mode_switch_keeps_picked_and_loaded_fields(page, base):
     page.evaluate("setMode('i2va')")
     page.evaluate("$('mountSeg').querySelector('button[data-v=dolly]').click()")
     assert page.evaluate("[v('s1_composition'),v('s1_motion'),v('s1_setting'),v('s2_motion'),v('s2_amp')]") == [WIDE, "push in", AS_PIC, "pan left", "(default)"]
+
+
+# ---------- look presets ----------
+GOLD, OVERCAST, CANDLE, FLUO = ("with warm golden-hour light", "under soft overcast light", "in dim candlelight",
+                                "under harsh fluorescent light")
+LOOK_NAMES = ["Conversation", "Warm drama", "Documentary", "Neon night", "Thriller", "Dreamy", "Animated"]
+MUSK = ["mus_instrumentation", "mus_tempo", "mus_rhythm", "mus_dynamics"]
+LOOKV = ("({s:v('s1_style'),l:range(maxShots()).map(i=>v('s'+i+'_lighting')),a:range(maxShots()).map(i=>v('s'+i+'_atmosphere')),"
+         "m:['mus_instrumentation','mus_tempo','mus_rhythm','mus_dynamics'].map(v),amb:v('snd_ambient'),nomus:v('nomus'),"
+         "chips:[v('mount'),v('coverage'),v('tempo')],shots:ui.shots,look:v('look')})")
+
+
+def look(frame, name):
+    frame.locator(f"#lookSeg button[data-look='{name}']").click()
+
+
+def expect_look(cfg, name, shots=5):
+    """What one click on a look gives a new clip, from the options file's own table."""
+    L, music = cfg["looks"][name], cfg["music"]
+    return {"s": L["style"][0], "l": [L["lighting"][0]] * shots, "a": [L["atmosphere"][0]] * shots,
+            "m": [L[k][0] if k in L else music[k[4:]][0] for k in MUSK], "amb": L["snd_ambient"][0], "nomus": L.get("nomus") is True,
+            "chips": [L["mount"], L["coverage"], L["tempo"]], "shots": len(TEMPOS[L["tempo"]]) + 1, "look": name}
+
+
+def node_with_cfg(cfg, state, seed=0, step=False):
+    """The node's output for a state, with `cfg` as its options file."""
+    import importlib
+    core = core_mod()
+    from _load import PKG
+    UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+    real = core.cfg
+    core.cfg = lambda: json.loads(json.dumps(cfg))
+    try:
+        return UI().run(json.dumps(state), seed, core.PICK_MODES[1 if step else 0], core.CHECKS[0])
+    finally:
+        core.cfg = real
+
+
+def test_look_sets_everything_in_one_click(page, base):
+    cfg = options_file()
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    assert fr.evaluate("[v('look'),FRESH.look,v('lookDice'),FRESH.lookDice]") == ["", "", True, True]
+    assert fr.evaluate("[...document.querySelectorAll('#lookSeg button')].map(b=>b.dataset.look)") == LOOK_NAMES
+    assert fr.evaluate("!!$('lookSeg').closest('#p_clip')&&$('lookSeg').getClientRects().length>0")
+    assert shown(fr, ["lookReset", "lookDiceInfo"]) == []
+    before = fr.evaluate("JSON.stringify(getState())")
+    look(frame, "Warm drama")
+    got = fr.evaluate(LOOKV)
+    assert got == expect_look(cfg, "Warm drama"), got
+    assert got["s"] == "cinematic live-action" and got["l"] == [GOLD] * 5 and got["a"] == ["with floating dust motes"] * 5
+    assert got["m"] == ["soft strings", "slow tempo", "", ""] and got["amb"] == "quiet room tone" and got["nomus"] is False
+    assert got["chips"] == ["dolly", "wide to close", "calm"] and got["shots"] == 2
+    assert fr.evaluate(CUTPS) == ["0.5000"] and fr.evaluate(COMPS) == [WIDE, CLOSE]
+    assert fr.evaluate("range(5).map(i=>v('s'+i+'_motion'))") == ["push in"] * 5
+    plain = fr.evaluate("last.plain")
+    assert "[Shot 1] Cinematic live-action. Wide establishing shot: " in plain and plain.count("with floating dust motes, with warm golden-hour light.") == 2
+    assert plain.count("The camera slowly pushes in by a small amount.") == 2 and " the camera cuts to a close-up: " in plain
+    assert "\noverall_soundscape: Quiet room tone.\n" in plain and plain.endswith("non_diegetic_music: Soft strings, slow tempo."), plain
+    assert fr.evaluate("getState().own") == [] and shown(fr, ["lookReset"]) == []
+    assert fr.evaluate("[...document.querySelectorAll('#lookSeg button.on')].map(b=>b.dataset.look)") == ["Warm drama"]
+    assert fr.evaluate("$('lookSeg').querySelector('button.on').getAttribute('aria-pressed')") == "true"
+    assert chips_on(fr) == [["dolly"], ["wide to close"], ["calm"]]
+    state, out = saved_run(page, frame)
+    assert out[0] == plain and state["vals"]["look"] == "Warm drama" and state["vals"]["lookDice"] is True and state["own"] == []
+    # one click is one undo step
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("JSON.stringify(getState())") == before and fr.evaluate("document.querySelectorAll('#lookSeg button.on').length") == 0
+    fr.evaluate("redo()")
+    assert fr.evaluate(LOOKV) == got
+    # every look, one after the other: the same as that look on a new clip, and the node writes the same prompt
+    for q, name in enumerate(LOOK_NAMES):
+        look(frame, name)
+        assert fr.evaluate(LOOKV) == expect_look(cfg, name), (name, fr.evaluate(LOOKV))
+        plain = fr.evaluate("last.plain")
+        assert plain.endswith("non_diegetic_music: N/A") == (name in ("Conversation", "Documentary")), (name, plain)
+        state, out = saved_run(page, frame, q + 2)
+        assert out[0] == plain and state["own"] == [] and state["vals"]["look"] == name, (name, state["own"])
+    # the result does not depend on what was clicked before
+    via = fr.evaluate("(()=>{const s=getState();return JSON.stringify([s.ui,s.vals,s.own])})()")
+    frame2, fr2 = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    look(frame2, "Animated")
+    assert fr2.evaluate("(()=>{const s=getState();return JSON.stringify([s.ui,s.vals,s.own])})()") == via
+    # the look that is on, clicked again, is off: its fields and chips go back to what a new clip holds (the shots stay)
+    look(frame2, "Animated")
+    got = fr2.evaluate(LOOKV)
+    assert got["look"] == "" and got["s"] == "cinematic live-action" and got["l"] == [""] * 5 and got["a"] == [""] * 5, got
+    assert got["m"] == ["solo piano", "", "", ""] and got["amb"] == "steady rain" and got["chips"] == ["", "", "custom"] and got["shots"] == 3
+    assert fr2.evaluate("getState().own") == [] and fr2.evaluate("document.querySelectorAll('#lookSeg button.on').length") == 0
+    assert node_run(fr2.evaluate("stateForSave()"))[0] == fr2.evaluate("last.plain")
+    # a look name the options file does not have (a hand-edited state) is no look, here and in the node
+    odd = json.loads(json.dumps(BARE))
+    odd["vals"].update(look="Sepia", lookDice="yes")
+    frame, fr = open_embedded(page, base, {"state": odd, "embeddings": []})
+    assert fr.evaluate("[v('look'),v('lookDice')]") == ["", True] and fr.evaluate("last.plain") == node_run(odd)[0]
+
+
+def test_changed_chip_survives_look_switch(page, base):
+    cfg = options_file()
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    look(frame, "Warm drama")
+    chip(frame, "mount", "handheld")  # a chip, a shot's lighting, the music and the score switch, each changed by hand
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_lighting").select_option(CANDLE)
+    frame.locator("#tabs button[data-t=audio]").click()
+    frame.locator("#mus_instrumentation").select_option("solo piano")
+    frame.locator("#f_nomus").click()
+    frame.locator("#tabs button[data-t=clip]").click()
+    mine = ["mount", "mus_instrumentation", "nomus", "s1_lighting"]
+    assert fr.evaluate("getState().own") == mine
+    for name in ("Neon night", "Thriller", "Animated"):
+        look(frame, name)
+        got, want = fr.evaluate(LOOKV), expect_look(cfg, name)
+        want["l"][0], want["m"][0], want["nomus"], want["chips"][0] = CANDLE, "solo piano", True, "handheld"
+        assert got == want, (name, got)
+        assert fr.evaluate("range(5).map(i=>v('s'+i+'_motion'))") == ["shake slightly"] * 5
+        assert fr.evaluate("getState().own") == mine
+        # the fields that are kept carry a dot, the others do not; the card says what was kept
+        assert fr.evaluate("['f_s1_lighting','f_mus_instrumentation','f_nomus','f_s2_lighting','f_mus_tempo','f_s1_style'].map(id=>$(id).classList.contains('own'))") == [
+            True, True, True, False, False, False]
+        assert fr.evaluate("['mount','coverage','tempo'].map(k=>$(k+'Seg').closest('.camrow').classList.contains('own'))") == [True, False, False]
+        info = fr.evaluate("$('lookInfo').textContent")
+        assert "Shot 1 lighting" in info and "camera mount" in info and "Shot 2 lighting" not in info, info
+        assert shown(fr, ["lookReset"]) == ["lookReset"]
+    state, out = saved_run(page, frame)
+    assert out[0] == fr.evaluate("last.plain") and state["own"] == mine and out[0].endswith("non_diegetic_music: N/A")
+    assert "in dim candlelight." in out[0].split("[Shot 2]")[0] and "in dim candlelight" not in out[0].split("[Shot 2]")[1], out[0]
+    # the saved marks come back with the state, and still hold
+    frame, fr = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr.evaluate("getState().own") == mine and fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+    look(frame, "Dreamy")
+    got = fr.evaluate(LOOKV)
+    assert got["l"] == [CANDLE] + [GOLD] * 4 and got["chips"] == ["handheld", "stay wide", "single take"] and got["nomus"] is True, got
+    # the number of shots changed by hand is a tempo of the user's own: a look switch leaves shots and cuts alone
+    frame.locator("#shotSeg button").nth(2).click()
+    assert fr.evaluate("[ui.shots,v('tempo')]") == [3, "custom"] and "tempo" in fr.evaluate("getState().own")
+    look(frame, "Thriller")
+    assert fr.evaluate("[ui.shots,v('tempo'),v('coverage')]") == [3, "custom", "low and high"] and fr.evaluate(COMPS) == [LOW, HIGH, LOW]
+    assert "tempo" in fr.evaluate("$('lookInfo').textContent")
+    # ... and so does a cut that was dragged
+    frame2, fr2 = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    look(frame2, "Animated")
+    assert fr2.evaluate(CUTPS) == ["0.3333", "0.6667"]
+    drag_cut(page, frame2, 0, 0.5)
+    moved = fr2.evaluate(CUTPS)
+    assert moved != ["0.3333", "0.6667"] and fr2.evaluate("v('tempo')") == "custom"
+    look(frame2, "Conversation")
+    assert fr2.evaluate("[ui.shots,v('tempo')]") == [3, "custom"] and fr2.evaluate(CUTPS) == moved
+    assert node_run(fr2.evaluate("stateForSave()"))[0] == fr2.evaluate("last.plain")
+    # a chip picked before any look was chosen is the user's too, also in a state saved before looks existed
+    old = json.loads(json.dumps(BARE))
+    old["vals"].update(mount="crane", s2_lighting=FLUO)
+    for i in range(1, 6):  # as the editor saved it: the mount's move in every shot
+        old["vals"].update({f"s{i}_motion": "pedestal up", f"s{i}_amp": "(default)", f"s{i}_speed": "slow"})
+    old["own"] = []
+    frame3, fr3 = open_embedded(page, base, {"state": old, "embeddings": []})
+    look(frame3, "Warm drama")
+    got = fr3.evaluate(LOOKV)
+    assert got["chips"] == ["crane", "wide to close", "calm"] and got["l"] == [GOLD, FLUO, GOLD, GOLD, GOLD], got
+    assert fr3.evaluate("range(2).map(i=>v('s'+i+'_motion'))") == ["pedestal up"] * 2
+    # picking the look's own value again hands a chip back
+    chip(frame3, "mount", "dolly")
+    assert "mount" not in fr3.evaluate("getState().own")
+    look(frame3, "Dreamy")
+    assert fr3.evaluate("v('mount')") == "crane" and fr3.evaluate("getState().own") == ["s2_lighting"]
+
+
+def test_reset_to_look(page, base):
+    cfg = options_file()
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    assert shown(fr, ["lookReset"]) == []
+    look(frame, "Neon night")
+    assert shown(fr, ["lookReset"]) == []
+    chip(frame, "coverage", "stay wide")
+    chip(frame, "tempo", "calm")
+    frame.locator("#s1_style").select_option("anime")
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_atmosphere").select_option("with falling leaves")
+    frame.locator("#s1_setting").select_option("in a cozy cafe")
+    frame.locator("#s1_motion").select_option("pan left")
+    frame.locator("#shotTab2").click()
+    frame.locator("#s2_composition").select_option("aerial shot")
+    frame.locator("#tabs button[data-t=audio]").click()
+    frame.locator("#snd_ambient").select_option("crashing waves")
+    frame.locator("#mus_rhythm").select_option("gentle waltz rhythm")
+    frame.locator("#tabs button[data-t=clip]").click()
+    mine = ["coverage", "mus_rhythm", "s1_atmosphere", "s1_motion", "s1_setting", "s1_style", "s2_composition", "snd_ambient", "tempo"]
+    assert fr.evaluate("getState().own") == mine
+    assert shown(fr, ["lookReset"]) == ["lookReset"] and frame.locator("#lookReset").inner_text().strip() == "Reset to look"
+    page.wait_for_timeout(400)
+    hand = fr.evaluate("JSON.stringify(getState())")
+    frame.locator("#lookReset").click()
+    # everything the look gives is back, the camera moves and framings its chips set included; the place is not the look's
+    assert fr.evaluate(LOOKV) == expect_look(cfg, "Neon night"), fr.evaluate(LOOKV)
+    assert fr.evaluate("getState().own") == ["s1_setting"] and fr.evaluate("v('s1_setting')") == "in a cozy cafe"
+    assert fr.evaluate("range(3).map(i=>v('s'+i+'_motion'))") == ["tracking shot"] * 3 and fr.evaluate(COMPS) == [CLOSE] * 3
+    assert shown(fr, ["lookReset"]) == [] and fr.evaluate("document.querySelectorAll('#panels .own').length") == 0
+    assert saved_run(page, frame)[1][0] == fr.evaluate("last.plain")
+    # one undo step, which brings the marks back with the values
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("JSON.stringify(getState())") == hand and fr.evaluate("getState().own") == mine
+    assert shown(fr, ["lookReset"]) == ["lookReset"]
+    # with no look there is nothing to reset to
+    look(frame, "Neon night")
+    assert fr.evaluate("v('look')") == "" and shown(fr, ["lookReset"]) == []
+    assert fr.evaluate("[v('s1_style'),v('snd_ambient'),v('coverage')]") == ["anime", "crashing waves", "stay wide"]
+
+
+def test_style_lives_in_look_card(page, base):
+    state = json.loads(json.dumps(BARE))
+    state["vals"]["s1_style"] = "anime"
+    state["vary"] = ["s1_style"]
+    frame, fr = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr.evaluate("document.querySelectorAll('#s1_style').length") == 1
+    assert fr.evaluate("!!$('s1_style').closest('#lookCard')&&!!$('lookCard').closest('#p_clip')&&!$('s1_style').closest('#p_shots')")
+    assert fr.evaluate("$('s1_style').getClientRects().length>0")  # on the Clip tab, which is the one that is open
+    assert fr.evaluate("[...document.querySelectorAll('#shot1 select')].filter(s=>/style/.test(s.id)).length") == 0
+    assert fr.evaluate("[...$('s1_style').options].map(o=>o.value)") == [AS_PIC] + options_file()["fields"]["style"]
+    # the key is the same as ever: a saved style and its per-run dice load, write and save as before
+    assert fr.evaluate("v('s1_style')") == "anime" and "[Shot 1] Anime. " in fr.evaluate("last.plain")
+    assert fr.evaluate("[...locks]") == ["s1_style"] and fr.evaluate("$('f_s1_style').classList.contains('locked')")
+    frame.locator("#f_s1_style .lock").click()
+    frame.locator("#s1_style").select_option("stop-motion")
+    saved, out = saved_run(page, frame)
+    assert saved["vals"]["s1_style"] == "stop-motion" and saved["vary"] == [] and out[0] == fr.evaluate("last.plain") and "[Shot 1] Stop-motion. " in out[0]
+    frame.locator("#f_s1_style .lock").click()
+    assert saved_run(page, frame, 2)[0]["vary"] == ["s1_style"]
+    seen = set()
+    for _ in range(40):
+        frame.locator("#shuf").click()
+        seen.add(fr.evaluate("v('s1_style')"))
+    assert len(seen) > 3 and AS_PIC not in seen, seen
+    # an options file with an empty "looks": no look cards, and the style choice is still there
+    cfg = options_file()
+    cfg["looks"] = {}
+    frame, fr = open_embedded(page, base, {"state": state, "embeddings": [], "config": cfg})
+    assert shown(fr, ["lookBox", "lookSeg"]) == [] and shown(fr, ["s1_style", "lookCard"]) == ["s1_style", "lookCard"]
+    frame.locator("#f_s1_style .lock").click()  # nothing varies, so the node writes what the editor shows
+    assert fr.evaluate("last.plain") == node_with_cfg(cfg, fr.evaluate("stateForSave()"))[0] and "[Shot 1] Anime. " in fr.evaluate("last.plain")
+    # an older options file without the key: the built-in looks
+    del cfg["looks"]
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": [], "config": cfg})
+    assert fr.evaluate("[...document.querySelectorAll('#lookSeg button')].map(b=>b.dataset.look)") == LOOK_NAMES
+    look(frame, "Thriller")
+    assert fr.evaluate(LOOKV) == expect_look(options_file(), "Thriller")
+    assert fr.evaluate("last.plain") == node_with_cfg(cfg, fr.evaluate("stateForSave()"))[0]
+    # the stand-alone page has the same card
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("!!$('s1_style').closest('#lookCard')&&$('s1_style').getClientRects().length>0")
+    page.locator("#lookSeg button[data-look='Dreamy']").click()
+    assert page.evaluate("[v('s1_style'),v('s1_lighting'),v('mount'),ui.shots]") == ["35mm film look", GOLD, "crane", 1]
+
+
+def test_vary_count_only_counts_real_draws(page, base):
+    core = core_mod()
+    # stand-alone: nothing is "set to vary" there, and the page never says so
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("$('lockInfo').textContent") == "" and not page.is_visible("#lookDiceInfo")
+    page.locator("#lookSeg button[data-look='Conversation']").click()
+    assert page.evaluate("ui.shots") == 2
+    info = page.evaluate("$('lookDiceInfo').textContent")
+    # two shots' lighting have two values each; the style, two atmospheres and the ambience have one, so they are not drawn
+    assert info == ("Shuffle and Batch draw 2 unlocked fields from this look; 4 more hold the look's only value, so they are not drawn "
+                    "and not counted."), info
+    assert "vary" not in info and "vary" not in page.evaluate("$('lockInfo').textContent")
+    page.evaluate("toggleLock('s1_lighting')")
+    assert page.evaluate("$('lookDiceInfo').textContent").startswith("Shuffle and Batch draw 1 unlocked field from this look; 4 more ")
+    assert page.evaluate("$('lockInfo').textContent") == "1 locked"
+    # Every combination counts the look's pools: only the style and the two lightings free -> 1 * 2 (one lighting is locked)
+    total = "(()=>{locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));%s;paintLocks();render();return String(comboSpace().total)})()"
+    assert page.evaluate(total % "locks.delete('s1_style');locks.delete('s2_lighting')") == "2"
+    assert page.evaluate(total % "locks.delete('s1_style');locks.delete('s2_lighting');locks.delete('s1_lighting')") == "4"
+    # Shuffle stays within the look ...
+    page.evaluate("(()=>{locks=new Set();paintLocks();$('s1_style').value='anime';own.add('s1_style');render()})()")
+    seen = {"s1_style": set(), "s1_lighting": set(), "s2_atmosphere": set(), "snd_ambient": set(), "s1_weather": set()}
+    for _ in range(40):
+        page.evaluate("shuffle()")
+        for k in seen:
+            seen[k].add(page.evaluate(f"v('{k}')"))
+    assert seen["s1_style"] == {"cinematic live-action"} and seen["s1_lighting"] == {GOLD, OVERCAST}, seen
+    assert seen["s2_atmosphere"] == {""} and seen["snd_ambient"] == {"quiet room tone"} and len(seen["s1_weather"]) > 4, seen
+    # ... and steps through it: Batch > Every combination makes each of the look's combinations once, the fixed style included
+    page.evaluate("(()=>{$('s1_style').value='anime';locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));"
+                  "['s1_style','s1_lighting','s2_lighting'].forEach(id=>locks.delete(id));bopt.mode='all';bopt.n=10;runBatch()})()")
+    made = page.evaluate("batch.map(b=>[b.state.vals.s1_style,b.state.vals.s1_lighting,b.state.vals.s2_lighting].join('|'))")
+    assert sorted(made) == sorted(f"cinematic live-action|{a}|{b}" for a in (GOLD, OVERCAST) for b in (GOLD, OVERCAST)), made
+    # ... unless the switch is off: then every option, as without a look
+    page.locator("#f_lookDice").click()
+    assert page.evaluate("v('lookDice')") is False
+    assert page.evaluate("$('lookDiceInfo').textContent") == "Off: Shuffle and Batch draw from every option, as without a look."
+    assert page.evaluate(total % "locks.delete('s1_style');locks.delete('s2_lighting')") == "48"
+    page.evaluate("(()=>{locks=new Set();paintLocks();render()})()")
+    styles = set()
+    for _ in range(60):
+        page.evaluate("shuffle()")
+        styles.add(page.evaluate("v('s1_style')"))
+    assert len(styles) > 3, styles
+
+    # embedded: a field marked to vary counts only when a run really draws it
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    look(frame, "Conversation")
+    assert fr.evaluate("$('lockInfo').textContent") == ""
+    assert fr.evaluate("$('lookDiceInfo').textContent") == "No field of this look is marked to vary."
+    frame.locator("#s1_style").select_option("anime")
+    frame.locator("#f_s1_style .lock").click()
+    # only the style is marked, and the look has one style: nothing is drawn, and the page says so
+    assert fr.evaluate("$('lockInfo').textContent") == "0 vary per run"
+    assert fr.evaluate("$('lookDiceInfo').textContent") == "1 field marked to vary holds the look's only value, so it is not drawn and not counted."
+    assert saved_run(page, frame)[1][3] == "(nothing set to random)"
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#f_s1_lighting .lock").click()
+    frame.locator("#f_s1_weather .lock").click()
+    frame.locator("#tabs button[data-t=clip]").click()
+    assert fr.evaluate("$('lockInfo').textContent") == "2 vary per run", fr.evaluate("$('lockInfo').textContent")
+    info = fr.evaluate("$('lookDiceInfo').textContent")
+    assert info == ("1 field marked to vary draws from this look; 1 more holds the look's only value, so it is not drawn "
+                    "and not counted."), info
+    state, out = saved_run(page, frame, 2)
+    assert state["vary"] == ["s1_lighting", "s1_style", "s1_weather"] and state["summary"].endswith(" · 2 vary"), state["summary"]
+    assert sorted(x.split(" = ")[0] for x in out[3].split("\n")) == ["s1_lighting", "s1_weather"], out[3]
+    assert "[Shot 1] Cinematic live-action. " in out[0]  # the node writes the look's one style, not the one the field holds
+    # Preview a run does what a run does: the look's one style, a lighting of the look, any weather
+    seen = {"s1_style": set(), "s1_lighting": set(), "s1_weather": set(), "s2_lighting": set()}
+    for _ in range(40):
+        frame.locator("#shuf").click()
+        for k in seen:
+            seen[k].add(fr.evaluate(f"v('{k}')"))
+    assert seen["s1_style"] == {"cinematic live-action"} and seen["s1_lighting"] == {GOLD, OVERCAST} and len(seen["s1_weather"]) > 4, seen
+    assert seen["s2_lighting"] == {OVERCAST}  # not marked: it is not drawn
+    # the node, over many seeds and in both pick modes, stays inside what the editor shows for the field
+    pool = fr.evaluate("lookPool('s1_lighting')")
+    assert pool == [GOLD, OVERCAST] and fr.evaluate("lookPool('s1_style')") == ["cinematic live-action"]
+    assert fr.evaluate("lookPool('s1_weather')") is None and fr.evaluate("lookPool('s1_composition')") is None
+    for step in (False, True):
+        got = set()
+        for seed in range(40):
+            o = node_with_cfg(options_file(), state, seed, step)
+            got.add(dict(x.split(" = ") for x in o[3].split("\n") if " = " in x)["s1_lighting"])
+            assert ("combination" in o[3].split("\n")[0]) == step
+        assert got == set(pool), (step, got)
+    assert node_with_cfg(options_file(), state, 0, True)[3].split("\n")[0] == "combination 1 of 16"
+    assert fr.evaluate("String(comboSpace().total)") == "16"
+    # the switch off: all three are real draws again, here and in the node
+    frame.locator("#f_lookDice").click()
+    assert fr.evaluate("$('lockInfo').textContent") == "3 vary per run"
+    assert fr.evaluate("$('lookDiceInfo').textContent") == "Off: random runs draw from every option, as without a look."
+    state, out = saved_run(page, frame, 3)
+    assert state["vals"]["lookDice"] is False and state["summary"].endswith(" · 3 vary")
+    assert sorted(x.split(" = ")[0] for x in out[3].split("\n")) == ["s1_lighting", "s1_style", "s1_weather"], out[3]
+    assert fr.evaluate("String(comboSpace().total)") == "384" and node_with_cfg(options_file(), state, 0, True)[3].startswith("combination 1 of 384")
+    # Vary all says how many really vary
+    frame.locator("#f_lookDice").click()
+    frame.locator("#varyAll").click()
+    n = fr.evaluate("[...locks].filter(id=>!(lookPool(id)||[0,0]).length||(lookPool(id)||[0,0]).length>1).length")
+    assert fr.evaluate("locks.size") > n > 20 and fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run"
+    assert fr.evaluate("$('toast').textContent") == f"{n} fields vary per run"
+
+
+def test_look_keeps_as_pic_style_in_image_modes(page, base):
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    frame.locator("#modes button[data-m=i2va]").click()
+    assert fr.evaluate("v('s1_style')") == AS_PIC
+    look(frame, "Warm drama")
+    got = fr.evaluate(LOOKV)
+    assert got["s"] == AS_PIC and got["l"] == [GOLD] * 5 and got["chips"] == ["dolly", "wide to close", "calm"], got
+    assert fr.evaluate(COMPS) == [AS_PIC, CLOSE] and fr.evaluate("getState().own") == []
+    plain = fr.evaluate("last.plain")
+    assert "ive-action" not in plain and "[Shot 1] With floating dust motes, with warm golden-hour light." in plain, plain
+    assert "left to the picture" in fr.evaluate("$('lookInfo').textContent")
+    assert saved_run(page, frame)[1][0] == plain
+    look(frame, "Animated")
+    assert fr.evaluate("v('s1_style')") == AS_PIC and "3D animated" not in fr.evaluate("last.plain").lower()
+    # without an input picture the look's style is written; with one again, it is left to the picture again
+    frame.locator("#modes button[data-m=t2va]").click()
+    assert fr.evaluate("v('s1_style')") == "3D animated" and "[Shot 1] 3D animated. " in fr.evaluate("last.plain")
+    frame.locator("#modes button[data-m=fl2va]").click()
+    assert fr.evaluate("v('s1_style')") == AS_PIC and fr.evaluate("getState().own") == []
+    # a style picked by hand in a picture mode is kept through looks, and Reset to look leaves it to the picture again
+    frame.locator("#s1_style").select_option("anime")
+    look(frame, "Thriller")
+    assert fr.evaluate("v('s1_style')") == "anime" and "[Shot 1] Anime. " in fr.evaluate("last.plain")
+    assert fr.evaluate("$('f_s1_style').classList.contains('own')")
+    assert saved_run(page, frame, 2)[1][0] == fr.evaluate("last.plain")
+    frame.locator("#lookReset").click()
+    assert fr.evaluate("v('s1_style')") == AS_PIC and fr.evaluate("getState().own") == []
+    # "(as in the picture)" picked by hand stays through a look as well
+    frame.locator("#s1_style").select_option("stop-motion")
+    frame.locator("#s1_style").select_option(AS_PIC)
+    look(frame, "Dreamy")
+    assert fr.evaluate("[v('s1_style'),getState().own]") == [AS_PIC, ["s1_style"]]
+
+
+def test_look_value_missing_from_options_is_marked(page, base):
+    """A hand-edited options file: a look names values the field's list no longer has. The editor never offers them, marks
+    them on the card, and a random run draws exactly from what the editor shows."""
+    cfg = options_file()
+    cfg["fields"]["lighting"] = [x for x in cfg["fields"]["lighting"] if x != GOLD]
+    cfg["looks"]["Warm drama"]["lighting"] = [GOLD, CANDLE, FLUO, "by torchlight"]
+    cfg["looks"]["Warm drama"]["mus_tempo"] = ["very slow"]
+    cfg["looks"]["Warm drama"]["mount"] = "gimbal"
+    cfg["looks"]["Sepia"] = "brown"  # not a look
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": [], "config": cfg})
+    assert fr.evaluate("[...document.querySelectorAll('#lookSeg button')].map(b=>b.dataset.look)") == LOOK_NAMES
+    look(frame, "Warm drama")
+    # the first value the list has is what the click sets; a field with none to take stays as it was; an unknown chip is no chip
+    assert fr.evaluate("[v('s1_lighting'),v('s2_lighting'),v('mus_tempo'),v('mount'),v('coverage')]") == [CANDLE, CANDLE, "", "", "wide to close"]
+    assert not fr.evaluate("[...$('s1_lighting').options].some(o=>o.value===%s||o.value==='by torchlight')" % json.dumps(GOLD))
+    assert not fr.evaluate("[...$('mus_tempo').options].some(o=>o.value==='very slow')")
+    info = fr.evaluate("$('lookInfo').textContent")
+    for missing in (GOLD, "by torchlight", "very slow", "gimbal"):
+        assert f'"{missing}"' in info, (missing, info)
+    assert "prompt_options.json" in info and CANDLE not in info and FLUO not in info, info
+    assert fr.evaluate("getState().own") == [] and not fr.evaluate("last.W.some(w=>w[1].includes('prompt_options.json'))")
+    # the pools are the same list on both sides
+    assert fr.evaluate("lookPool('s1_lighting')") == [CANDLE, FLUO] and fr.evaluate("lookPool('mus_tempo')") is None
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#f_s1_lighting .lock").click()
+    frame.locator("#tabs button[data-t=audio]").click()
+    frame.locator("#f_mus_tempo .lock").click()
+    state, _ = saved_run(page, frame)
+    assert node_with_cfg(cfg, state)[0].split("\n")[0] != "" and state["vary"] == ["mus_tempo", "s1_lighting"]
+    for step in (False, True):
+        got = {"s1_lighting": set(), "mus_tempo": set()}
+        for seed in range(80):
+            o = node_with_cfg(cfg, state, seed, step)
+            for k, x in (p.split(" = ") for p in o[3].split("\n") if " = " in p):
+                got[k].add(x)
+        assert got["s1_lighting"] == {CANDLE, FLUO} and len(got["mus_tempo"]) == 4, (step, got)
+    assert node_with_cfg(cfg, state, 0, True)[3].split("\n")[0] == "combination 1 of 8" and fr.evaluate("String(comboSpace().total)") == "8"
+    seen = set()
+    for _ in range(40):
+        frame.locator("#shuf").click()
+        seen.add(fr.evaluate("v('s1_lighting')"))
+    assert seen == {CANDLE, FLUO}, seen
+    # the preview is still the node's prompt
+    fr.evaluate("(()=>{locks=new Set();paintLocks();render()})()")
+    assert node_with_cfg(cfg, fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
 
 
 if __name__ == "__main__":

@@ -196,6 +196,87 @@ QUOTE_RE = re.compile("[\"\u201c\u201d]")
 BREAK_RE = re.compile("[\r\n]")
 
 
+# --- wording 2: look presets. A look is a set of lists: the first entry is what a click in the editor sets, and the whole list
+# is what a random run may draw for that field while "Shuffle stays within the look" is on. prompt_options.json "looks"
+# overrides these; they are the looks that file ships (tests/test_clip.py keeps the two equal), for an older file without the
+# key. Every value is one of the existing options. mount, coverage and tempo are the editor's chips (the node reads the
+# fields they set, not the chips). ---
+LOOKS = {
+    "Conversation": {
+        "style": ["cinematic live-action"], "lighting": ["under soft overcast light", "with warm golden-hour light"],
+        "atmosphere": [""], "snd_ambient": ["quiet room tone"], "nomus": True,
+        "mount": "tripod", "coverage": "over the shoulder", "tempo": "calm"},
+    "Warm drama": {
+        "style": ["cinematic live-action", "35mm film look"], "lighting": ["with warm golden-hour light", "in dim candlelight"],
+        "atmosphere": ["with floating dust motes", ""], "mus_instrumentation": ["soft strings", "solo piano"],
+        "mus_tempo": ["slow tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["quiet room tone"],
+        "mount": "dolly", "coverage": "wide to close", "tempo": "calm"},
+    "Documentary": {
+        "style": ["documentary handheld look"], "lighting": ["under soft overcast light", "under harsh fluorescent light"],
+        "atmosphere": [""], "snd_ambient": ["distant city traffic", "crowd murmur"], "nomus": True,
+        "mount": "handheld", "coverage": "over the shoulder", "tempo": "dynamic"},
+    "Neon night": {
+        "style": ["cinematic live-action"], "lighting": ["lit by neon signs", "with cold moonlight"],
+        "atmosphere": ["with drifting steam", "with a hazy, dreamlike feel"], "mus_instrumentation": ["low synth pads"],
+        "mus_tempo": ["moderate tempo", "slow tempo"], "mus_rhythm": ["steady pulse"], "mus_dynamics": [""],
+        "snd_ambient": ["distant city traffic", "steady rain"],
+        "mount": "steadicam", "coverage": "stay close", "tempo": "dynamic"},
+    "Thriller": {
+        "style": ["35mm film look", "cinematic live-action"], "lighting": ["with hard backlight", "under harsh fluorescent light"],
+        "atmosphere": ["with a tense, quiet mood"], "mus_instrumentation": ["sparse percussion", "low synth pads"],
+        "mus_tempo": [""], "mus_rhythm": [""], "mus_dynamics": ["gradually building"], "snd_ambient": ["quiet room tone"],
+        "mount": "handheld", "coverage": "low and high", "tempo": "chaotic"},
+    "Dreamy": {
+        "style": ["35mm film look"], "lighting": ["with warm golden-hour light", "under soft overcast light"],
+        "atmosphere": ["with a hazy, dreamlike feel", "with falling leaves"], "mus_instrumentation": ["solo piano", "acoustic guitar"],
+        "mus_tempo": ["slow tempo"], "mus_rhythm": [""], "mus_dynamics": [""],
+        "snd_ambient": ["light wind through trees", "crashing waves"],
+        "mount": "crane", "coverage": "stay wide", "tempo": "single take"},
+    "Animated": {
+        "style": ["3D animated", "anime", "stop-motion"], "lighting": ["under soft overcast light", "with warm golden-hour light"],
+        "atmosphere": [""], "mus_instrumentation": ["acoustic guitar"], "mus_tempo": ["moderate tempo"], "mus_rhythm": [""],
+        "mus_dynamics": [""], "snd_ambient": ["light wind through trees"],
+        "mount": "tripod", "coverage": "wide to close", "tempo": "dynamic"},
+}
+LOOK_SHOT_RE = re.compile(r"s[0-9]+_(style|lighting|atmosphere)")  # the per-shot fields a look has a list for
+
+
+def looks_of(c):
+    """The looks on offer: prompt_options.json "looks" when it is a table (an empty one means no looks), else the built-in
+    ones. The editor's looksOf() is the same."""
+    x = c.get("looks")
+    return x if isinstance(x, dict) else LOOKS
+
+
+def look_of(c, name):
+    """The look a state names, or None: no look, a name the options file does not have, or an entry that is not a table."""
+    looks = looks_of(c)
+    x = looks.get(name) if isinstance(name, str) and name else None  # "" is "no look", also when a file has a look named ""
+    return x if isinstance(x, dict) else None
+
+
+def look_key(field):
+    """The key of a look's list for a field: "style", "lighting" and "atmosphere" for a shot's fields, the field's own name
+    for the music fields and the ambience. None for a field no look governs. The editor's lookKey() is the same."""
+    m = LOOK_SHOT_RE.fullmatch(field)
+    if m:
+        return m.group(1)
+    return field if field.startswith("mus_") or field == "snd_ambient" else None
+
+
+def look_pool(look, field, pairs):
+    """What a random run may draw for `field` under `look`: the field's own options (`pairs`, in the options file's order and
+    with its weights) that the look's list names. None when the look says nothing about the field or names nothing the
+    field has: then the whole list is drawn from, as without a look. A value the options file lacks is never drawn, so
+    a run cannot pick what the editor does not show. The editor's lookPool() is the same."""
+    key = look_key(field) if look else None
+    names = look.get(key) if key else None
+    if not isinstance(names, list):
+        return None
+    names = {x for x in names if isinstance(x, str)}
+    return [p for p in pairs if p[0] in names] or None
+
+
 def trim(s):
     """strip() with the one set of white space that the editor uses too."""
     return TRIM_RE.sub("", s)
@@ -579,10 +660,12 @@ class H3PromptBuilder:
 
     # ---------------- random and step-through ----------------
     @staticmethod
-    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None, wording=1):
+    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None, wording=1, look=None):
         """Fill in (random) fields. Random mode: weighted picks from a seeded RNG (same seed, same prompt).
         Step mode: the seed is an index into every combination of the varying fields, so seeds 0..N-1 give
-        each combination exactly once. Subject options always stay within the subject's type."""
+        each combination exactly once. Subject options always stay within the subject's type.
+        look (wording 2): the chosen look when random runs stay inside it. A field it governs is drawn from look_pool();
+        a pool of one value sets the field to it with no draw, and the field is then not a pick."""
         kw, varied = dict(kw), []
         S, ms = c["subjects"], c["subjects"]["max_subjects"]
         rng = random.Random(seed)
@@ -669,6 +752,11 @@ class H3PromptBuilder:
         order += [("mus_" + k, pairs_of(d)) for k, d in c["music"].items()]
         for k, pairs in order:
             if k in kw and (kw[k] == RANDOM or everything):
+                inside = look_pool(look, k, pairs) if wording >= 2 else None
+                if inside and len(inside) == 1:  # the look leaves no choice: fixed, not drawn, not counted
+                    kw[k] = inside[0][0]
+                    continue
+                pairs = inside or pairs
                 varied.append(k)
                 if not step:
                     kw[k] = wpick(pairs)
@@ -703,7 +791,11 @@ class H3PromptBuilder:
         seed = int(kw.pop("seed", 0))
         scope = kw.pop("random_scope", SCOPES[0])
         step = kw.pop("pick_mode", PICK_MODES[0]) == PICK_MODES[1]
-        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W)
+        # wording 2: the editor's look and its "Shuffle stays within the look" switch (on unless it is false). They are
+        # settings of the random draws only; the classic node never sends them.
+        look, look_dice = kw.pop("look", None), kw.pop("lookDice", True)
+        look = look_of(c, look) if W >= 2 and look_dice is not False else None
+        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W, look)
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
 
         # size and length. The length socket wins over the seconds socket, which wins over the node's own length.

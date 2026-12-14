@@ -12,7 +12,8 @@ RENAME = {"exsnd": "extra_soundscape", "silent": "silent_clip", "nomus": "no_mus
 RENAME_SHOT = {"amp": "amplitude", "spk": "speaker", "line": "dialogue_line", "lang": "dialogue_lang", "cut": "cut_time_s"}
 # builder-only fields. The camera and cut chips (mount, coverage, tempo) are the editor's way of setting other fields:
 # the node reads those fields' values, never the chips, and never the state's top-level "own" list (the fields the
-# user set by hand, which the chips leave alone).
+# user set by hand, which the chips leave alone). "look" and "lookDice" are NOT dropped: build() needs them to keep random
+# draws inside the chosen look.
 DROP = {"matchType", "mount", "coverage", "tempo"}
 SHOT_RE = re.compile(r"^s(\d+)_(.+)$")
 BAD_JSON = "builder_state isn't valid JSON — open the editor and press Save"
