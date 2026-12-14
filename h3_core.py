@@ -178,6 +178,101 @@ def speaker_ids(value, max_subjects):
     return ids if max(ids) <= max_subjects and len(set(ids)) == len(ids) else None
 
 
+# --- wording 2 conversations: up to MAX_LINES spoken lines per shot, in the fields s{i}_l{k}_who/_verb/_lang/_text/_off ---
+MAX_LINES = 4
+# singular -> plural ("The two (S1,S2) shout together"); a code constant because the plural is logic
+VERBS = {"says": "say", "asks": "ask", "replies": "reply", "whispers": "whisper", "shouts": "shout", "murmurs": "murmur",
+         "calls out": "call out", "sings": "sing"}
+WHO_RE = re.compile(r"[1-9](?:,[1-9])*")
+LINE_END_RE = re.compile(r"[,;:\s]+$")
+
+
+def parse_who(value, slots):
+    """Who speaks a line: "1", "1,2" ... (subject slots) -> the slots among `slots` (those with an identity),
+    ascending, no repeats. Anything else gives []. The editor's parseWho() is the same."""
+    if not isinstance(value, str) or not WHO_RE.fullmatch(value):
+        return []
+    return sorted({int(x) for x in value.split(",")} & set(slots))
+
+
+def clean_line(line, where, notes):
+    """A spoken line as it goes into the <d> tag: no wrapping quotation marks, a full stop at the end."""
+    if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
+        line = line[1:-1].strip()
+        notes.append((False, f"{where}: removed the quotation marks around the spoken line (the <d> tag marks it)."))
+    if "..." in line or "…" in line:
+        notes.append((True, f"{where}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !"))
+    if EMOJI_RE.search(line):
+        notes.append((True, f"{where}: the spoken line has an emoji, which can make speech harder to understand."))
+    if line and line[-1] not in ".?!":
+        line = LINE_END_RE.sub("", line) + "."
+        notes.append((False, f"{where}: added a full stop to the end of the spoken line."))
+    return line
+
+
+def shot_lines(kw, i, slots, check=True, notes=None):
+    """The lines of shot i that are written, in order: [(k, slots of the speakers, text)]. A line is written when it
+    has text and at least one speaker with an identity; one with text and no such speaker is left out with a
+    blocking note, so wording 2 never prints a bare "(S3) says:". check=False (checks off) skips the cleaning."""
+    notes = [] if notes is None else notes
+    slots, out = list(slots), []
+    for k in range(1, MAX_LINES + 1):
+        text = kw.get(f"s{i}_l{k}_text")
+        text = text.strip() if isinstance(text, str) else ""
+        if not text:
+            continue
+        where, who = f"Shot {i}, line {k}", kw.get(f"s{i}_l{k}_who")
+        ids, named = parse_who(who, slots), parse_who(who, range(1, 10))
+        if not ids:
+            notes.append((True, f"{where}: its speaker has no identity, so it is left out." if named
+                          else f"{where} has no speaker, so it is left out."))
+            continue
+        if check:
+            text = clean_line(text, where, notes)
+        if not text:
+            continue
+        for j in named:
+            if j not in ids:
+                notes.append((True, f"{where}: Subject {j} has no identity, so the line is written without them."))
+        out.append((k, ids, text))
+    return out
+
+
+def speaker_numbers(kw, shots, slots, check=True):
+    """{subject slot: n of (Sn)}: numbers go by who speaks first, not by slot. Walk the written lines in order
+    (shot 1..shots, line 1..MAX_LINES); a slot gets the next number the first time it speaks, and in a joint line
+    new speakers are numbered in slot order. Lines that are not written take no number."""
+    slots, nums = list(slots), {}
+    for i in range(1, shots + 1):
+        for _, ids, _ in shot_lines(kw, i, slots, check):
+            for j in ids:
+                nums.setdefault(j, len(nums) + 1)
+    return nums
+
+
+def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False):
+    """One spoken line in the guide's format. names and nums: the speakers' names and (S) numbers, ascending by
+    number. off: an off-screen voiceover (the guide's exact phrase; the verb is not used). lips: every speaker is
+    in the shot, so their closed lips are stated. voice: only for one speaker."""
+    sx = "(" + ",".join(f"S{n}" for n in nums) + ")"
+    if len(names) > 1:
+        who = ", ".join(names[:-1]) + " and " + names[-1]
+        act = "say together in an off-screen voiceover" if off else VERBS[verb] + " together"
+        t = f"{who} {sx} {act}, {tag}"
+        if off and lips:
+            t += " while their lips remain completely closed."
+        return cap(t)
+    nm = names[0]
+    if ref:
+        act = "says in an off-screen voiceover" if off else verb + (f" in a {voice} voice" if voice else "")
+        t = f"{nm} {sx} {act}, {tag}"
+    else:
+        t = f"{nm}{f' with a {voice} voice' if voice else ''} {sx} {'says in an off-screen voiceover' if off else verb}: {tag}"
+    if off and lips:
+        t += f" while {nm}'s lips remain completely closed."
+    return cap(t)
+
+
 def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
@@ -577,6 +672,8 @@ class H3PromptBuilder:
 
         # ---- shots ----
         shots, last_cut, introduced, voiced = [], 0.0, set(), set()
+        checking = level != CHECKS[2]
+        nums = speaker_numbers(kw, shot_count, slots, checking) if W >= 2 else {}
         for i in range(1, shot_count + 1):
             p = f"s{i}_"
             g = lambda k: kw.get(p + k, "")
@@ -636,50 +733,67 @@ class H3PromptBuilder:
                 tail = "The final frame matches <Picture 2>."  # my wording, after the l2va sentence
             parts = [head + " ".join(x for x in [env] + subs if x), anc,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
-            line = kw.get(f"s{i}_dialogue_line", "").strip()
-            spk = g("speaker")
-            no_spk = f"Shot {i} has a spoken line but no speaker, so the line is left out."
-            if W >= 2 and speaker_ids(spk, ms) is None:  # wording 1 raises on these, as it always did
-                if isinstance(spk, str) and spk.strip() and not spk.startswith("("):
-                    no_spk = f'Shot {i}: the speaker "{spk}" isn\'t one this editor writes, so the line is left out.'
-                spk = "(none)"
-            if line and level != CHECKS[2]:
-                if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
-                    line = line[1:-1].strip()
-                    notes.append((False, f"Shot {i}: removed the quotation marks around the spoken line (the <d> tag marks it)."))
-                if "..." in line or "…" in line:
-                    notes.append((True, f"Shot {i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !"))
-                if EMOJI_RE.search(line):
-                    notes.append((True, f"Shot {i}: the spoken line has an emoji, which can make speech harder to understand."))
-                if line and line[-1] not in ".?!":
-                    line = line.rstrip(",;: ") + "."
-                    notes.append((False, f"Shot {i}: added a full stop to the end of the spoken line."))
-                if spk.startswith("("):
-                    notes.append((True, no_spk))
-            if line and not spk.startswith("("):
-                lang = kw.get(f"s{i}_dialogue_lang", "English") or "English"
-                tag = (subst(c["dialogue_format"], {"lang": lang, "line": line}) if W >= 2
-                       else c["dialogue_format"].format(lang=lang, line=line))
-                ids = [int(x[1:]) for x in spk.split(",")]
-                for sj in ids:
-                    if sj not in slots:
-                        notes.append((True, f"Shot {i}: S{sj} speaks, but Subject {sj} has no identity."))
-                    elif not g(f"subj{sj}_here"):
-                        notes.append((False, f"Shot {i}: S{sj} speaks, but Subject {sj} isn't in this shot. Tick them in, "
-                                             "or say in the extra text that the voice is off-screen."))
-                names = [f"<Subject {label_of[sj]}>" if ref else short(sj) for sj in ids if sj in slots]
-                voice = ""
-                if len(ids) == 1 and ids[0] in slots:
-                    if ids[0] not in voiced:  # the voice goes on a speaker's first line only
-                        voice = kw.get(f"subj{ids[0]}_voice", "(none)")
-                        voice = "" if voice in ("(none)", "") else voice
-                    voiced.add(ids[0])
-                who = " and ".join(names)
-                if voice and not ref:
-                    who += f" with a {voice} voice"
-                who = (who + " " if who else "") + f"({spk})"
-                verb = "say together" if len(ids) > 1 else "says" + (f" in a {voice} voice" if voice and ref else "")
-                parts.append(cap(f"{who} {verb}{', ' if ref else ': '}{tag}"))
+            if W >= 2:  # conversations: new fields only (h3_ui.upgrade_vals fills them from the old ones)
+                for k, ids, text in shot_lines(kw, i, slots, checking, notes):
+                    pk = f"s{i}_l{k}_"
+                    off, lang, verb = bool(kw.get(pk + "off")), kw.get(pk + "lang"), kw.get(pk + "verb")
+                    lang = lang if isinstance(lang, str) and lang else "English"
+                    verb = verb if isinstance(verb, str) and verb in VERBS else "says"
+                    ids = sorted(ids, key=nums.get)
+                    if not off:  # for a voiceover it is no problem that the speaker is out of the shot
+                        for j in ids:
+                            if j not in present:
+                                notes.append((False, f"Shot {i}, line {k}: Subject {j} speaks but isn't in this shot. "
+                                                     "Tick them in, or make the line an off-screen voiceover."))
+                    voice = ""
+                    if len(ids) == 1 and not (ref and off):  # that sentence has no place for a voice, so it waits
+                        if ids[0] not in voiced:  # the voice goes on a speaker's first line only
+                            voice = kw.get(f"subj{ids[0]}_voice", "(none)")
+                            voice = "" if voice in ("(none)", "") or not isinstance(voice, str) else voice
+                        voiced.add(ids[0])
+                    parts.append(line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
+                                               [nums[j] for j in ids], verb, off,
+                                               subst(c["dialogue_format"], {"lang": lang, "line": text}),
+                                               voice, ref, all(j in present for j in ids)))
+            else:  # wording 1: one line per shot, the slot number printed
+                line = kw.get(f"s{i}_dialogue_line", "").strip()
+                spk = g("speaker")
+                if line and level != CHECKS[2]:
+                    if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
+                        line = line[1:-1].strip()
+                        notes.append((False, f"Shot {i}: removed the quotation marks around the spoken line (the <d> tag marks it)."))
+                    if "..." in line or "…" in line:
+                        notes.append((True, f"Shot {i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !"))
+                    if EMOJI_RE.search(line):
+                        notes.append((True, f"Shot {i}: the spoken line has an emoji, which can make speech harder to understand."))
+                    if line and line[-1] not in ".?!":
+                        line = line.rstrip(",;: ") + "."
+                        notes.append((False, f"Shot {i}: added a full stop to the end of the spoken line."))
+                    if spk.startswith("("):
+                        notes.append((True, f"Shot {i} has a spoken line but no speaker, so the line is left out."))
+                if line and not spk.startswith("("):
+                    lang = kw.get(f"s{i}_dialogue_lang", "English") or "English"
+                    tag = c["dialogue_format"].format(lang=lang, line=line)
+                    ids = [int(x[1:]) for x in spk.split(",")]
+                    for sj in ids:
+                        if sj not in slots:
+                            notes.append((True, f"Shot {i}: S{sj} speaks, but Subject {sj} has no identity."))
+                        elif not g(f"subj{sj}_here"):
+                            notes.append((False, f"Shot {i}: S{sj} speaks, but Subject {sj} isn't in this shot. Tick them in, "
+                                                 "or say in the extra text that the voice is off-screen."))
+                    names = [f"<Subject {label_of[sj]}>" if ref else short(sj) for sj in ids if sj in slots]
+                    voice = ""
+                    if len(ids) == 1 and ids[0] in slots:
+                        if ids[0] not in voiced:  # the voice goes on a speaker's first line only
+                            voice = kw.get(f"subj{ids[0]}_voice", "(none)")
+                            voice = "" if voice in ("(none)", "") else voice
+                        voiced.add(ids[0])
+                    who = " and ".join(names)
+                    if voice and not ref:
+                        who += f" with a {voice} voice"
+                    who = (who + " " if who else "") + f"({spk})"
+                    verb = "say together" if len(ids) > 1 else "says" + (f" in a {voice} voice" if voice and ref else "")
+                    parts.append(cap(f"{who} {verb}{', ' if ref else ': '}{tag}"))
             parts.append(tail)
             shots.append(f"[Shot {i}] " + " ".join(x for x in parts if x))
 

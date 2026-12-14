@@ -429,9 +429,10 @@ def test_editor_writes_official_layout(page, base):
 
 
 def test_bad_speaker_is_left_out_like_the_node(page, base):
+    """An old speaker value the editor never wrote is migrated to "no speaker", the same as in the node."""
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    for value in ("banana", "S9", "S1,S1", "S0", ""):
+    for value in ("banana", "S9", "S1,S1", "S0", "", "S3"):
         st = talk("i2va", s1_spk=value)
         frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
         plain, out = fr.evaluate("last.plain"), node_run(st)
@@ -439,12 +440,145 @@ def test_bad_speaker_is_left_out_like_the_node(page, base):
         notes = [n[2:] for n in out[6].split("\n") if "left out" in n]
         assert len(notes) == 1, out[6]
         assert fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('left out'))") == notes, (value, notes)
-        if value:
-            assert notes[0] == f'Shot 1: the speaker "{value}" isn\'t one this editor writes, so the line is left out.'
-            assert "NaN" not in frame.locator("#warns").inner_text()
+        assert notes[0] == ("Shot 1, line 1: its speaker has no identity, so it is left out." if value == "S3"
+                            else "Shot 1, line 1 has no speaker, so it is left out.")
+        assert "NaN" not in frame.locator("#warns").inner_text()
+        assert fr.evaluate("$('s1_l1_who').value") == ("3" if value == "S3" else "")
         frame.locator("#bSave").click()
         assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain, value
     assert errors == [], errors
+
+
+SHOWN = "[1,2,3,4].filter(k=>!$('line1_'+k).hidden&&$('line1_'+k).getClientRects().length>0)"
+
+
+def test_dialogue_rows_add_and_remove(page, base):
+    frame, fr = open_embedded(page, base, {"state": talk("i2va"), "embeddings": []})
+    # the old single-line fields have left the page
+    assert fr.evaluate("['s1_spk','s1_line','s1_lang'].filter(id=>$(id))") == []
+    assert fr.evaluate("[MAX_LINES,Object.keys(VERBS).join()]") == [4, "says,asks,replies,whispers,shouts,murmurs,calls out,sings"]
+    # the speaker list shows names, not numbers
+    assert fr.evaluate("[...$('s1_l1_who').options].map(o=>[o.value,o.textContent])") == [
+        ["", "(nobody)"], ["1", "Woman"], ["2", "Man"], ["3", "Subject 3 (not set)"], ["1,2", "Woman + Man"],
+        ["1,3", "Woman + Subject 3 (not set)"], ["2,3", "Man + Subject 3 (not set)"], ["1,2,3", "Everyone"]]
+    assert fr.evaluate("[...$('s1_l1_verb').options].map(o=>o.value)") == \
+        ["says", "asks", "replies", "whispers", "shouts", "murmurs", "calls out", "sings"]
+    assert fr.evaluate(SHOWN) == []  # another tab is open
+    frame.locator("#tabs button[data-t=shots]").click()
+    assert fr.evaluate(SHOWN) == [1]  # lines 1..n, n = the last line with text
+    frame.locator("#addLine1").click()
+    assert fr.evaluate(SHOWN) == [1, 2]
+    frame.locator("#s1_l2_text").fill("Hello")
+    frame.locator("#s1_l2_who").select_option("2")
+    frame.locator("#s1_l2_verb").select_option("replies")
+    plain = fr.evaluate("last.plain")
+    assert "The woman (S1) says: <d>[English] Over here.</d> The man (S2) replies: <d>[English] Hello.</d>" in plain, plain
+    frame.locator("#addLine1").click()
+    frame.locator("#addLine1").click()
+    assert fr.evaluate(SHOWN) == [1, 2, 3, 4]
+    assert not frame.locator("#addLine1").is_visible()  # four lines at most
+    frame.locator("#s1_l3_text").fill("Three.")
+    frame.locator("#s1_l3_who").select_option("1,2")
+    frame.locator("#s1_l3_lang").fill("Japanese")
+    frame.locator("#line1_3 .tg").click()  # off-screen voiceover: the verb is not used, so its select is dimmed
+    assert fr.evaluate("[$('s1_l3_off').checked,$('f_s1_l3_verb').classList.contains('dim'),$('f_s1_l1_verb').classList.contains('dim')]") \
+        == [True, True, False]
+    plain = fr.evaluate("last.plain")
+    assert ("The woman and the man (S1,S2) say together in an off-screen voiceover, <d>[Japanese] Three.</d> "
+            "while their lips remain completely closed.") in plain, plain
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert node_run(saved)[0] == plain
+    assert not [k for k in saved["vals"] if k.endswith(("_spk", "_line", "_lang")) and "_l" not in k[2:5]], saved["vals"]
+    # the bin on line 1 moves the later lines up: the man now speaks first, so he is S1
+    page.wait_for_timeout(400)  # the undo history takes its snapshot a moment after the last change
+    frame.locator("#line1_1 .rm").click()
+    assert fr.evaluate(SHOWN) == [1, 2, 3]
+    assert fr.evaluate("['who','verb','lang','text','off'].map(a=>v('s1_l1_'+a))") == ["2", "replies", "English", "Hello", False]
+    assert fr.evaluate("['who','verb','lang','text','off'].map(a=>v('s1_l2_'+a))") == ["1,2", "says", "Japanese", "Three.", True]
+    assert fr.evaluate("[3,4].map(k=>['who','verb','lang','text','off'].map(a=>v('s1_l'+k+'_'+a)))") == [["", "says", "English", "", False]] * 2
+    assert fr.evaluate("[$('f_s1_l1_verb').classList.contains('dim'),$('f_s1_l2_verb').classList.contains('dim')]") == [False, True]
+    plain = fr.evaluate("last.plain")
+    assert "The man (S1) replies: <d>[English] Hello.</d> The man and the woman (S1,S2) say together in an off-screen voiceover," in plain, plain
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save", 2)["state"]
+    assert node_run(saved)[0] == plain
+    # one undo step brings the removed line back
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[v('s1_l1_text'),v('s1_l3_text')]") == ["Over here.", "Three."] and fr.evaluate(SHOWN) == [1, 2, 3]
+    # reopened: the rows are counted again from the saved lines
+    frame, fr = open_embedded(page, base, {"state": saved, "embeddings": []})
+    frame.locator("#tabs button[data-t=shots]").click()
+    assert fr.evaluate(SHOWN) == [1, 2]
+    assert fr.evaluate("last.plain") == plain
+    assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+    # shot 2 has rows of its own
+    assert fr.evaluate("!!$('line2_1')&&!!$('addLine2')&&!!$('s2_l4_text')")
+
+
+def test_old_dialogue_is_migrated(page, base):
+    old = {"v": 1, "ui": {"mode": "i2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+           "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man", "subj2_voice": "deep, steady",
+                    "s1_spk": "S1,S2", "s1_line": "Wait for us", "s1_lang": "Japanese", "s2_spk": "S2", "s2_line": "Okay.",
+                    "s2_cut": "4.0"}}
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert fr.evaluate(NOTE_SHOWN) is True
+    assert fr.evaluate("['who','verb','lang','text','off'].map(a=>v('s1_l1_'+a))") == ["1,2", "says", "Japanese", "Wait for us", False]
+    assert fr.evaluate("$('s1_l1_who').selectedOptions[0].textContent") == "Woman + Man"
+    assert fr.evaluate("['who','verb','lang','text','off'].map(a=>v('s2_l1_'+a))") == ["2", "says", "English", "Okay.", False]
+    assert fr.evaluate("$('s2_l1_who').selectedOptions[0].textContent") == "Man"
+    plain = fr.evaluate("last.plain")
+    assert "The woman and the man (S1,S2) say together, <d>[Japanese] Wait for us.</d>" in plain, plain
+    assert "The man with a deep, steady voice (S2) says: <d>[English] Okay.</d>" in plain, plain
+    # the node upgrades the old fields by the same rule, once the state says wording 2
+    out = node_run(dict(old, wording=2))
+    assert out[0] == plain
+    assert fr.evaluate("last.W.map(w=>w[1]).filter(m=>/^Shot \\d, line/.test(m))") == \
+        [n[2:] for n in out[6].split("\n") if n.startswith("- Shot") and ", line" in n]
+    assert node_run(old)[0] != plain and "say together: <d>" in node_run(old)[0]  # until it is saved, the node keeps the old text
+    assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # LOADED is taken after migrate: Cancel does not ask
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["wording"] == 2 and saved["vals"]["s1_l1_who"] == "1,2" and saved["vals"]["s1_l1_text"] == "Wait for us"
+    assert not {"s1_spk", "s1_line", "s1_lang", "s2_spk", "s2_line"} & set(saved["vals"])
+    assert node_run(saved)[0] == plain
+    # the same rule for a preset or history entry loaded later (setState), and a new field that is there wins
+    plain2 = fr.evaluate("""s=>{setState(s);return [last.plain,v('s1_l1_text'),v('s1_l1_who')]}""",
+                         {"ui": old["ui"], "locks": [], "vals": dict(old["vals"], s1_l1_text="New text.", s1_spk="S2")})
+    assert plain2[1:] == ["New text.", "2"] and "The man with a deep, steady voice (S1) says: <d>[Japanese] New text.</d>" in plain2[0], plain2
+    assert plain2[0] == node_run({"v": 1, "wording": 2, "ui": old["ui"], "vary": [],
+                                  "vals": dict(old["vals"], s1_l1_text="New text.", s1_spk="S2")})[0]
+
+
+def test_line_notes_match_the_node(page, base):
+    """Every note about a spoken line is worded the same in the editor and in the node."""
+    vals = {"subj3_identity": "", "s1_subj2_here": False,
+            "s1_l1_who": "2", "s1_l1_text": '"Wait for me"', "s1_l2_who": "", "s1_l2_text": "Nobody says this.",
+            "s1_l3_who": "1,3", "s1_l3_text": "Hmm...", "s1_l4_who": "3", "s1_l4_text": "No identity.",
+            "s2_l1_who": "2", "s2_l1_text": "Far away \U0001F600!", "s2_l1_off": True, "s2_l2_who": "9", "s2_l2_text": "Who?",
+            "s2_l3_who": "1,2", "s2_l3_text": "Together", "s2_l3_verb": "shouts", "s2_subj2_here": False}
+    for mode in ("i2va", "ref2va"):
+        st = talk(mode, **vals)
+        del st["vals"]["s1_spk"], st["vals"]["s1_line"]
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        out = node_run(st)
+        assert fr.evaluate("last.plain") == out[0], mode
+        mine = fr.evaluate("last.W.map(w=>w[1]).filter(m=>/^Shot \\d, line/.test(m))")
+        theirs = [n[2:] for n in out[6].split("\n") if n.startswith("- Shot") and ", line" in n]
+        assert mine == theirs, (mine, theirs)
+        assert len(mine) == 11, mine
+        # left-out lines and missing people are problems (a dot on the tab); tidied text is only a note
+        kinds = fr.evaluate("Object.fromEntries(last.W.filter(w=>/^Shot \\d, line/.test(w[1])).map(w=>[w[1],w[2]||'']))")
+        blocking = set()
+        try:
+            node_run(st, 1)
+        except ValueError as e:
+            blocking = {m[2:] for m in str(e).split("\n") if ", line" in m}
+        shown = {m for m, k in kinds.items() if k != "fix"}
+        assert blocking and blocking <= shown, (kinds, blocking)
+        assert {m.split(": ")[1][:28] for m in shown - blocking} == {"Subject 2 speaks but isn't i"}, shown - blocking
+        assert all(("removed the quotation" in m or "added a full stop" in m) for m, k in kinds.items() if k == "fix")
 
 
 if __name__ == "__main__":

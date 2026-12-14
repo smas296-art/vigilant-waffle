@@ -68,12 +68,42 @@ def convert(key, value):
     return value
 
 
-def state_to_kwargs(state, c):
+OLD_LINE_RE = re.compile(r"^s([0-9]+)_(spk|line|lang)$")
+OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
+
+
+def upgrade_vals(vals, ui=None, ms=None):
+    """Wording 2: fill each new field a state lacks from the old field it replaces, by the same formula as the
+    editor's migrate() (the upgrade table in docs/superpowers/plans/2026-12-14-redesign.md). Returns a new dict;
+    a new field that is there is never touched. `ms` is the number of subject slots (read from the options file
+    when not given).
+      s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang
+      ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""; verb and off take their defaults, "says" and off)"""
+    out = dict(vals)
+    for k, x in vals.items():
+        m = OLD_LINE_RE.match(k) if isinstance(k, str) else None
+        if not m:
+            continue
+        new = f"s{m.group(1)}_l1_{OLD_LINE[m.group(2)]}"
+        if new in vals:
+            continue
+        if m.group(2) == "spk":
+            if ms is None:
+                ms = core.cfg()["subjects"]["max_subjects"]
+            ids = core.speaker_ids(x, ms)
+            x = ",".join(str(j) for j in sorted(ids)) if ids else ""
+        out[new] = x
+    return out
+
+
+def state_to_kwargs(state, c, wording=1):
     """-> (mode, length_label, shot_count, kwargs, notes) for H3PromptBuilder.build."""
     vals = state.get("vals") or {}
     u = state.get("ui") or {}
     if not isinstance(vals, dict) or not isinstance(u, dict):
         raise ValueError(BAD_SHAPE)
+    if wording >= 2:
+        vals = upgrade_vals(vals, u, c["subjects"]["max_subjects"])
     vary = state.get("vary")
     vary = vary if isinstance(vary, list) else []
     notes = [] if vals else [EMPTY_NOTE]
@@ -125,10 +155,11 @@ class H3PromptBuilderUI:
             raise ValueError(BAD_JSON)
         if not isinstance(state, dict):
             raise ValueError(BAD_JSON)
-        mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg())
-        kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
         # state.wording: absent (every state saved before the redesign) or below 2 keeps the earlier text
-        if core.wording_of(state.get("wording")) >= 2:
+        wording = core.wording_of(state.get("wording"))
+        mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg(), wording)
+        kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
+        if wording >= 2:
             kw["wording"] = WORDING
             if float(state["wording"]) > WORDING:
                 notes.append(NEWER_NOTE)

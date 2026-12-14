@@ -161,8 +161,12 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .tl .hd:hover span,.tl .hd.drag span{opacity:1}
 .tlx{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mut);margin-top:6px}
 .sis{display:grid;gap:8px;align-content:start;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px}
-.dlg{display:grid;grid-template-columns:130px 130px minmax(0,1fr);gap:10px;align-items:start;margin-bottom:10px}
-@media (max-width:620px){.dlg{grid-template-columns:1fr 1fr}.dlg>:last-child{grid-column:1/-1}}
+.ln{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px;margin-bottom:8px}
+.ln[hidden]{display:none}
+.ln .lt{grid-column:1/-1}
+.ln .lx{display:flex;align-items:center;gap:6px;min-height:34px}
+.lnadd{margin:-2px 0 12px}
+@media (max-width:620px){.ln{grid-template-columns:1fr 1fr}.ln .lx{grid-column:1/-1;justify-content:space-between}}
 #cfg{font:12px/1.55 var(--mono);min-height:360px}
 </style>
 <div class="layout">
@@ -278,7 +282,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 <script>
 const DEF=__CFG__;
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
-const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"],SPK=["(none)","S1","S2","S3","S1,S2"];
+const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"];
 const NP=9,NV=3,NA=3,upto=(n,f)=>Array.from({length:n},(_,k)=>f(k+1));
 const PICS=["(none)"].concat(upto(NP,n=>"Picture "+n));
 const PIC_ROLES=["(unused)","frame anchor","subject definition","style reference","reference sheet (multi-panel)"];
@@ -361,6 +365,38 @@ const HEADERS_V2={i2va:"For the target video, at 0.00 seconds into the target vi
 const subst=(tpl,vals)=>String(tpl).replace(/\{([A-Za-z_]+)\}/g,(m,k)=>Object.prototype.hasOwnProperty.call(vals,k)?String(vals[k]):m);
 /* h3_core.speaker_ids: the subject slots of "S1" or "S1,S2"; null for no speaker, a slot past the last subject, a repeat or anything else */
 const speakerIds=(s,ms)=>{if(typeof s!=="string"||!/^S[1-9][0-9]*(?:,S[1-9][0-9]*)*$/.test(s))return null;const ids=s.split(",").map(x=>+x.slice(1));return Math.max(...ids)<=ms&&new Set(ids).size===ids.length?ids:null};
+/* ---------- conversations: up to MAX_LINES spoken lines per shot, in s{i}_l{k}_who/_verb/_lang/_text/_off (same as h3_core) ---------- */
+const MAX_LINES=4,VERBS={says:"say",asks:"ask",replies:"reply",whispers:"whisper",shouts:"shout",murmurs:"murmur","calls out":"call out",sings:"sing"};  // singular -> plural
+/* h3_core.parse_who: "1", "1,2" ... -> the slots among `slots` (those with an identity), ascending, no repeats; anything else -> [] */
+const parseWho=(s,slots)=>typeof s==="string"&&/^[1-9](?:,[1-9])*$/.test(s)?[...new Set(s.split(",").map(Number))].filter(j=>slots.includes(j)).sort((a,b)=>a-b):[];
+/* the values of a line's speaker select: every group of subject slots, one person first ("1","2","3","1,2","1,3","2,3","1,2,3") */
+const whoValues=ms=>range((1<<ms)-1).map(m=>range(ms).filter(j=>m>>(j-1)&1)).sort((a,b)=>a.length-b.length||a.join().localeCompare(b.join())).map(a=>a.join(","));
+/* h3_core.clean_line: a spoken line as it goes into the <d> tag */
+function cleanLine(line,where,W){
+  if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=line.slice(1,-1).trim();W.push(["shots",`${where}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
+  if(/\.\.\.|\u2026/.test(line))W.push(["shots",`${where}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !`]);
+  if(EMO.test(line))W.push(["shots",`${where}: the spoken line has an emoji, which can make speech harder to understand.`]);
+  if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`${where}: added a full stop to the end of the spoken line.`,"fix"])}
+  return line}
+/* h3_core.shot_lines: the lines of shot i that are written, in order. A line with text and no speaker who has an identity is left out. */
+function shotLines(i,slots,W=[]){const out=[];
+  for(const k of range(MAX_LINES)){let text=String(v(`s${i}_l${k}_text`)).trim();if(!text)continue;
+    const where=`Shot ${i}, line ${k}`,who=v(`s${i}_l${k}_who`),ids=parseWho(who,slots),named=parseWho(who,range(9));
+    if(!ids.length){W.push(["shots",named.length?`${where}: its speaker has no identity, so it is left out.`:`${where} has no speaker, so it is left out.`]);continue}
+    text=cleanLine(text,where,W);if(!text)continue;
+    for(const j of named)if(!ids.includes(j))W.push(["shots",`${where}: Subject ${j} has no identity, so the line is written without them.`]);
+    out.push({k,ids,text})}
+  return out}
+/* h3_core.speaker_numbers: {subject slot: n of (Sn)} by who speaks first; in a joint line new speakers are numbered in slot order */
+function speakerNumbers(shots,slots){const nums={};let n=0;for(const i of range(shots))for(const l of shotLines(i,slots))for(const j of l.ids)if(!nums[j])nums[j]=++n;return nums}
+/* h3_core.line_sentence: one spoken line in the guide's format; names and nums ascend by speaker number */
+function lineSentence(names,nums,verb,off,tag,voice,ref,lips){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
+  if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"}, ${tag}`;
+    if(off&&lips)t+=" while their lips remain completely closed.";return cap(t)}
+  const nm=names[0];
+  if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(voice?` in a ${voice} voice`:"")}, ${tag}`;
+  else t=`${nm}${voice?` with a ${voice} voice`:""} ${sx} ${off?"says in an off-screen voiceover":verb}: ${tag}`;
+  if(off&&lips)t+=` while ${nm}'s lips remain completely closed.`;return cap(t)}
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
 const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
@@ -514,7 +550,8 @@ function build(){
       h("div",{class:"sec"},"Subjects in this shot"),
       h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
       h("div",{class:"sec"},"Dialogue and notes"),
-      h("div",{class:"dlg"},sel(`s${i}_spk`,SPK,"speaker"),txt(`s${i}_lang`,"language",false,"English"),txt(`s${i}_line`,"spoken line, word for word",true)),
+      h("div",{id:"lines"+i},...range(MAX_LINES).map(k=>lineRow(i,k))),
+      h("div",{class:"lnadd"},h("button",{type:"button",class:"mini",id:"addLine"+i,title:`Add a spoken line (up to ${MAX_LINES} per shot)`,onclick:()=>addLine(i)},svg("plus"),"Add line")),
       txt(`s${i}_extra`,"extra text for this shot",true,"","Anything the dropdowns don't cover"));
     c.id="shot"+i;c.querySelector(".ch h3").after(h("span",{class:"pill",id:"shotTime"+i}));ps.append(c);
   }
@@ -522,8 +559,24 @@ function build(){
   mkp("audio").append(
     card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
     card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},tog("nomus","No score (N/A)"))));
-  paintSegs();showShot();tlKey="";paintLocks();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
+  paintSegs();showShot();tlKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
+/* ---------- dialogue rows ---------- */
+const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
+let lineN={};  // rows shown per shot; counted from the lines on load like the reference counts, not saved
+function lineRow(i,k){const p=`s${i}_l${k}_`,who=sel(p+"who",[""].concat(whoValues(cfg.subjects.max_subjects)),"speaker");
+  who.querySelectorAll("option").forEach(o=>o.dataset.who="1");  // named in render(); a value from elsewhere keeps its own label
+  const text=txt(p+"text",`line ${k}, word for word`,true);text.classList.add("lt");
+  return h("div",{class:"ln",id:`line${i}_${k}`},who,sel(p+"verb",Object.keys(VERBS),"verb"),txt(p+"lang","language",false,LINE_DEF.lang),
+    h("div",{class:"lx"},tog(p+"off","Off-screen voiceover"),h("button",{type:"button",class:"mini rm",title:"Remove this line; later lines move up","aria-label":`Remove line ${k}`,onclick:()=>removeLine(i,k)},svg("trash"))),text)}
+function lineSet(i,k,o){for(const a in LINE_DEF){const e=$(`s${i}_l${k}_${a}`);if(e.type==="checkbox"){e.checked=!!o[a];continue}
+  if(e.tagName==="SELECT"&&![...e.options].some(x=>x.value===o[a]))e.append(h("option",{value:o[a],data:{w:0}},`${o[a]} (not in config)`));  // a value from elsewhere moves with its line
+  e.value=o[a]}}
+const lineGet=(i,k)=>Object.fromEntries(Object.keys(LINE_DEF).map(a=>[a,v(`s${i}_l${k}_${a}`)]));
+function paintLines(){for(const i of range(cfg.max_shots)){if(!$("lines"+i))continue;for(const k of range(MAX_LINES))$(`line${i}_${k}`).hidden=k>lineN[i];$("addLine"+i).hidden=lineN[i]>=MAX_LINES}}
+function syncLines(){for(const i of range(cfg.max_shots))lineN[i]=Math.max(1,range(MAX_LINES).filter(k=>String(v(`s${i}_l${k}_text`)).trim()).pop()||0);paintLines()}
+function addLine(i){lineN[i]=Math.min(MAX_LINES,lineN[i]+1);paintLines();$(`s${i}_l${lineN[i]}_text`).focus()}
+function removeLine(i,k){for(let q=k;q<MAX_LINES;q++)lineSet(i,q,lineGet(i,q+1));lineSet(i,MAX_LINES,LINE_DEF);lineN[i]=Math.max(1,lineN[i]-1);paintLines();render()}
 function paintSegs(){
   seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
   seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;fixCuts();showShot();render()});
@@ -567,7 +620,7 @@ function compose(){
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Subjects tab."]);
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
-  const shots=[],intro=new Set(),voiced=new Set();let lastc=0;
+  const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots);let lastc=0;
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
     short=j=>["the",strip(v(`subj${j}_identity`)),posOf(j)].filter(Boolean).join(" ");
@@ -604,22 +657,12 @@ function compose(){
     if(ref&&anchor.startsWith("Picture")){parts.push(`This shot opens on the frame shown in <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
-    let line=g("line").trim(),spk=g("spk"),noSpk=`Shot ${i} has a spoken line but no speaker, so the line is left out.`;
-    if(!speakerIds(spk,ms)){if(typeof spk==="string"&&spk.trim()&&!spk.startsWith("("))noSpk=`Shot ${i}: the speaker "${spk}" isn't one this editor writes, so the line is left out.`;spk="(none)"}
-    if(line){
-      if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=line.slice(1,-1).trim();W.push(["shots",`Shot ${i}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
-      if(/\.\.\.|\u2026/.test(line))W.push(["shots",`Shot ${i}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !`]);
-      if(EMO.test(line))W.push(["shots",`Shot ${i}: the spoken line has an emoji, which can make speech harder to understand.`]);
-      if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`Shot ${i}: added a full stop to the end of the spoken line.`,"fix"])}
-      if(spk.startsWith("("))W.push(["shots",noSpk])}
-    if(line&&!spk.startsWith("(")){
-      const tag=subst(cfg.dialogue_format,{lang:g("lang")||"English",line}),ids=spk.split(",").map(x=>+x.slice(1));
-      for(const sj of ids){if(!slots.includes(sj))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} has no identity.`]);else if(!v(`s${i}_subj${sj}_here`))W.push(["shots",`Shot ${i}: S${sj} speaks, but Subject ${sj} isn't in this shot. Tick them in, or say in the extra text that the voice is off-screen.`])}
-      const names=ids.filter(sj=>slots.includes(sj)).map(sj=>ref?`<Subject ${lab[sj]}>`:short(sj));let voice="";
-      if(ids.length===1&&slots.includes(ids[0])){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}
-      let who=names.join(" and ");if(voice&&!ref)who+=` with a ${voice} voice`;who=(who?who+" ":"")+`(${spk})`;
-      const verb=ids.length>1?"say together":"says"+(voice&&ref?` in a ${voice} voice`:"");
-      parts.push(cap(`${who} ${verb}${ref?", ":": "}${tag}`))}
+    for(const{k,ids:raw,text}of shotLines(i,slots,W)){
+      const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
+      if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
+      let voice="";
+      if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}  // the voice goes on a speaker's first line only
+      parts.push(lineSentence(ids.map(j=>ref?`<Subject ${lab[j]}>`:short(j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:v(pk+"lang")||"English",line:text}),voice,ref,ids.every(j=>present.includes(j))))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
@@ -678,6 +721,9 @@ function render(){
   const mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects,dur=ui.len/24;
   for(const j of range(ms)){const id=strip(v(`subj${j}_identity`));$("prev"+j).textContent=id?cap(full(j))+".":"Not set yet. Pick an identity to add this subject.";$("av"+j).replaceChildren(svg(TYPEI[subjType(j)]||"plus"));$("sc"+j).classList.toggle("off",!id);$(`f_subj${j}_source`).classList.toggle("dim",!ref&&!FRAME_PICS[mode]);$(`f_subj${j}_retention`).classList.toggle("dim",!ref)}
   document.querySelectorAll(".sn").forEach(e=>{const j=+e.dataset.j,id=strip(v(`subj${j}_identity`));e.textContent=id?cap(id):`Subject ${j} (not set)`;e.closest(".sis").classList.toggle("dim",!id)});
+  const who1=j=>{const id=strip(v(`subj${j}_identity`));return id?cap(id):`Subject ${j} (not set)`};
+  document.querySelectorAll("#panels option[data-who]").forEach(o=>{const ids=o.value?o.value.split(","):[];o.textContent=!ids.length?"(nobody)":ids.length===ms&&ms>1?"Everyone":ids.map(who1).join(" + ")});
+  for(const i of range(cfg.max_shots))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
@@ -705,7 +751,13 @@ function render(){
 
 /* ---------- state, undo, shuffle ---------- */
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
-function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
+/* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
+   s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""). */
+function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
+  for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
+    if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
+  return{...s,vals}}
+function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));stale.set(k,x)}
     e.value=x};
@@ -714,7 +766,7 @@ function setState(s){clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);i
   if("matchType" in s.vals)set("matchType",s.vals.matchType);
   for(const j of range(cfg.subjects.max_subjects)){set(`subj${j}_identity`,s.vals[`subj${j}_identity`]??"");filterSubj(j)}
   for(const[k,x]of Object.entries(s.vals))set(k,x);
-  syncCounts();
+  syncCounts();syncLines();
   locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
 function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=>{const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()},300)}

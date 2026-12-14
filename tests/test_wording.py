@@ -124,7 +124,8 @@ def test_v2_blank_lines_between_fields():
     # wording 1: one block of three lines
     assert run(state())[0].split("\n\n")[1].count("\n") == 2
     # Full reference is not a base mode: its layout is unchanged in this task
-    assert run(v2("ref2va")) == run(dict(v2("ref2va"), wording=1))
+    # (its notes name the line now: "Shot 1, line 1: ..." under wording 2, so compare everything but the notes)
+    assert run(v2("ref2va"))[:6] == run(dict(v2("ref2va"), wording=1))[:6]
 
 
 def test_v2_fl2va_tail():
@@ -159,23 +160,17 @@ def test_v2_braces_in_template_do_not_raise():
 
 
 def test_v2_bad_speaker_is_left_out():
+    """The old speaker field of a wording-2 state is upgraded to the line's "who" (h3_ui.upgrade_vals): a value the
+    editor never wrote becomes no speaker, and the line is left out."""
     ok = run(v2())[0]
     assert "The woman (S1) says: <d>[English] Over here.</d>" in ok, ok
-    for value, note in (("S9", 'Shot 1: the speaker "S9" isn\'t one this editor writes, so the line is left out.'),
-                        ("banana", 'Shot 1: the speaker "banana" isn\'t one this editor writes, so the line is left out.'),
-                        ("S1,banana", 'Shot 1: the speaker "S1,banana" isn\'t one this editor writes, so the line is left out.'),
-                        ("S0", 'Shot 1: the speaker "S0" isn\'t one this editor writes, so the line is left out.'),
-                        ("S1,S1", 'Shot 1: the speaker "S1,S1" isn\'t one this editor writes, so the line is left out.'),
-                        (" S1", 'Shot 1: the speaker " S1" isn\'t one this editor writes, so the line is left out.'),
-                        ("", "Shot 1 has a spoken line but no speaker, so the line is left out."),
-                        (None, "Shot 1 has a spoken line but no speaker, so the line is left out."),
-                        (7, "Shot 1 has a spoken line but no speaker, so the line is left out."),
-                        ("(none)", "Shot 1 has a spoken line but no speaker, so the line is left out.")):
+    note = "Shot 1, line 1 has no speaker, so it is left out."
+    for value in ("S9", "banana", "S1,banana", "S0", "S1,S1", " S1", "", None, 7, "(none)"):
         out = run(v2(s1_spk=value))
         assert "<d>" not in out[0] and "says" not in out[0] and "Over here" not in out[0], (value, out[0])
         assert "- " + note in out[6].split("\n"), (value, out[6])
         assert out[6].count("left out") == 1, (value, out[6])
-        # it blocks in strict mode like the other left-out line, and never raises with checks off
+        # it blocks in strict mode, and never raises with checks off
         try:
             Node().run(json.dumps(v2(s1_spk=value)), 3, core.PICK_MODES[0], core.CHECKS[1])
         except ValueError as e:
@@ -186,11 +181,15 @@ def test_v2_bad_speaker_is_left_out():
         assert "<d>" not in off[0] and off[6] == "(checks off)", (value, off)
     # no line: nothing is left out, so nothing to say
     assert "left out" not in run(v2(s1_spk="banana", s1_line=""))[6]
-    # the values the editor does write still work
-    for value in ("S1", "S2", "S3", "S1,S2", "S2,S3"):
-        out = run(v2(s1_spk=value))
-        assert f"({value}) " in out[0] and "<d>[English] Over here.</d>" in out[0], (value, out[0])
-        assert "isn't one this editor writes" not in out[6]
+    # the values the editor did write still work; the number printed is the order of speaking, not the slot
+    man = next(o for o in core.flat(core.cfg()["subjects"]["identity"]) if o.endswith(core.SEP + "man"))
+    for value, want in (("S1", "The woman (S1) says: "), ("S2", "The man (S1) says: "), ("S1,S2", "The woman and the man (S1,S2) say together, ")):
+        out = run(v2(s1_spk=value, subj2_identity=man))
+        assert want + "<d>[English] Over here.</d>" in out[0], (value, out[0])
+        assert "left out" not in out[6]
+    # a slot with no identity
+    out = run(v2(s1_spk="S3"))
+    assert "<d>" not in out[0] and "- Shot 1, line 1: its speaker has no identity, so it is left out." in out[6].split("\n"), out
     # wording 1 keeps today's behaviour (the baseline pins it)
     for value in ("", "banana"):
         try:
