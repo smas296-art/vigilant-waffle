@@ -695,6 +695,8 @@ const whoValues=ms=>range((1<<ms)-1).map(m=>range(ms).filter(j=>m>>(j-1)&1)).sor
    (U+FEFF is white space to JavaScript only, U+0085 and U+001C..1F to Python only). Use trim(x), not x.trim(), on line text. */
 const WS="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff",TRIM_RE=new RegExp(`^[${WS}]+|[${WS}]+$`,"g"),LINE_END_RE=new RegExp(`[,;:${WS}]+$`);
 const trim=s=>String(s).replace(TRIM_RE,"");
+/* h3_core.one_line: a one-line box drops line breaks; said here too, so the rule does not rest on the browser alone */
+const oneLine=s=>String(s).replace(/[\r\n]/g,"");
 /* A picture mode can leave the look, the framing and the place to the input picture: s1_style, s{i}_composition and s{i}_setting
    set to AS_PIC add no text (h3_core.AS_PIC). It is the editor's own first option there, never an options-file value, never drawn. */
 const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
@@ -702,7 +704,7 @@ const picFields=()=>["s1_style"].concat(range(cfg.max_shots).flatMap(i=>[`s${i}_
 /* h3_core.onscreen_options: what on-screen text is shown on; ["a sign"] for an older options file without "onscreen_text" */
 const ostOpts=()=>{const x=cfg.onscreen_text,o=(Array.isArray(x)?x:x&&typeof x==="object"?Object.keys(x):[]).filter(a=>typeof a==="string"&&a);return o.length?o:["a sign"]};
 /* h3_core.onscreen_sentence: 'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks. */
-function onscreenSentence(text,surface,where,W){text=typeof text==="string"?trim(text):"";
+function onscreenSentence(text,surface,where,W){text=typeof text==="string"?trim(oneLine(text)):"";
   if(text.length>1&&/^["\u201c]/.test(text)&&/["\u201d]$/.test(text)){text=trim(text.slice(1,-1));W.push(["shots",`${where}: removed the quotation marks around it (the sentence adds its own).`,"fix"])}
   if(/["\u201c\u201d]/.test(text)){text=text.replace(/["\u201c\u201d]/g,"'");W.push(["shots",`${where}: changed the quotation marks inside it to ' (the sentence wraps the text in its own).`,"fix"])}
   return text?`${cap(surface)} reading "${text}" is clearly visible.`:""}
@@ -879,7 +881,7 @@ function build(){
     f.querySelector("option").dataset.aspic="1";return f};
   for(const i of range(cfg.max_shots)){
     const acts=[];
-    if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>{$(`s${i}_${k}`).value=v(`s${i-1}_${k}`)});render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
+    if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>copyVal(`s${i-1}_${k}`,`s${i}_${k}`));render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
     acts.push(dice());
     const c=card(`Shot ${i}`,acts,
       h("div",{class:"sec",style:"margin-top:0"},"Framing and camera"),
@@ -908,6 +910,7 @@ function build(){
 }
 /* ---------- dialogue rows ---------- */
 const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
+let seenShots=1;  // the most shots in use since the state was loaded (setState); not saved
 let lineN={};  // rows shown per shot; counted from the lines on load like the reference counts, not saved
 function lineRow(i,k){const p=`s${i}_l${k}_`,who=sel(p+"who",[""].concat(whoValues(cfg.subjects.max_subjects)),"speaker");
   who.querySelectorAll("option").forEach(o=>o.dataset.who="1");  // named in render(); a value from elsewhere keeps its own label
@@ -925,7 +928,12 @@ function removeLine(i,k){for(let q=k;q<MAX_LINES;q++)lineSet(i,q,lineGet(i,q+1))
 function paintSegs(){
   seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
   seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
-    for(let i=was+1;i<=x;i++)for(const k of INHERIT)copyVal(`s${i-1}_${k}`,`s${i}_${k}`);  // an added shot starts in the place and conditions of the one before
+    /* An added shot starts in the place and conditions of the one before. A shot that was already in use since this state was
+       loaded is left alone, and so is any field that no longer holds its default (or the AS_PIC a picture mode put there):
+       lowering the count and raising it again loses nothing. */
+    for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);
+      if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode]))copyVal(`s${i-1}_${k}`,id)}
+    seenShots=Math.max(seenShots,x);
     fixCuts();showShot();render()});
 }
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
@@ -1021,7 +1029,7 @@ function compose(){
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
       let voice="";
       if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}  // the voice goes on a speaker's first line only
-      parts.push(lineSentence(ids.map(j=>ref?`<Subject ${lab[j]}>`:short(j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:v(pk+"lang")||"English",line:text}),voice,ref,ids.every(j=>present.includes(j))))}
+      parts.push(lineSentence(ids.map(j=>ref?`<Subject ${lab[j]}>`:short(j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j))))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
@@ -1126,7 +1134,7 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
   for(const k of Object.keys(vals)){const m=k.match(/^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$/);if(m&&typeof vals[k]!==(m[1]==="off"?"boolean":"string"))delete vals[k]}
   return{...s,vals}}
-function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
+function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$/.test(k))stale.set(k,x)}  // a line's speaker and verb are not options-file values; the line's own note covers them
     e.value=x};

@@ -290,6 +290,28 @@ def test_as_pic_is_never_drawn():
         assert "as in the picture" not in out[0] + out[3], (seed, out)
 
 
+def test_as_pic_literal_stays_in_the_earlier_pools():
+    """Wording 1 and the classic node draw from the options file exactly as before: a file that lists the literal
+    "(as in the picture)" as a real option still has it in the pool, and in the step-through count."""
+    def lit(c):
+        c["fields"]["setting"] = {AS_PIC: 1000.0, "in a cozy cafe": 1.0, "on a quiet beach": 1.0}
+    old = pic(s1_setting=AS_PIC)
+    del old["wording"]
+    old["vary"] = ["s1_setting"]
+    kw, _ = ui.classic_defaults()
+    for k in ("mode", "length_frames", "shot_count"):
+        kw.pop(k)
+    kw["s1_setting"] = core.RANDOM
+    classic = lambda seed, pm: core.H3PromptBuilder().build("i2va", next(iter(core.LENGTHS)), 1, **dict(kw, seed=seed, pick_mode=pm))
+    editor = lambda seed, pm: Node().run(json.dumps(old), seed, pm, core.CHECKS[0])
+    for fn in (editor, classic):
+        seen = {with_cfg(lit, lambda: fn(seed, core.PICK_MODES[0]))[3] for seed in range(12)}
+        assert "s1_setting = " + AS_PIC in seen, seen  # weight 1000 of 1002
+        steps = [with_cfg(lit, lambda: fn(seed, core.PICK_MODES[1])) for seed in range(3)]
+        assert [o[3].split("\n")[0] for o in steps] == ["combination %d of 3" % n for n in (1, 2, 3)], steps[0][3]
+        assert steps[0][3].split("\n")[1] == "s1_setting = " + AS_PIC and AS_PIC in steps[0][0], steps[0]
+
+
 def test_onscreen_text_sentence():
     assert core.cfg()["onscreen_text"] == SURFACES
     out = run(pic(s1_ost="OPEN", s1_ost_on="a neon sign", s1_motion="push in"))
@@ -309,6 +331,13 @@ def test_onscreen_text_sentence():
         assert "reading" not in out[0] and "clearly visible" not in out[0], (blank, out[0])
     assert 'reading "OPEN" is' in desc_of(run(pic(s1_ost="﻿ OPEN\x85")))
     assert 'A sign reading "OPEN" is' in desc_of(run(pic(s1_ost="OPEN", s1_ost_on=7)))
+    # a line break cannot be typed into the editor's one-line box, so one in a hand-edited state is dropped the same way
+    assert 'A sign reading "ab" is clearly visible.' in desc_of(run(pic(s1_ost="a\nb")))
+    assert 'A sign reading "OPEN NOW" is clearly visible.' in desc_of(run(pic(s1_ost="\r\nOP\rEN N\r\nOW\n")))
+    assert "reading" not in run(pic(s1_ost="\n\r\n"))[0]
+    s = pic(s1_l1_who="1", s1_l1_text="Hi.", s1_l1_lang="Eng\nlish")
+    assert "<d>[English] Hi.</d>" in run(s)[0], run(s)[0]
+    assert "<d>[English] Hi.</d>" in run(dict(s, vals=dict(s["vals"], s1_l1_lang="\r\n")))[0]
     # verbatim: no negative-phrasing warning, "$" and braces stay as typed
     out = run(pic(s1_ost="NO ENTRY without {line} $& $1"))
     assert 'A sign reading "NO ENTRY without {line} $& $1" is clearly visible.' in desc_of(out), out[0]

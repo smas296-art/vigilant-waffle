@@ -193,11 +193,18 @@ LINE_END_RE = re.compile(f"[,;:{WS}]+$")
 AS_PIC = "(as in the picture)"  # s1_style, s{i}_composition, s{i}_setting: the field adds no text
 ONSCREEN = ["a sign"]  # what on-screen text is shown on when prompt_options.json has no "onscreen_text"
 QUOTE_RE = re.compile("[\"\u201c\u201d]")
+BREAK_RE = re.compile("[\r\n]")
 
 
 def trim(s):
     """strip() with the one set of white space that the editor uses too."""
     return TRIM_RE.sub("", s)
+
+
+def one_line(s):
+    """Text from one of the editor's one-line boxes. Such a box drops line breaks, so a hand-edited value that has
+    one reads the same here as in the editor. The editor's oneLine() is the same."""
+    return BREAK_RE.sub("", s)
 
 
 def onscreen_options(c):
@@ -211,7 +218,7 @@ def onscreen_options(c):
 def onscreen_sentence(text, surface, where, notes):
     """'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks: a pair
     around it is taken off and one inside becomes ' (the sentence wraps the text in its own). '' when nothing is typed."""
-    text = trim(text) if isinstance(text, str) else ""
+    text = trim(one_line(text)) if isinstance(text, str) else ""
     if len(text) > 1 and text[0] in "\"\u201c" and text[-1] in "\"\u201d":
         text = trim(text[1:-1])
         notes.append((False, f"{where}: removed the quotation marks around it (the sentence adds its own)."))
@@ -789,7 +796,7 @@ class H3PromptBuilder:
                 for k, ids, text in shot_lines(kw, i, slots, checking, notes):
                     pk = f"s{i}_l{k}_"
                     off, lang, verb = kw.get(pk + "off") is True, kw.get(pk + "lang"), kw.get(pk + "verb")
-                    lang = lang if isinstance(lang, str) and lang else "English"
+                    lang = (one_line(lang) if isinstance(lang, str) else "") or "English"
                     verb = verb if isinstance(verb, str) and verb in VERBS else "says"
                     ids = sorted(ids, key=nums.get)
                     if not off:  # for a voiceover it is no problem that the speaker is out of the shot

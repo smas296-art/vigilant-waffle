@@ -725,22 +725,74 @@ def test_added_shot_copies_place_and_conditions(page, base):
         page.wait_for_timeout(400)
         fr.evaluate("undo()")
         assert fr.evaluate("ui.shots") == 3
-        # two shots added at once: 2 from 1, then 3 from 2
+        # 3 -> 1 -> 3: shots that were already in use come back as they were
+        kept2, kept3 = get(2), get(3)
         frame.locator("#shotSeg button").nth(0).click()
         page.wait_for_timeout(400)
         frame.locator("#shotSeg button").nth(2).click()
-        assert get(2) == get(1) == get(3) == list(pick.values())
+        assert get(2) == kept2 and get(3) == kept3 and get(2) != get(1), (mode, get(1), get(2), get(3))
         page.wait_for_timeout(400)
         fr.evaluate("undo()")
         assert fr.evaluate("ui.shots") == 1 and get(3) == get(2) != get(1)
+        # two shots that were never in use, added at once: 2 from 1, then 3 from 2
+        st["ui"]["shots"] = 1
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        fr.evaluate("(()=>{const e=$('s1_weather');e.value=e.options[2].value;render()})()")
+        frame.locator("#shotSeg button").nth(2).click()
+        assert get(2) == get(1) == get(3) and get(1)[0] == "in a cozy cafe" and get(1)[2], (mode, get(1), get(2), get(3))
+    # the review's case: a saved 3-shot clip, lowered to one shot and raised again, keeps what shots 2 and 3 hold,
+    # the default place included
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"].update(mode="t2va", shots=3)
+    st["vals"].update(s1_setting="in a cozy cafe", s2_setting="on a quiet beach", s3_setting="in a misty forest",
+                      s2_weather="in thick fog", s3_weather="in light rain", s3_cut="7.0")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    get = lambda i: fr.evaluate("%s.map(k=>v('s%d_'+k))" % (json.dumps(COND), i))
+    assert fr.evaluate("FRESH.s3_setting") == "in a misty forest"  # the hard one: shot 3's place is also the default
+    want = [get(1), get(2), get(3)]
+    frame.locator("#shotSeg button").nth(0).click()
+    frame.locator("#shotSeg button").nth(2).click()
+    assert [get(1), get(2), get(3)] == want and want[1][0] == "on a quiet beach" and want[2][2] == "in light rain", [get(1), get(2), get(3)]
+    plain = fr.evaluate("last.plain")
+    frame.locator("#bSave").click()
+    assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
+    # a saved one-shot clip whose shot 2 still holds an earlier choice: only the fields still at their defaults are filled
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"].update(mode="t2va", shots=1)
+    st["vals"].update(s1_weather="in light rain", s1_lighting="in neon light", s2_weather="in thick fog")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    get = lambda i: fr.evaluate("%s.map(k=>v('s%d_'+k))" % (json.dumps(COND), i))
+    frame.locator("#shotSeg button").nth(1).click()
+    assert get(2) == ["in a cozy cafe", "", "in thick fog", "", "in neon light"], get(2)
     # in a picture mode "(as in the picture)" is a place like any other
     st = json.loads(json.dumps(PLAIN))
     st["ui"].update(mode="i2va", shots=1)
-    st["vals"].update(s1_setting=AS_PIC, s2_setting="on a quiet beach", s1_weather="in acid rain")
+    st["vals"].update(s1_setting=AS_PIC, s1_weather="in acid rain")
     frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
     frame.locator("#shotSeg button").nth(1).click()
     assert fr.evaluate("[v('s2_setting'),v('s2_weather')]") == [AS_PIC, "in acid rain"]  # a value from an older options file moves too
     plain = fr.evaluate("last.plain")
+    frame.locator("#bSave").click()
+    assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
+    # the mode switch put "(as in the picture)" into the unused shot: it is still a fresh shot, so it takes shot 1's place
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"].update(mode="t2va", shots=1)
+    del st["vals"]["s1_setting"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("setMode('i2va')")
+    assert fr.evaluate("[v('s1_setting'),v('s2_setting')]") == [AS_PIC, AS_PIC]
+    fr.evaluate("$('s1_setting').value='in a cozy cafe';render()")
+    frame.locator("#shotSeg button").nth(1).click()
+    assert fr.evaluate("v('s2_setting')") == "in a cozy cafe"
+    # "Same as Shot 1" copies a value the target's list lacks too
+    fr.evaluate("(()=>{const e=$('s1_weather');e.append(new Option('in acid rain','in acid rain'));e.value='in acid rain';"
+                "$('s2_weather').querySelectorAll('option').forEach(o=>{if(o.value==='in acid rain')o.remove()});render()})()")
+    fr.evaluate("ui.shotTab=2;showShot()")
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shot2 .ch button", has_text="Same as Shot 1").click()
+    assert fr.evaluate("[v('s2_weather'),v('s2_setting')]") == ["in acid rain", "in a cozy cafe"]
+    plain = fr.evaluate("last.plain")
+    assert plain.count("in acid rain") == 2, plain
     frame.locator("#bSave").click()
     assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
 
@@ -816,6 +868,17 @@ def test_hand_edited_line_fields_match_the_node(page, base):
         frame.locator("#bSave").click()
         saved = wait_msg(page, "h3pb:save")["state"]
         assert node_run(saved)[0] == plain
+    # a line break in a one-line box: the box drops it, so the node does too (before Save as well as after)
+    st = talk("i2va", s1_ost="a\nb", s2_ost="\r\nEX\r\nIT\n", s1_l1_who="1", s1_l1_text="Hi.", s1_l1_lang="Eng\nlish", s2_l1_who="1",
+              s2_l1_text="Yes.", s2_l1_lang="\n")
+    del st["vals"]["s1_spk"], st["vals"]["s1_line"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    assert 'A sign reading "ab" is clearly visible.' in plain and 'A sign reading "EXIT" is clearly visible.' in plain, plain
+    assert "<d>[English] Hi.</d>" in plain and "<d>[English] Yes.</d>" in plain, plain
+    assert plain == node_run(st)[0], (plain, node_run(st)[0])
+    frame.locator("#bSave").click()
+    assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
     # the same rule for the old single-line fields
     st = talk("i2va", s1_line=5, s1_lang=7, s2_spk="S2", s2_line="﻿")
     frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
