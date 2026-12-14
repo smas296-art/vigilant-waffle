@@ -53,7 +53,7 @@ The node face shows the mode, length, shots, subjects, how many fields vary, the
 
 **Embeddings.** The embedding box suggests the files in `ComfyUI/models/embeddings/`.
 
-**Options.** The editor loads `prompt_options.json` from the server each time it opens, so edits to that file show up the next time you click Edit. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you.
+**Options.** The editor loads `prompt_options.json` from the server each time it opens, so edits to that file show up the next time you click Edit. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you. Inside ComfyUI the Config tab shows that file read-only: the node reads `prompt_options.json` from its own folder when the prompt is queued, so a config typed into the editor would change the preview and not the queued prompt. Edit the file and reopen the editor. The stand-alone page still lets you edit the config and try it out.
 
 If the editor ever fails to load (for example after a ComfyUI update), the node still runs from its saved settings. You'll see a plain `builder_state` text box instead of the summary; please open an issue with the browser console errors.
 
@@ -71,6 +71,8 @@ Pick the H3 node by mode:
 
 Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size.
 
+**Image modes on the References tab.** In `i2va`, `fl2va` and `l2va` the tab shows only the mode's frame pictures (`first_frame`, `last_frame`), each with the people tied to it; set a subject's source on the Subjects tab to tie them to a picture. The counts, videos, audio and task type appear in full reference only, and settings made there are kept while they are out of sight.
+
 **Full reference sockets.** On the editor's References tab, set how many pictures, videos and audio files you plug in. Each card shows its socket:
 
 | In the prompt | Socket on MiniMax H3 Reference to Video | Plug in |
@@ -80,7 +82,7 @@ Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into
 | the soundtrack of `<Video k>` | `ref_video_audio_{k-1}` | the same **Get Video Components** `audio` |
 | audio file 1, 2, … (its `<Audio>` number follows the rule below) | `ref_audio_0`, `ref_audio_1`, … | **Load Audio** |
 
-All of these are built into ComfyUI; no extra nodes are needed. Reference videos should be 24 fps and 2–15 seconds long.
+All of these are built into ComfyUI; no extra nodes are needed. Reference videos should be 24 fps and 2–15 seconds long. ComfyUI uses only the first part of each reference video, as long as the clip itself, cut down to 17k+5 frames; the Videos card says how many seconds that is.
 
 **How the node numbers things.** It counts what is actually connected, in socket order. Pictures are `<Picture 1>`, `<Picture 2>`, … in the order of the connected `ref_image_` sockets. Audio is numbered across both kinds: each used video's soundtrack comes first (in video order), then the standalone audio files continue the count. So with one video whose soundtrack you use and one audio file, the soundtrack is `<Audio 1>` and the file is `<Audio 2>`. The editor shows these numbers live.
 

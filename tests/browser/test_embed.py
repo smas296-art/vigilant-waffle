@@ -834,6 +834,145 @@ def test_stale_note_is_for_options_file_values_only(page, base):
     assert fr.evaluate("last.plain") == node_run(st)[0]
 
 
+def shown(fr, ids):
+    """Which of these elements take up room on the page (not hidden, and no hidden ancestor)."""
+    return fr.evaluate("ids=>ids.filter(id=>{const e=document.getElementById(id);return !!e&&e.getClientRects().length>0})", ids)
+
+
+REF_CARDS = ["cntCard", "vidCard", "audCard", "taskCard"]
+PIC_CARDS = ["picCard%d" % n for n in range(1, 10)]
+
+
+def test_image_mode_refs_show_people_per_picture(page, base):
+    st = talk("fl2va", subj1_source="Picture 1", subj2_source="Picture 2", subj3_identity="animal · dog",
+              pic3_role="style reference", video1_role="editing source", audio1_role="reference")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=refs]").click()
+    who = lambda n: fr.evaluate(f"$('picWho{n}').textContent")
+    # first + last: the two frame pictures and nothing else, each with its socket and the people tied to it
+    assert shown(fr, PIC_CARDS + REF_CARDS) == ["picCard1", "picCard2"]
+    assert "first_frame" in card_text(fr, "#picCard1") and "last_frame" in card_text(fr, "#picCard2")
+    assert who(1) == "People in this picture: Subject 1 · woman", who(1)
+    assert who(2) == "People in this picture: Subject 2 · man", who(2)
+    assert shown(fr, ["picWho1", "picWho2", "f_pic1_role", "f_pic2_role", "refFoot"]) == ["picWho1", "picWho2", "refFoot"]
+    # the line follows the prompt's own rule (picOf): a source the mode lacks leaves Subject 1 on Picture 1, others on none
+    fr.evaluate("$('subj1_source').value='Picture 5';$('subj2_source').value='Picture 1';$('subj3_source').value='Video 1';render()")
+    assert who(1) == "People in this picture: Subject 1 · woman, Subject 2 · man", who(1)
+    assert who(2) == "Nobody is tied to this picture yet.", who(2)
+    plain = fr.evaluate("last.plain")
+    assert "The man shown in <Picture 1>" in plain and "shown in <Picture 2>" not in plain and "A dog is" in plain, plain
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    # a subject with no identity is in no picture
+    fr.evaluate("$('subj2_identity').value='';render()")
+    assert who(1) == "People in this picture: Subject 1 · woman", who(1)
+    # first frame and last frame: one picture
+    for mode, sock in (("i2va", "first_frame"), ("l2va", "last_frame")):
+        fr.evaluate(f"setMode('{mode}')")
+        assert shown(fr, PIC_CARDS + REF_CARDS) == ["picCard1"], mode
+        assert sock in card_text(fr, "#picCard1"), mode
+    # text only: a single note
+    fr.evaluate("setMode('t2va')")
+    assert shown(fr, PIC_CARDS + REF_CARDS + ["refFoot"]) == []
+    assert [e for e in fr.evaluate("[...$('p_refs').children].filter(e=>e.getClientRects().length).map(e=>e.className)")] == ["note"]
+    assert "Text only uses no pictures" in fr.evaluate("$('refNote').textContent")
+    # Full reference: everything is back, undimmed, and the people line is for image modes only
+    fr.evaluate("setMode('ref2va')")
+    assert shown(fr, PIC_CARDS + REF_CARDS) == ["picCard1", "picCard2", "picCard3"] + REF_CARDS
+    assert shown(fr, ["picWho1", "f_pic1_role", "refFoot"]) == ["f_pic1_role", "refFoot"]
+    assert fr.evaluate("document.querySelectorAll('#p_refs .dim').length") == 0
+    # hiding a card changes nothing that is saved
+    fr.evaluate("setMode('i2va')")
+    frame.locator("#bSave").click()
+    vals = wait_msg(page, "h3pb:save")["state"]["vals"]
+    assert [vals["pic3_role"], vals["video1_role"], vals["audio1_role"]] == ["style reference", "editing source", "reference"]
+
+
+def options_file():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "prompt_options.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+CFG_NOTE = ("ComfyUI reads prompt_options.json from the node folder. Edit that file and reopen the editor; "
+            "changes typed here would not reach the queued prompt.")
+
+
+def test_config_is_read_only_when_embedded(page, base):
+    conf = options_file()
+    conf["dialogue_format"] = "<d>[{lang}] {line}</d>"  # the node's own file, not the sample built into the page
+    st = talk("i2va")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": conf})
+    plain = fr.evaluate("last.plain")
+    assert "<d>[English] Over here.</d>" in plain
+    frame.locator("#tabs button[data-t=opts]").click()
+    assert json.loads(fr.evaluate("$('cfg').value")) == conf  # it shows what ComfyUI reads
+    assert fr.evaluate("$('cfg').readOnly") is True
+    assert CFG_NOTE in frame.locator("#p_opts .note").inner_text()
+    acts = fr.evaluate("[...document.querySelectorAll('#p_opts .ch button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim())")
+    assert acts == ["Copy"], acts
+    other = json.dumps(dict(conf, dialogue_format="<d>CHANGED {line}</d>"))
+    same = lambda: fr.evaluate("[JSON.stringify(cfg), $('cfg').value, last.plain]")
+    before = same()
+    # typing and pasting
+    frame.locator("#cfg").click()
+    page.keyboard.press("Control+A")
+    page.keyboard.insert_text(other)
+    page.keyboard.type("x")
+    page.wait_for_timeout(700)  # past the 450 ms the page waits before it applies typed config
+    assert same() == before
+    # undo and redo in the box
+    page.keyboard.press("Control+Z")
+    page.keyboard.press("Control+Shift+Z")
+    page.wait_for_timeout(700)
+    assert same() == before
+    # the hidden buttons, pressed by a script
+    fr.evaluate("document.querySelectorAll('#p_opts .ch button').forEach(b=>{if(!b.getClientRects().length)b.click()})")
+    page.wait_for_timeout(700)
+    assert same() == before
+    # text put into the box by a script and announced as typing does not reach cfg either
+    fr.evaluate("o=>{$('cfg').value=o;$('cfg').dispatchEvent(new Event('input',{bubbles:true}));onCfg()}", other)
+    page.wait_for_timeout(700)
+    assert fr.evaluate("[JSON.stringify(cfg), last.plain]") == [before[0], before[2]]
+    assert fr.evaluate("last.plain") == plain and "CHANGED" not in plain
+    assert fr.evaluate("$('err').textContent") == ""
+
+
+def test_config_still_editable_standalone(page, base):
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    page.click("#tabs button[data-t=opts]")
+    assert page.evaluate("$('cfg').readOnly") is False
+    assert "Edit it here and the dropdowns rebuild" in page.inner_text("#p_opts .note")
+    acts = page.evaluate("[...document.querySelectorAll('#p_opts .ch button')].filter(b=>b.getClientRects().length).map(b=>b.textContent.trim())")
+    assert acts == ["Tidy", "Copy", "Sample"], acts
+    conf = options_file()
+    conf["fields"]["setting"] = ["on the far side of the moon"]
+    page.fill("#cfg", json.dumps(conf))
+    page.wait_for_function("cfg.fields.setting.length===1")
+    assert page.evaluate("[...$('s1_setting').options].map(o=>o.value)")[:2] == ["(as in the picture)", "on the far side of the moon"]
+    page.evaluate("$('s1_setting').value='on the far side of the moon';render()")
+    assert "on the far side of the moon" in page.evaluate("last.plain")
+    page.locator("#p_opts .ch button", has_text="Tidy").click()
+    assert page.evaluate("$('cfg').value") == json.dumps(conf, indent=2, ensure_ascii=False)
+    page.locator("#p_opts .ch button", has_text="Sample").click()
+    page.wait_for_function("cfg.fields.setting.length>1")
+    assert "far side of the moon" not in page.evaluate("$('cfg').value")
+
+
+def test_reference_video_trim_note(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    frame.locator("#tabs button[data-t=refs]").click()
+    assert shown(fr, ["vidTrim"]) == []  # no video plugged in: nothing to say yet
+    fr.evaluate("setRefCount('videos',1);render()")
+    note = "ComfyUI uses only the first %s s of each reference video (the clip length), cut down to 17k+5 frames."
+    assert card_text(fr, "#vidTrim") == note % "5.17"
+    assert note % "5.17" in card_text(fr, "#vidCard")
+    frame.locator("#tabs button[data-t=clip]").click()
+    frame.locator("#lenSeg button", has_text="10s").click()
+    assert fr.evaluate("$('vidTrim').textContent") == note % "10.13"
+    fr.evaluate("setMode('i2va')")
+    assert shown(fr, ["vidTrim", "vidCard"]) == []
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

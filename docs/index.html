@@ -808,9 +808,11 @@ function buildChrome(){
   $("modes").replaceChildren(...MODES.map(([m,name],k)=>h("button",{type:"button",class:"mc",data:{m},title:`${name} (${k+1})`,onclick:()=>setMode(m)},h("span",{class:"ic"},svg("m_"+m)),h("span",{style:"min-width:0"},h("b",{},name),h("code",{},m)))));
   $("tabs").replaceChildren(...TABS.map(([id,l])=>h("button",{type:"button",class:ui.tab===id?"on":"",data:{t:id},onclick:()=>setTab(id)},l,h("span",{class:"dot",hidden:true}))));
   const po=h("div",{class:"panel"+(ui.tab==="opts"?" on":""),id:"p_opts"},
-    note("","This is prompt_options.json from the node. Edit it here and the dropdowns rebuild, like pressing R in ComfyUI. Copy it back into the node folder to keep the changes."),
-    card("prompt_options.json",[h("button",{type:"button",class:"mini",onclick:()=>{try{$("cfg").value=JSON.stringify(JSON.parse($("cfg").value),null,2)}catch(e){}}},"Tidy"),h("button",{type:"button",class:"mini",onclick:()=>copyText($("cfg").value,"Config copied")},svg("copy"),"Copy"),h("button",{type:"button",class:"mini",onclick:()=>{$("cfg").value=JSON.stringify(DEF,null,2);onCfg()}},svg("reset"),"Sample")],
-      h("textarea",{id:"cfg",spellcheck:false,oninput:()=>{clearTimeout(onCfg._t);onCfg._t=setTimeout(onCfg,450)}}),h("div",{class:"hint",id:"err",style:"color:var(--err)"})));
+    /* Inside ComfyUI the node reads the options file itself, so a config typed here would change the preview and not the queued
+       prompt: there the box is read-only, Tidy and Sample are hidden and onCfg() does nothing. The stand-alone page keeps editing. */
+    note("",EMBED?"ComfyUI reads prompt_options.json from the node folder. Edit that file and reopen the editor; changes typed here would not reach the queued prompt.":"This is prompt_options.json from the node. Edit it here and the dropdowns rebuild, like pressing R in ComfyUI. Copy it back into the node folder to keep the changes."),
+    card("prompt_options.json",[h("button",{type:"button",class:"mini",hidden:EMBED,onclick:()=>{if(EMBED)return;try{$("cfg").value=JSON.stringify(JSON.parse($("cfg").value),null,2)}catch(e){}}},"Tidy"),h("button",{type:"button",class:"mini",onclick:()=>copyText($("cfg").value,"Config copied")},svg("copy"),"Copy"),h("button",{type:"button",class:"mini",hidden:EMBED,onclick:()=>{if(EMBED)return;$("cfg").value=JSON.stringify(DEF,null,2);onCfg()}},svg("reset"),"Sample")],
+      h("textarea",{id:"cfg",spellcheck:false,readOnly:EMBED,oninput:()=>{clearTimeout(onCfg._t);onCfg._t=setTimeout(onCfg,450)}}),h("div",{class:"hint",id:"err",style:"color:var(--err)"})));
   $("panels").append(po);$("cfg").value=JSON.stringify(cfg,null,2);
   $("copyKbd").textContent=MAC?"\u2318\u21b5":"Ctrl \u21b5";
   seg($("viewSeg"),[["fmt","Formatted"],["plain","Plain"]],()=>ui.view,x=>{ui.view=x;paintOutput(last)});
@@ -835,23 +837,24 @@ function build(){
   const cnt=(k,label)=>{const f=sel("cnt_"+k,upto(REF_MAX[k]+1,x=>String(x-1)),label,{onchange:()=>setRefCount(k,v("cnt_"+k))});f.querySelector("select").dataset.nosave="1";return f};
   const cc=card("Plugged into the reference node",[],h("div",{class:"grid"},cnt("pics","Pictures"),cnt("videos","Videos"),cnt("audios","Audio files")),
     h("div",{class:"hint"},"For MiniMax H3 Reference to Video. Each card shows its socket. The node numbers what is connected in order, so fill the sockets from 0 up with no gaps."));cc.id="cntCard";
-  const pg=h("div",{class:"pg"});
+  const pg=h("div",{class:"pg",id:"picGrid"});
   for(const n of range(NP)){
     const fi=h("input",{type:"file",accept:"image/*",hidden:true});
     const dz=h("div",{class:"drop",tabIndex:0,role:"button","aria-label":`Preview an image for Picture ${n}`},h("div",{class:"dzt"},svg("upload"),h("span",{},"Drop an image or click to preview")));
     const setImg=f=>{if(!f||!f.type.startsWith("image/"))return;dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());const rm=h("button",{type:"button",class:"rm",title:"Remove",onclick:e=>{e.stopPropagation();dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());fi.value="";dz.classList.remove("has")}},svg("x"));dz.append(h("img",{src:URL.createObjectURL(f),alt:f.name}),rm,h("div",{class:"fn"},f.name));dz.classList.add("has")};
     fi.onchange=()=>setImg(fi.files[0]);dz.onclick=()=>fi.click();dz.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fi.click()}};
     dz.ondragover=e=>{e.preventDefault();dz.classList.add("hov")};dz.ondragleave=()=>dz.classList.remove("hov");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("hov");setImg(e.dataTransfer.files[0])};
-    pg.append(h("div",{class:"card",id:"picCard"+n},h("div",{class:"ch"},h("h3",{},`<Picture ${n}>`),h("span",{class:"sp"}),h("span",{class:"pill off",id:"picUse"+n})),dz,fi,sel(`pic${n}_role`,PIC_ROLES,"role")));
+    pg.append(h("div",{class:"card",id:"picCard"+n},h("div",{class:"ch"},h("h3",{},`<Picture ${n}>`),h("span",{class:"sp"}),h("span",{class:"pill off",id:"picUse"+n})),dz,fi,h("div",{class:"hint",id:"picWho"+n,style:"margin-top:0",hidden:true}),sel(`pic${n}_role`,PIC_ROLES,"role")));
   }
   const vc=card("Videos",[],h("div",{class:"hint",id:"vidNone",style:"margin-top:0"},"No videos plugged in. Raise Videos above to add one (Load Video, then Get Video Components)."),
     ...range(NV).map(k=>h("div",{class:"rrow",id:"vidRow"+k},h("div",{class:"rh"},h("b",{},`<Video ${k}>`),h("span",{class:"sock",id:"vidSock"+k})),
-      h("div",{class:"grid"},sel(`video${k}_role`,VID,"role"),sel(`video${k}_soundtrack`,SOUNDTRACK,"its soundtrack")))));vc.id="vidCard";
+      h("div",{class:"grid"},sel(`video${k}_role`,VID,"role"),sel(`video${k}_soundtrack`,SOUNDTRACK,"its soundtrack")))),
+    h("div",{class:"hint",id:"vidTrim",hidden:true}));vc.id="vidCard";
   const ac=card("Audio files",[],h("div",{class:"hint",id:"audNone",style:"margin-top:0"},"No audio files plugged in. Raise Audio files above to add one (Load Audio)."),
     ...range(NA).map(a=>h("div",{class:"rrow",id:"audRow"+a},h("div",{class:"rh"},h("b",{id:"audLab"+a}),h("span",{class:"sock"},`ref_audio_${a-1}`)),
       h("div",{class:"grid"},sel(`audio${a}_role`,AUD,"retention")))));ac.id="audCard";
   const tk=card("Task type",[],h("div",{class:"grid"},sel("task_1",TASKS,"task"),sel("task_2",["(none)"].concat(TASKS),"combined with")),h("div",{class:"hint"},"Becomes the bracketed prefix of the summary line."));tk.id="taskCard";
-  pr.append(cc,pg,vc,ac,tk,h("div",{class:"hint"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
+  pr.append(cc,pg,vc,ac,tk,h("div",{class:"hint",id:"refFoot"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
   /* subjects */
   const psb=mkp("subjects");
   psb.append(note("","Define each subject once. Its first appearance is described in full, and later shots use a short reference. A position tells two similar people apart. In image modes, a source of Picture 1 (or Picture 2 in first + last) means the subject is already in that picture; retention only matters in Full reference mode."),
@@ -975,6 +978,7 @@ function compose(){
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
     short=j=>["the",strip(v(`subj${j}_identity`)),posOf(j)].filter(Boolean).join(" ");
+  const inPic={};for(const k of fp)inPic[k]=slots.filter(j=>picOf(j)===k);  // the References tab lists them on each picture's card
   /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
   const nameOf=j=>{if(ref)return[`<Subject ${lab[j]}>`,false];if(intro.has(j))return[short(j),false];intro.add(j);
     const id=strip(v(`subj${j}_identity`)),pos=posOf(j),k=picOf(j);
@@ -1053,7 +1057,7 @@ function compose(){
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh};
+  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic};
 }
 
 /* ---------- painting ---------- */
@@ -1085,18 +1089,24 @@ function render(){
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
   $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(LEN_WIRED?" This node's length input is connected, so the clip length comes from there; shot cut times are placed for the length set here.":"");
   $("customLenRow").hidden=ui.lenMode!=="custom";const cust=!ASPECTS[v("aspect")];$("cwF").hidden=!cust;$("chF").hidden=!cust;
-  const fr=FRAMES[mode],u=Object.keys(fr).map(Number),vis=Math.max(refs.pics,0,...u),L=refLabels();
-  for(const p of range(NP)){const on=ref?inUse(`pic${p}_role`):!!fr[p],pl=$("picUse"+p);$("picCard"+p).hidden=p>vis;
+  /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
+     frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
+  const fr=FRAMES[mode],u=Object.keys(fr).map(Number),L=refLabels();
+  for(const p of range(NP)){const on=ref?inUse(`pic${p}_role`):!!fr[p],pl=$("picUse"+p);$("picCard"+p).hidden=ref?p>refs.pics:!fr[p];
     pl.textContent=ref?`ref_image_${p-1}`:fr[p]||"not used in "+mode;pl.title=ref?`Plug this picture into ref_image_${p-1}`:fr[p]?`Plug this picture into ${fr[p]}`:"";
-    pl.className="pill"+(on?"":" off");$("picCard"+p).classList.toggle("dim",!ref&&!fr[p]);$(`f_pic${p}_role`).classList.toggle("dim",!ref)}
+    pl.className="pill"+(on?"":" off");$(`f_pic${p}_role`).hidden=!ref}
+  $("picGrid").hidden=!ref&&!u.length;$("refFoot").hidden=!ref&&!u.length;
   for(const k of range(NV)){$("vidRow"+k).hidden=k>refs.videos;const st=v(`video${k}_soundtrack`);
     $("vidSock"+k).textContent=`ref_video_${k-1} \u00b7 `+(!inUse(`video${k}_role`)?"unused":L.st[k]?`ref_video_audio_${k-1} \u2192 <Audio ${L.st[k]}>`:st==="(none)"?`leave ref_video_audio_${k-1} empty`:"")}
   for(const a of range(NA)){$("audRow"+a).hidden=a>refs.audios;$("audLab"+a).textContent=`<Audio ${L.au[a]||L.next(a)}>`}
   $("vidNone").hidden=refs.videos>0;$("audNone").hidden=refs.audios>0;
-  for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).classList.toggle("dim",!ref);
-  $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. Roles only apply in Full reference.`:"Text only uses no pictures. Switch mode at the top to use references.";
+  $("vidTrim").hidden=refs.videos<1;$("vidTrim").textContent=`ComfyUI uses only the first ${dur.toFixed(2)} s of each reference video (the clip length), cut down to 17k+5 frames.`;
+  for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
+  $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Subjects tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(cfg.max_shots))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=compose();last=r;paintOutput(r);
+  for(const p of range(NP)){const e=$("picWho"+p),who=r.inPic[p];e.hidden=!who;  // set with textContent: an identity can come from a hand-edited options file
+    if(who)e.textContent=who.length?"People in this picture: "+who.map(j=>`Subject ${j}${SEP}${strip(v(`subj${j}_identity`))}`).join(", "):"Nobody is tied to this picture yet."}
   $("warns").replaceChildren(...r.W.map(([tab,m,kind])=>h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m))));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
   $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other presets keep a similar pixel count.`;
@@ -1145,7 +1155,8 @@ function shuffleCore(scope){
 function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${locks.size} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
-function onCfg(){try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();FRESH=getState().vals;setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
+function onCfg(){if(EMBED){$("cfg").value=JSON.stringify(cfg,null,2);return}  // read-only inside ComfyUI: the box always shows the node's file
+  try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();FRESH=getState().vals;setState(s);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
 
 /* ---------- drawer: batch, presets, history, shortcuts ---------- */
 function openDrawer(t){ui.dtab=t;$("drawer").classList.add("on");$("scrim").classList.add("on");paintDrawer();setTimeout(()=>$("dclose").focus(),50)}
