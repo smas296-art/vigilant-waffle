@@ -114,6 +114,25 @@ def test_reserved_keys_and_bad_vary_are_ignored():
     assert noisy[:6] == base[:6]
 
 
+def test_own_is_ignored():
+    """The editor's list of fields set by hand ("own") and its camera chips are the editor's business: the node reads
+    the concrete values only, whatever those keys hold."""
+    vals = {"subj1_identity": WOMAN, "s1_motion": "push in", "s1_amp": "small", "s1_speed": "slow", "s2_composition": "close-up"}
+    for wording in (2, None):
+        extra = {} if wording is None else {"wording": wording}
+        base = run(st(vals, {"shots": 2}, vary=["s1_weather"], **extra), seed=3)
+        assert "The camera slowly pushes in by a small amount." in base[0] and "cuts to a close-up" in base[0], base[0]
+        for own in (["s1_motion", "s2_composition"], ["s1_weather", "s1_lighting", "subj1_attire", "nope", 7, None], "s1_weather", {"s1_weather": 1}, 5, None):
+            for chips in ({}, {"mount": "drone", "coverage": "stay wide", "tempo": "chaotic"}, {"mount": 5, "coverage": None, "tempo": ["x"]}):
+                out = run(st({**vals, **chips}, {"shots": 2}, vary=["s1_weather"], own=own, **extra), seed=3)
+                assert out == base, (wording, own, chips, out[0], out[3], out[6])
+        assert "s1_weather" in base[3] and "s1_lighting" not in base[3], base[3]  # "own" marks nothing to vary
+    # the chips never reach the classic build as inputs
+    assert [ui.map_id(k) for k in ("mount", "coverage", "tempo", "mus_tempo")] == [None, None, None, "mus_tempo"]
+    kw = ui.state_to_kwargs(st({**vals, "mount": "drone", "coverage": "stay wide", "tempo": "chaotic"}, own=["s1_motion"]), core.cfg(), 2)[3]
+    assert not {"mount", "coverage", "tempo", "own"} & set(kw), sorted(kw)
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

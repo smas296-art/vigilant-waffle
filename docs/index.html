@@ -176,6 +176,11 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .stab b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap}
 .stab span{font:11px var(--mono);color:var(--mut);white-space:nowrap}
 .stab .mini{padding:5px 6px;margin-right:3px}
+/* camera and cut chips; a field set by hand under a chip that would otherwise set it carries a dot */
+.camrow{margin-top:14px}.ch+input+input+input+.camrow{margin-top:0}
+.camrow>label{display:block;font-size:12px;color:var(--mut);font-weight:500;margin-bottom:5px}
+.camrow .hint{margin-top:6px}
+.f.own .fl label::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--lab);margin-left:6px;vertical-align:middle}
 .sis{display:grid;gap:8px;align-content:start;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px}
 .ln{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px;margin-bottom:8px}
 .ln[hidden]{display:none}
@@ -719,6 +724,70 @@ const oneLine=s=>String(s).replace(/[\r\n]/g,"");
    set to AS_PIC add no text (h3_core.AS_PIC). It is the editor's own first option there, never an options-file value, never drawn. */
 const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
 const picFields=()=>["s1_style"].concat(range(maxShots()).flatMap(i=>[`s${i}_composition`,`s${i}_setting`])).filter(id=>$(id));
+/* ---------- camera and cut chips, and the fields the user set by hand ----------
+   Three chips on the Clip tab set many fields at once. Mount: the camera move of every shot, in today's camera sentences and H3's
+   own motion words (which move goes with which mount is my choice). Coverage: the framing of each shot in use. Tempo: how many
+   shots and where they cut. `own` lists the fields the user set by hand: a chip never writes those. Every other governed field
+   always holds presetOf(id), which depends on the chips, the number of shots and the mode only, so the order of clicks does not
+   matter. The node never reads `own` or the chips: it gets the values. */
+const MOUNTS={tripod:["Tripod","static shot","(default)","(default)"],dolly:["Dolly","push in","small","slow"],handheld:["Handheld","shake slightly","(default)","(default)"],
+  steadicam:["Steadicam","tracking shot","(default)","slow"],crane:["Crane","pedestal up","(default)","slow"],drone:["Drone","arc shot","large","slow"]};
+const LADDER=["wide establishing shot","medium shot","close-up"];
+/* coverage -> the framing of shot i of n (values of fields.composition) */
+const COVERAGES={"wide to close":["Wide to close",(i,n)=>n<2?LADDER[1]:LADDER[Math.floor((i-1)*2/(n-1)+0.5)]],"stay wide":["Stay wide",()=>LADDER[0]],"stay close":["Stay close",()=>LADDER[2]],
+  "over the shoulder":["Over the shoulder",(i,n)=>i===1&&n>1?"medium shot":"over-the-shoulder shot"],"low and high":["Low and high",i=>i%2?"low-angle shot":"high-angle shot"]};
+/* tempo -> where shots 2.. start, as saved proportions; Custom leaves shots and cuts alone */
+const TEMPOS={"single take":["Single take",[]],calm:["Calm",["0.5000"]],dynamic:["Dynamic",["0.3333","0.6667"]],chaotic:["Chaotic",["0.2000","0.3500","0.6000","0.7500"]],custom:["Custom",null]};
+let own=new Set();
+const GOV=/^s([0-9]+)_(style|composition|setting|motion|amp|speed)$/,CAMK=["motion","amp","speed"];  // the fields a preset can set
+const govIds=()=>Object.keys(FRESH).filter(id=>GOV.test(id));
+/* a shot's camera move, amplitude and speed are one choice: one of them set by hand keeps all three */
+const owned=id=>{const m=id.match(GOV);return m&&CAMK.includes(m[2])?CAMK.some(k=>own.has(`s${m[1]}_${k}`)):own.has(id)};
+const mountNow=()=>{const x=v("mount");return has(MOUNTS,x)?x:""},coverNow=()=>{const x=v("coverage");return has(COVERAGES,x)?x:""},tempoNow=()=>{const x=v("tempo");return has(TEMPOS,x)?x:"custom"};
+/* What a governed field holds when it is not the user's, from the chips, the number of shots and the mode alone. undefined: leave it
+   as it is (the framing a coverage asks for is not in a hand-edited options file). */
+function presetOf(id){const m=id.match(GOV);if(!m)return;const i=+m[1],k=m[2],pic=!!FRAME_PICS[ui.mode];
+  if(CAMK.includes(k)){const mt=mountNow();return mt?MOUNTS[mt][1+CAMK.indexOf(k)]:FRESH[id]}
+  if(k==="composition"){const c=coverNow();
+    if(c&&i<=ui.shots&&!(pic&&i===1)){const x=COVERAGES[c][1](i,ui.shots);return pairs(cfg.fields.composition).some(o=>o[0]===x)?x:undefined}}  // in a picture mode shot 1 is left to the picture
+  return pic?AS_PIC:FRESH[id]}
+/* the shots and cuts a tempo asks for; with fewer shots on offer, as many as there are, evenly spaced. null for Custom. */
+function tempoPlan(){const c=TEMPOS[tempoNow()][1];if(!c)return null;const n=Math.min(c.length+1,maxShots());return{n,cuts:range(n).slice(1).map(i=>n===c.length+1?c[i-2]:"")}}
+/* Recompute everything the presets govern. Run after a chip, the number of shots or the mode changed. It reads no earlier value
+   of a governed field (the comparison only saves a write). */
+function applyPresets(){const tp=tempoPlan();
+  if(tp){if(ui.shots!==tp.n)setShots(tp.n);tp.cuts.forEach((c,q)=>{$(`s${q+2}_cutp`).value=c})}
+  for(const id of govIds()){if(owned(id))continue;const x=presetOf(id);if(x!==undefined&&v(id)!==x)putVal(id,x)}}
+/* Keep the rule "not the user's = the preset's value" true for whatever is on the page: a governed field that holds something
+   else was set by the user, a shuffle or a loaded state, so it is theirs; a tempo whose shots or cuts were changed is Custom; a
+   chip value the editor does not know is no chip. Runs in render() and before every step that changes chips, shots or mode. */
+function syncOwn(){if($("mount").value!==mountNow())$("mount").value="";if($("coverage").value!==coverNow())$("coverage").value="";
+  const tp=tempoPlan();if($("tempo").value!==tempoNow()||(tp&&(ui.shots!==tp.n||tp.cuts.some((c,q)=>v(`s${q+2}_cutp`)!==c))))$("tempo").value="custom";
+  for(const id of govIds()){if(owned(id))continue;const x=presetOf(id);if(x!==undefined&&v(id)!==x)own.add(id)}}
+const copyOwn=(from,to)=>{if(!GOV.test(to))return;own.has(from)?own.add(to):own.delete(to)};
+/* marks (per-run dice, own) after shot i was removed: its own go, except on a field the next shot has no counterpart for (the
+   look, which only shot 1 has); those of later shots move down one */
+const renumber=(set,i,max)=>new Set([...set].flatMap(id=>{const m=id.match(/^s(\d+)_(.+)$/);if(!m||+m[1]<i)return[id];
+  if(+m[1]===i)return i<max&&!$(`s${i+1}_${m[2]}`)?[id]:[];
+  const to=`s${m[1]-1}_${m[2]}`;return $(to)?[to]:[]}));
+function pickChip(id,val,toggle){commit();$(id).value=toggle&&v(id)===val?"":val;applyPresets();paintSegs();showShot();render()}
+/* Reset: the chips that are set take back the fields the user set by hand */
+function resetCam(){commit();const m=mountNow(),c=coverNow();
+  for(const id of govIds()){const k=id.match(GOV)[2];if((m&&CAMK.includes(k))||(c&&k==="composition"))own.delete(id)}
+  applyPresets();render();toast("Camera and framing follow the chips again","reset")}
+function paintCam(){
+  for(const[el,get]of[["mountSeg",mountNow],["coverageSeg",coverNow],["tempoSeg",tempoNow]])for(const b of $(el).children){const on=b.dataset.v===get();b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))}
+  const n=ui.shots,m=mountNow(),c=coverNow(),pic=!!FRAME_PICS[ui.mode],list=a=>a.length?" "+a.join(" \u00b7 ")+".":"";let dots=0;
+  for(const id of govIds()){const g=id.match(GOV),on=owned(id)&&((!!m&&CAMK.includes(g[2]))||(!!c&&g[2]==="composition"&&+g[1]<=n));if(on)dots++;const f=$("f_"+id);f.classList.toggle("own",on);f.title=on?"Set by hand: the chips on the Clip tab leave this field alone. Reset there hands it back.":""}
+  $("camReset").hidden=!dots;
+  if(m){const hand=range(n).filter(i=>CAMK.some((k,q)=>v(`s${i}_${k}`)!==MOUNTS[m][1+q]));
+    $("mountInfo").textContent=`Applied to ${n-hand.length} of ${n} shots: ${cam(MOUNTS[m][1],MOUNTS[m][2],MOUNTS[m][3])}`+list(hand.map(i=>`Shot ${i}: set by hand`))}
+  else $("mountInfo").textContent="Each mount writes one of H3's own camera moves into every shot. A move picked on a shot's own card is kept.";
+  if(c){const why=range(n).map(i=>{const id=`s${i}_composition`,x=COVERAGES[c][1](i,n);
+      return v(id)===x?"":owned(id)?`Shot ${i}: set by hand`:presetOf(id)===undefined?`Shot ${i}: "${x}" isn't in prompt_options.json`:pic&&i===1?"Shot 1: left to the picture":`Shot ${i}: kept`}).filter(Boolean);
+    $("coverageInfo").textContent=`Applied to ${n-why.length} of ${n} shots.`+list(why)}
+  else $("coverageInfo").textContent="Sets the framing of each shot in use. A framing picked on a shot's own card is kept.";
+  const tp=tempoPlan();$("tempoInfo").textContent=tp?`${tp.n===1?"1 shot":tp.n+" shots"}${tp.cuts.some(Boolean)?", cut at "+tp.cuts.map(x=>Math.round(x*100)+"%").join(", ")+" of the clip":tp.n>1?", evenly spaced":""}. Moving a cut or changing the number of shots switches to Custom.`:"Custom: shots and cuts stay as you set them."}
 /* h3_core.onscreen_options: what on-screen text is shown on; ["a sign"] for an older options file without "onscreen_text" */
 const ostOpts=()=>{const x=cfg.onscreen_text,o=(Array.isArray(x)?x:x&&typeof x==="object"?Object.keys(x):[]).filter(a=>typeof a==="string"&&a);return o.length?o:["a sign"]};
 /* h3_core.onscreen_sentence: 'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks. */
@@ -805,7 +874,7 @@ async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(
 /* ---------- form widgets ---------- */
 function sel(id,opts,label,o={}){
   const list=pairs(opts);
-  const s=h("select",{id,onchange:()=>{o.onchange&&o.onchange();render()}});
+  const s=h("select",{id,onchange:()=>{if(GOV.test(id))own.add(id);o.onchange&&o.onchange();render()}});  // a governed field changed by hand is the user's from now on
   const groups=new Map();
   for(const[x,w]of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x,data:{w}},it))}else s.append(h("option",{value:x,data:{w}},x===""?"(none)":x))}
   if(o.def!=null)s.value=o.def;
@@ -888,6 +957,10 @@ function build(){
       h("div",{id:"refsizeRow",style:"margin-top:12px"},h("div",{class:"fl"},h("label",{},"reference pictures (the H3 node's ref_image_size)")),h("div",{class:"seg sm",id:"refsizeSeg"})),
       h("div",{class:"hint",id:"sizeInfo"})),
     card("Style embedding",[],txt("emb","embedding name (file name, no extension)",false,"","e.g. film_grain"),h("div",{class:"hint"},"Added as embedding:name at the start of Shot 1. Put the file in ComfyUI/models/embeddings/. In the node this is a dropdown of the embeddings you have installed.")),
+    card("Camera and cut",[h("button",{type:"button",class:"mini",id:"camReset",hidden:true,title:"The chips take back the camera moves and framings set by hand",onclick:resetCam},svg("reset"),"Reset")],
+      ...[["mount",""],["coverage",""],["tempo","custom"]].map(([id,value])=>h("input",{type:"hidden",id,value})),
+      ...[["mount","Camera mount",MOUNTS,true],["coverage","Coverage \u00b7 how the shots are framed",COVERAGES,true],["tempo","Tempo \u00b7 how many shots and where they cut",TEMPOS,false]].map(([id,label,T,toggle])=>
+        h("div",{class:"camrow"},h("label",{},label),h("div",{class:"seg",id:id+"Seg"},...Object.entries(T).map(([val,[lab]])=>h("button",{type:"button",data:{v:val},onclick:()=>pickChip(id,val,toggle)},lab))),h("div",{class:"hint",id:id+"Info"})))),
     card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Drag the markers on the cut strip above to set where each shot starts. Add or remove a single shot on the Shots tab.")));
   /* references */
   const pr=mkp("refs");pr.append(note("refNote"));
@@ -936,7 +1009,7 @@ function build(){
     f.querySelector("option").dataset.aspic="1";return f};
   for(const i of range(maxShots())){
     const acts=[];
-    if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>copyVal(`s${i-1}_${k}`,`s${i}_${k}`));render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
+    if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>{copyVal(`s${i-1}_${k}`,`s${i}_${k}`);copyOwn(`s${i-1}_${k}`,`s${i}_${k}`)});render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
     acts.push(dice());
     const c=card(`Shot ${i}`,acts,
       h("div",{class:"sec",style:"margin-top:0"},"Framing and camera"),
@@ -998,24 +1071,26 @@ function paintLen(){
     h("span",{class:"seg"},...items.filter(x=>x[0]>362).map(btn),btn(["custom","Custom"])))}
 function paintSegs(){
   paintLen();
-  seg($("shotSeg"),range(maxShots()).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
-    /* An added shot starts in the place and conditions of the one before. A shot that was already in use since this state was
-       loaded is left alone, and so is any field that no longer holds its default (or the AS_PIC a picture mode put there):
-       lowering the count and raising it again loses nothing. */
-    for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);
-      if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode]))copyVal(`s${i-1}_${k}`,id)}
-    seenShots=Math.max(seenShots,x);
-    fixCuts();showShot();render()});
+  seg($("shotSeg"),range(maxShots()).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{commit();$("tempo").value="custom";setShots(x);applyPresets();showShot();render()});
 }
+/* Use x shots. An added shot starts in the place and conditions of the one before. A shot that was already in use since this
+   state was loaded is left alone, and so is any field that no longer holds its default (or the AS_PIC a picture mode put there):
+   lowering the count and raising it again loses nothing. */
+function setShots(x){const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
+  for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);
+    if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode])){copyVal(`s${i-1}_${k}`,id);copyOwn(`s${i-1}_${k}`,id)}}
+  seenShots=Math.max(seenShots,x);fixCuts()}
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
 /* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
 function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
   if(![...b.options].some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value)}
   b.value=a.value}
-/* Into a picture mode: look, framing and place still at their defaults become AS_PIC. Out of one: AS_PIC goes back to the default. One undo step. */
-function setMode(m){const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
-  if(was!==now)for(const id of picFields()){const e=$(id),d=FRESH[id]??"";if(now){if(e.value===d)e.value=AS_PIC}else if(e.value===AS_PIC)e.value=d}
-  render()}
+/* Into a picture mode: look, framing and place that are not the user's (never picked, and not from a loaded state) become AS_PIC.
+   Out of one: they go back to the default or to what the chips say, and so does an AS_PIC the user picked, which only means
+   something with a picture. A field the user set is otherwise never touched, also when it holds the default. One undo step. */
+function setMode(m){commit();const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
+  if(was&&!now)for(const id of picFields())if(v(id)===AS_PIC)own.delete(id);
+  applyPresets();render()}
 function showShot(){for(const i of range(maxShots())){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
 /* ---------- shot tabs: add and remove single shots ---------- */
 let stKey="";
@@ -1038,21 +1113,20 @@ function resetShot(i){const pf=FRAME_PICS[ui.mode]?picFields():[];for(const id o
 function writeCuts(){const n=ui.shots;for(let i=2;i<=n;i++)$(`s${i}_cutp`).value=cutpText(cutpOf(v(`s${i}_cutp`),i,n))}
 /* A new last shot: it takes the second half of the last one (the new cut is halfway between the last cut and the end), starts in
    the place and conditions of the shot before, and is otherwise empty, whatever its fields held. One undo step. */
-function addShot(){const n=ui.shots;if(n>=maxShots())return;commit();writeCuts();
+function addShot(){const n=ui.shots;if(n>=maxShots())return;commit();writeCuts();  // (a tempo's cuts are written down already)
   resetShot(n+1);for(const k of INHERIT)copyVal(`s${n}_${k}`,`s${n+1}_${k}`);
   $(`s${n+1}_cutp`).value=cutpText(((n>1?cutpOf(v(`s${n}_cutp`),n,n):0)+1)/2);
-  locks=new Set([...locks].filter(id=>!id.startsWith(`s${n+1}_`)));
-  ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);syncLines();paintLocks();paintSegs();showShot();render()}
+  locks=new Set([...locks].filter(id=>!id.startsWith(`s${n+1}_`)));own=new Set([...own].filter(id=>!id.startsWith(`s${n+1}_`)));
+  for(const k of INHERIT)copyOwn(`s${n}_${k}`,`s${n+1}_${k}`);
+  $("tempo").value="custom";ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);applyPresets();syncLines();paintLocks();paintSegs();showShot();render()}
 /* Remove shot i: later shots move down one index with all their fields (a field only shot 1 has, the look, stays), the freed last
    index becomes a new shot again, and the per-run marks are renumbered the same way. One undo step. */
 function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;commit();writeCuts();
   for(let k=i;k<max;k++)for(const id of shotIds(k)){const from=`s${k+1}_`+id.slice(`s${k}_`.length);if($(from))putVal(id,v(from))}
   resetShot(max);
-  locks=new Set([...locks].flatMap(id=>{const m=id.match(/^s(\d+)_(.+)$/);if(!m||+m[1]<i)return[id];
-    if(+m[1]===i)return i<max&&!$(`s${i+1}_${m[2]}`)?[id]:[];  // the removed shot's marks go, except on a field that stayed
-    const to=`s${m[1]-1}_${m[2]}`;return $(to)?[to]:[]}));
-  ui.shots=n-1;if(ui.shotTab>i)ui.shotTab--;if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=Math.max(seenShots-1,ui.shots);
-  syncLines();paintLocks();paintSegs();showShot();render();toast(`Shot ${i} removed \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"trash")}
+  locks=renumber(locks,i,max);own=renumber(own,i,max);
+  $("tempo").value="custom";ui.shots=n-1;if(ui.shotTab>i)ui.shotTab--;if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=Math.max(seenShots-1,ui.shots);
+  applyPresets();syncLines();paintLocks();paintSegs();showShot();render();toast(`Shot ${i} removed \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"trash")}
 
 /* ---------- cut strip ---------- */
 let tlKey="",tlEls={sg:[],hd:[]};
@@ -1061,7 +1135,7 @@ const cutps=()=>range(ui.shots).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,ui.shot
 const cutsNow=()=>cutTenths(ui.len,cutps());
 /* After the number of shots changed: cuts that are not in rising order go back to even spacing. */
 function fixCuts(){const p=cutps();if(p.every((x,k)=>x>(k?p[k-1]:0)))return;for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value=""}
-function autoSpace(){for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
+function autoSpace(){commit();$("tempo").value="custom";for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
 function drawTimeline(){
   const tl=$("tl");if(!tl)return;const n=ui.shots,dur=ui.len/24,c=[0].concat(cutsNow().map(x=>x/10));
   while(c.length<n)c.push(dur);  // only a length below the editor's shortest could leave a shot without a cut
@@ -1078,7 +1152,7 @@ function drawTimeline(){
    saved is the proportion of the clip, which prints the same tenth at this length. */
 function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),frames=ui.len,dur=frames/24;
   const mv=ev=>{const c=cutsNow(),lo=(i>2?c[i-3]:0)+1,hi=(i<ui.shots?c[i-1]:Math.floor((frames*10-1)/24)+1)-1;
-    const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);render()};
+    const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);$("tempo").value="custom";render()};
   const up=()=>{hd.classList.remove("drag");hd.removeEventListener("pointermove",mv);hd.removeEventListener("pointerup",up);hd.removeEventListener("pointercancel",up)};
   hd.addEventListener("pointermove",mv);hd.addEventListener("pointerup",up);hd.addEventListener("pointercancel",up)}
 
@@ -1216,7 +1290,7 @@ function render(){
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
   $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"");
-  $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();
+  $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();syncOwn();paintCam();
   /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
      frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
   const fr=FRAMES[mode],u=Object.keys(fr).map(Number),L=refLabels();
@@ -1246,7 +1320,7 @@ function render(){
 }
 
 /* ---------- state, undo, shuffle ---------- */
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort()}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
@@ -1274,13 +1348,18 @@ function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assi
   for(const j of range(cfg.subjects.max_subjects)){set(`subj${j}_identity`,s.vals[`subj${j}_identity`]??"");filterSubj(j)}
   for(const[k,x]of Object.entries(s.vals))set(k,x);
   syncCounts();syncLines();
+  /* The fields the user set by hand. A state from before this list existed has none: there the look, framing and place it names
+     for the shots in use count as the user's, also where they equal the defaults, so a mode switch does not rewrite them. Then
+     render() adds every governed field that holds something else than the presets would put there (syncOwn), so nothing a state
+     brings is ever rewritten by opening it. */
+  own=new Set(Array.isArray(s.own)?s.own.filter(id=>typeof id==="string"&&GOV.test(id)&&$(id)):Object.keys(s.vals).filter(id=>{const m=id.match(GOV);return m&&!CAMK.includes(m[2])&&+m[1]<=ui.shots&&$(id)}));
   locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
 function pushSnap(){const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()}
 function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(pushSnap,300)}
 /* Before a step that changes many fields at once (add or remove a shot, a preset chip, a mode): note what is there now, so
    text typed a moment ago is its own undo step and is not lost with the step that follows. */
-function commit(){if(restoring||!hist.length)return;clearTimeout(snapT);pushSnap()}
+function commit(){syncOwn();if(restoring||!hist.length)return;clearTimeout(snapT);pushSnap()}
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}
@@ -1290,6 +1369,7 @@ function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC
 function shuffleCore(scope){
   const root=scope||$("panels");
   const sels=[...root.querySelectorAll("select[data-shuf]")].filter(s=>{if(fixedField(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)});
+  for(const s of sels)if(GOV.test(s.id))own.add(s.id);  // what a shuffle draws is the user's doing: no chip or mode switch takes it back
   sels.filter(s=>/^subj\d+_identity$/.test(s.id)).forEach(s=>{if(!(s.value||scope))return;const j=s.id.match(/\d+/)[0],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(id=>fixedField(id)&&v(id));rnd(s,keep?v(keep).split(SEP)[0]:"")});
   range(cfg.subjects.max_subjects).forEach(filterSubj);
   sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;rnd(s)});
@@ -1417,13 +1497,13 @@ function cleanState(st){
   if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
   if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
   return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),maxShots())},
-    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[]};
+    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null};
 }
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
   OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
-  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary})}
+  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own})}
   else{/* worked example so the output isn't empty */
     const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
     pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
@@ -1431,7 +1511,7 @@ function start(state){
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
 }
 /* ---------- embedded in ComfyUI: talk to the node by postMessage ---------- */
-function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort()}}
+function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own}}
 function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
 function saveToNode(){
   const st=stateForSave(),dur=(ui.len/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;

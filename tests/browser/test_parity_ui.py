@@ -35,6 +35,32 @@ CUTP = [["0.2000", "0.3500", "0.6000", "0.7500"], ["0.5000", "0.5000", "0.9000",
         ["0.1234", "0.4321", "0.5555", "0.9876"], ["0.0001", "0.0200", "0.0300", "0.6000"], ["0.9000", "0.1000", "0.2000", "0.3000"]]
 # a length or seconds input that says something else than the editor's own length (the editor cannot know it)
 # (5 frames, 0.21 s, is the shortest clip there is: it has room for three shots, so the four- and five-shot cases lose some)
+# the camera and cut chips, in turn (the first of each list is "not set"). A chip takes over the fields it governs unless the
+# case keeps them as the user's: the camera moves on every third case, the framings on cases 1, 5, 9 ...; and on every
+# fourth case shot 2's framing is set by hand, which a coverage must keep. A tempo sets the shots and cuts of its case.
+MOUNT = {"tripod": ("static shot", "(default)", "(default)", "The camera holds a static shot."),
+         "dolly": ("push in", "small", "slow", "The camera slowly pushes in by a small amount."),
+         "handheld": ("shake slightly", "(default)", "(default)", "The camera shakes slightly."),
+         "steadicam": ("tracking shot", "(default)", "slow", "The camera slowly tracks the subject."),
+         "crane": ("pedestal up", "(default)", "slow", "The camera slowly pedestals up."),
+         "drone": ("arc shot", "large", "slow", "The camera slowly moves in an arc around the subject by a large amount.")}
+MOUNTS = [""] + list(MOUNT)
+LADDER = ["wide establishing shot", "medium shot", "close-up"]
+COVER = {"wide to close": lambda i, n: LADDER[1] if n < 2 else LADDER[int((i - 1) * 2 / (n - 1) + 0.5)],
+         "stay wide": lambda i, n: LADDER[0], "stay close": lambda i, n: LADDER[2],
+         "over the shoulder": lambda i, n: "medium shot" if i == 1 and n > 1 else "over-the-shoulder shot",
+         "low and high": lambda i, n: "low-angle shot" if i % 2 else "high-angle shot"}
+COVERS = [""] + list(COVER)
+TEMPO = {"single take": [], "calm": ["0.5000"], "dynamic": ["0.3333", "0.6667"], "chaotic": ["0.2000", "0.3500", "0.6000", "0.7500"]}
+TEMPO_CASES = [t for t in range(N) if t % 7 < 5 and t % 3 == 1]  # not the cases wired to another length (those need their own shot counts)
+HAND = "aerial shot"
+
+
+def chips_of(t):
+    """-> (mount, coverage, tempo) of case t"""
+    return MOUNTS[t % 7], COVERS[t % 6], list(TEMPO)[TEMPO_CASES.index(t) % 4] if t in TEMPO_CASES else "custom"
+
+
 OTHER_LEN = [39, 5, 3, 481, 1, 700, 100, 5]
 OTHER_SEC = [0.2, 12.5, 0.1, 7, 2.0, 0.05, 3.21, 19.99]
 
@@ -101,6 +127,14 @@ def setup_js(t):
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
       {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
+      /* the chips. Everything set so far is the user's; then the chips of this case take over what they govern. */
+      own=new Set(govIds());
+      const [mount,coverage,tempo]={json.dumps(chips_of(t))};
+      $('mount').value=mount;$('coverage').value=coverage;$('tempo').value=tempo;
+      for(const id of govIds()){{const k=id.match(GOV)[2];
+        if((mount&&{t}%3!=2&&CAMK.includes(k))||(coverage&&{t}%4!=1&&k==='composition'))own.delete(id)}}
+      if({t}%4==0){{$('s2_composition').value={json.dumps(HAND)};own.add('s2_composition')}}
+      applyPresets(); paintSegs(); showShot();
       render(); }})()"""
 
 
@@ -176,6 +210,36 @@ def test_preview_equals_queued_prompt(page, base):
                             ("reference pictures at max", state["vals"]["refsize"] == "max")):
             seen[what] = seen.get(what, 0) + bool(there)
         assert "aspect" not in state["vals"] and not [k for k in state["vals"] if k.endswith("_cut")]
+        # the chips: saved as they were set, and the fields they govern hold exactly what the chips say
+        mount, cover, tempo = chips_of(t)
+        vals, n, pic = state["vals"], state["ui"]["shots"], state["ui"]["mode"] in core.FRAME_PICS
+        assert [vals["mount"], vals["coverage"], vals["tempo"]] == [mount, cover, tempo], (t, vals["mount"], vals["coverage"], vals["tempo"])
+        assert state["own"] == sorted(state["own"]) and all(isinstance(x, str) for x in state["own"])
+        cam_led, frame_led = bool(mount) and t % 3 != 2, bool(cover) and t % 4 != 1
+        if cam_led:
+            assert all([vals[f"s{i}_{k}"] for k in ("motion", "amp", "speed")] == list(MOUNT[mount][:3]) for i in range(1, 6)), (t, mount)
+            assert not [x for x in state["own"] if x.endswith(("_motion", "_amp", "_speed"))], state["own"]
+        want = [AS_PIC if pic and i == 1 else HAND if t % 4 == 0 and i == 2 else COVER[cover](i, n) for i in range(1, n + 1)] if frame_led else None
+        if frame_led:
+            assert [vals[f"s{i}_composition"] for i in range(1, n + 1)] == want, (t, cover, n, [vals[f"s{i}_composition"] for i in range(1, n + 1)])
+        if tempo != "custom":
+            assert n == len(TEMPO[tempo]) + 1 and [vals[f"s{i}_cutp"] for i in range(2, n + 1)] == TEMPO[tempo], (t, tempo, n)
+        parts = desc.split("[Shot ")[1:]
+        for name in MOUNT:
+            seen["mount: " + name] = seen.get("mount: " + name, 0) + bool(
+                cam_led and mount == name and all(x.count("The camera ") == 1 and MOUNT[name][3] in x for x in parts))
+        for name in COVER:
+            seen["coverage: " + name] = seen.get("coverage: " + name, 0) + bool(
+                frame_led and cover == name and len(parts) > 1 and all(
+                    (" the camera cuts to a" + ("n " if w[0] in "aeiou" else " ") + w + ": ") in x for w, x in list(zip(want, parts))[1:]))
+        for name in TEMPO:
+            seen["tempo: " + name] = seen.get("tempo: " + name, 0) + (tempo == name)
+        for what, there in (("a camera move kept from a mount", bool(mount) and not cam_led and any(k.endswith("_motion") for k in state["own"])),
+                            ("a framing set by hand, kept under a coverage", frame_led and t % 4 == 0 and len(parts) > 1 and f" an {HAND}: " in parts[1]),
+                            ("coverage leaves shot 1 to the picture", frame_led and pic and vals["s1_composition"] == AS_PIC and n > 1),
+                            ("framings kept from a coverage", bool(cover) and not frame_led and [vals[f"s{i}_composition"] for i in range(1, n + 1)]
+                             != [COVER[cover](i, n) for i in range(1, n + 1)])):
+            seen[what] = seen.get(what, 0) + bool(there)
         out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], **sock)
         # cut times: read back from the text, always in order and inside the real clip
         n, written = state["ui"]["shots"], desc.count("[Shot ")

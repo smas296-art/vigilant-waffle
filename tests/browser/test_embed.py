@@ -1202,6 +1202,7 @@ def saved_run(page, frame, n=1):
 
 def drag_cut(page, frame, k, where):
     """Drag the k-th handle of the cut strip to `where` (0..1 of the strip's width, or past its ends)."""
+    frame.locator("#tl").scroll_into_view_if_needed()  # the page may have scrolled to a card further down
     box, hd = frame.locator("#tl").bounding_box(), frame.locator("#tl .hd").nth(k).bounding_box()
     page.mouse.move(hd["x"] + hd["width"] / 2, hd["y"] + hd["height"] / 2)
     page.mouse.down()
@@ -1545,6 +1546,368 @@ def test_undo_keeps_text_typed_just_before_add_or_remove(page, base):
     page.wait_for_timeout(400)
     fr.evaluate("undo()")
     assert fr.evaluate("[ui.shots,v('s1_extra')]") == [2, ""]
+
+
+# ---- camera and cut chips (mount, coverage, tempo) and the list of fields the user set by hand ("own") ----
+MOUNTS = {"tripod": ("static shot", "(default)", "(default)", "The camera holds a static shot."),
+          "dolly": ("push in", "small", "slow", "The camera slowly pushes in by a small amount."),
+          "handheld": ("shake slightly", "(default)", "(default)", "The camera shakes slightly."),
+          "steadicam": ("tracking shot", "(default)", "slow", "The camera slowly tracks the subject."),
+          "crane": ("pedestal up", "(default)", "slow", "The camera slowly pedestals up."),
+          "drone": ("arc shot", "large", "slow", "The camera slowly moves in an arc around the subject by a large amount.")}
+WIDE, MED, CLOSE, OTS, LOW, HIGH = ("wide establishing shot", "medium shot", "close-up", "over-the-shoulder shot",
+                                    "low-angle shot", "high-angle shot")
+# coverage -> the framing of each shot, for 1, 2, 3 and 5 shots
+COVERAGE = {"wide to close": {1: [MED], 2: [WIDE, CLOSE], 3: [WIDE, MED, CLOSE], 5: [WIDE, MED, MED, CLOSE, CLOSE]},
+            "stay wide": {1: [WIDE], 2: [WIDE] * 2, 3: [WIDE] * 3, 5: [WIDE] * 5},
+            "stay close": {1: [CLOSE], 2: [CLOSE] * 2, 3: [CLOSE] * 3, 5: [CLOSE] * 5},
+            "over the shoulder": {1: [OTS], 2: [MED, OTS], 3: [MED, OTS, OTS], 5: [MED, OTS, OTS, OTS, OTS]},
+            "low and high": {1: [LOW], 2: [LOW, HIGH], 3: [LOW, HIGH, LOW], 5: [LOW, HIGH, LOW, HIGH, LOW]}}
+TEMPOS = {"single take": [], "calm": ["0.5000"], "dynamic": ["0.3333", "0.6667"], "chaotic": ["0.2000", "0.3500", "0.6000", "0.7500"]}
+BARE = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 3}, "vary": [],
+        "vals": {"subj1_identity": "human · woman"}}
+COMPS = "range(ui.shots).map(i=>v('s'+i+'_composition'))"
+CUTPS = "range(ui.shots).slice(1).map(i=>v('s'+i+'_cutp'))"
+
+
+def chip(frame, kind, value):
+    frame.locator(f"#{kind}Seg button[data-v='{value}']").click()
+
+
+def chips_on(fr):
+    return fr.evaluate("['mount','coverage','tempo'].map(k=>[...document.querySelectorAll('#'+k+'Seg button.on')].map(b=>b.dataset.v))")
+
+
+def test_mount_writes_camera_sentences(page, base):
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    assert fr.evaluate("[v('mount'),v('coverage'),v('tempo'),FRESH.mount,FRESH.coverage,FRESH.tempo]") == ["", "", "custom", "", "", "custom"]
+    assert fr.evaluate("[...document.querySelectorAll('#mountSeg button')].map(b=>b.dataset.v)") == list(MOUNTS)
+    assert fr.evaluate("!!$('mountSeg').closest('#p_clip')&&$('mountSeg').getClientRects().length>0")
+    assert chips_on(fr) == [[], [], ["custom"]] and "The camera" not in fr.evaluate("last.plain")
+    for q, (name, (motion, amp, speed, sentence)) in enumerate(MOUNTS.items()):
+        chip(frame, "mount", name)
+        assert fr.evaluate("v('mount')") == name and chips_on(fr)[0] == [name]
+        # every shot, the ones not in use too
+        assert fr.evaluate("range(maxShots()).map(i=>['motion','amp','speed'].map(k=>v('s'+i+'_'+k)))") == [[motion, amp, speed]] * 5, name
+        plain = fr.evaluate("last.plain")
+        shots = plain.split("description: ")[1].split("\n")[0].split("[Shot ")[1:]
+        assert len(shots) == 3 and all(x.count("The camera ") == 1 and (" " + sentence) in x for x in shots), (name, plain)
+        assert fr.evaluate("$('mountInfo').textContent").lower().startswith("applied to 3 of 3 shots"), fr.evaluate("$('mountInfo').textContent")
+        state, out = saved_run(page, frame, q + 1)
+        assert out[0] == plain and state["vals"]["mount"] == name and state["own"] == [], state["own"]
+    # one undo step per chip
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[v('mount'),v('s2_motion')]") == ["crane", "pedestal up"] and chips_on(fr)[0] == ["crane"]
+    fr.evaluate("redo()")
+    # the chip that is on, clicked again, is off: the camera fields go back to what a new shot holds
+    chip(frame, "mount", "drone")
+    assert fr.evaluate("[v('mount'),v('s1_motion'),v('s1_amp'),v('s3_speed')]") == ["", "(none)", "(default)", "(default)"]
+    assert "The camera" not in fr.evaluate("last.plain") and chips_on(fr)[0] == []
+    # a camera move picked by hand is kept, with its own amplitude and speed, whatever mount comes after
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotTab2").click()
+    frame.locator("#s2_motion").select_option("pan left")
+    frame.locator("#tabs button[data-t=clip]").click()
+    chip(frame, "mount", "dolly")
+    chip(frame, "mount", "drone")
+    assert fr.evaluate("['motion','amp','speed'].map(k=>v('s2_'+k))") == ["pan left", "(default)", "(default)"]
+    assert fr.evaluate("['motion','amp','speed'].map(k=>v('s3_'+k))") == ["arc shot", "large", "slow"]
+    assert "applied to 2 of 3 shots" in fr.evaluate("$('mountInfo').textContent").lower()
+    assert fr.evaluate("getState().own") == ["s2_motion"]
+    plain = fr.evaluate("last.plain")
+    assert plain.count("The camera pans left.") == 1 and plain.count(MOUNTS["drone"][3]) == 2, plain
+    assert saved_run(page, frame, 7)[1][0] == plain
+    # a mount name the editor does not know (a hand-edited state) is no mount
+    odd = json.loads(json.dumps(BARE))
+    odd["vals"].update(mount="gimbal", coverage=7, tempo="frantic")
+    frame, fr = open_embedded(page, base, {"state": odd, "embeddings": []})
+    assert fr.evaluate("[v('mount'),v('coverage'),v('tempo')]") == ["", "", "custom"] and fr.evaluate("last.plain") == node_run(odd)[0]
+
+
+def test_coverage_same_result_any_click_order(page, base):
+    import itertools
+    # each coverage, for every number of shots
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    assert fr.evaluate("[...document.querySelectorAll('#coverageSeg button')].map(b=>b.dataset.v)") == list(COVERAGE)
+    for name, by_n in COVERAGE.items():
+        chip(frame, "coverage", name)
+        for n, want in by_n.items():
+            frame.locator("#shotSeg button").nth(n - 1).click()
+            assert fr.evaluate(COMPS) == want, (name, n, fr.evaluate(COMPS))
+            assert n == 1 or (" the camera cuts to " + ("an " if want[1][0] in "aeiou" else "a ") + want[1] + ": ") in fr.evaluate("last.plain")
+        assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+    # the same clicks in any order give the same state, field for field
+    steps = {"coverage": lambda f: chip(f, "coverage", "wide to close"), "tempo": lambda f: chip(f, "tempo", "chaotic"),
+             "mount": lambda f: chip(f, "mount", "dolly"), "mode": lambda f: f.locator("#modes button[data-m=i2va]").click()}
+    seen = []
+    for order in list(itertools.permutations(steps))[::3]:  # 8 of the 24 orders, each step first at least once
+        frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+        for k in order:
+            steps[k](frame)
+        seen.append(fr.evaluate("JSON.stringify(getState())"))
+        assert seen[-1] == seen[0], order
+    st = json.loads(seen[0])
+    assert st["ui"]["shots"] == 5 and st["ui"]["mode"] == "i2va" and st["own"] == []
+    # in a picture mode coverage leaves shot 1 to the picture
+    assert [st["vals"][f"s{i}_composition"] for i in range(1, 6)] == [AS_PIC, MED, MED, CLOSE, CLOSE]
+    assert [st["vals"][f"s{i}_cutp"] for i in range(2, 6)] == TEMPOS["chaotic"] and st["vals"]["s4_motion"] == "push in"
+    assert "applied to 4 of 5 shots" in fr.evaluate("$('coverageInfo').textContent").lower()
+    assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+    # ... unless shot 1's framing was picked by hand; out of the picture mode shot 1 follows the chip again
+    frame.locator("#modes button[data-m=t2va]").click()
+    assert fr.evaluate(COMPS) == COVERAGE["wide to close"][5]
+    frame.locator("#modes button[data-m=l2va]").click()
+    assert fr.evaluate(COMPS)[0] == AS_PIC
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotTab1").click()
+    frame.locator("#s1_composition").select_option("aerial shot")
+    frame.locator("#tabs button[data-t=clip]").click()
+    chip(frame, "coverage", "stay close")
+    assert fr.evaluate(COMPS) == ["aerial shot"] + [CLOSE] * 4
+    # two different orders of coverage, shot count and a hand-set framing
+    a = fr.evaluate("JSON.stringify(getState())")
+    chip(frame, "tempo", "calm")
+    chip(frame, "coverage", "low and high")
+    chip(frame, "tempo", "chaotic")
+    chip(frame, "coverage", "stay close")
+    assert fr.evaluate("JSON.stringify(getState())") == a
+
+
+def test_user_framing_is_kept(page, base):
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    chip(frame, "coverage", "wide to close")
+    assert fr.evaluate(COMPS) == [WIDE, MED, CLOSE]
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotTab2").click()
+    frame.locator("#s2_composition").select_option("aerial shot")
+    assert fr.evaluate("getState().own") == ["s2_composition"]
+    assert fr.evaluate("$('f_s2_composition').classList.contains('own')") and not fr.evaluate("$('f_s3_composition').classList.contains('own')")
+    frame.locator("#tabs button[data-t=clip]").click()
+    for name in ("stay close", "low and high"):  # switch coverage twice: unchanged
+        chip(frame, "coverage", name)
+        assert fr.evaluate(COMPS) == [COVERAGE[name][3][0], "aerial shot", COVERAGE[name][3][2]], name
+        assert "applied to 2 of 3 shots" in fr.evaluate("$('coverageInfo').textContent").lower()
+        assert "Shot 2" in fr.evaluate("$('coverageInfo').textContent")
+    # ... and through a change of shot count, a mount, a mode and back
+    chip(frame, "tempo", "calm")
+    chip(frame, "mount", "crane")
+    frame.locator("#modes button[data-m=i2va]").click()
+    frame.locator("#modes button[data-m=t2va]").click()
+    assert fr.evaluate(COMPS) == [LOW, "aerial shot"] and fr.evaluate("getState().own") == ["s2_composition"]
+    state, out = saved_run(page, frame)
+    assert state["own"] == ["s2_composition"] and out[0] == fr.evaluate("last.plain") and " an aerial shot: " in out[0]
+    # the saved list comes back with the state
+    frame2, fr2 = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr2.evaluate("getState().own") == ["s2_composition"] and fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
+    chip(frame2, "coverage", "stay wide")
+    assert fr2.evaluate(COMPS) == [WIDE, "aerial shot"]
+    # Reset: the chip takes the field back. One undo step, and undo brings the mark back with the value.
+    page.wait_for_timeout(400)
+    assert shown(fr2, ["camReset"]) == ["camReset"]
+    frame2.locator("#camReset").click()
+    assert fr2.evaluate(COMPS) == [WIDE, WIDE] and fr2.evaluate("getState().own") == []
+    assert not fr2.evaluate("$('f_s2_composition').classList.contains('own')")
+    assert "applied to 2 of 2 shots" in fr2.evaluate("$('coverageInfo').textContent").lower()
+    page.wait_for_timeout(400)
+    fr2.evaluate("undo()")
+    assert fr2.evaluate(COMPS) == [WIDE, "aerial shot"] and fr2.evaluate("getState().own") == ["s2_composition"]
+    chip(frame2, "coverage", "stay close")
+    assert fr2.evaluate(COMPS) == [CLOSE, "aerial shot"]
+    # Reset leaves alone what no chip governs: with no mount set, a camera move picked by hand stays
+    fr2.evaluate("setTab('shots')")
+    frame2.locator("#shotTab1").click()
+    frame2.locator("#s1_motion").select_option("pan left")
+    fr2.evaluate("$('mount').value='';applyPresets();render()")
+    frame2.locator("#tabs button[data-t=clip]").click()
+    frame2.locator("#camReset").click()
+    assert fr2.evaluate("[v('s1_motion'),getState().own]") == ["pan left", ["s1_motion"]] and fr2.evaluate(COMPS) == [CLOSE, CLOSE]
+    # a removed shot takes its marks with it; the shot that moves up brings its own
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    chip(frame, "coverage", "stay wide")
+    frame.locator("#tabs button[data-t=shots]").click()
+    for i, x in ((2, "aerial shot"), (3, "extreme close-up")):
+        frame.locator(f"#shotTab{i}").click()
+        frame.locator(f"#s{i}_composition").select_option(x)
+    frame.locator("#shotTab3").click()
+    frame.locator("#s3_motion").select_option("tilt up")
+    assert fr.evaluate("getState().own") == ["s2_composition", "s3_composition", "s3_motion"]
+    frame.locator("#shotDel2").click()
+    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up"] and fr.evaluate("getState().own") == ["s2_composition", "s2_motion"]
+    frame.locator("#shotAdd").click()  # the new shot is nobody's yet: it follows the chip
+    assert fr.evaluate(COMPS) == [WIDE, "extreme close-up", WIDE] and fr.evaluate("getState().own") == ["s2_composition", "s2_motion"]
+    frame.locator("#shotDel2").click()
+    assert fr.evaluate(COMPS) == [WIDE, WIDE] and fr.evaluate("getState().own") == []
+    assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+
+
+def test_tempo_sets_shots_and_cuts(page, base):
+    core = core_mod()
+    st = json.loads(json.dumps(BARE))
+    st["vals"]["s1_setting"] = "in a cozy cafe"
+    st["ui"]["shots"] = 1
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate("[...document.querySelectorAll('#tempoSeg button')].map(b=>b.dataset.v)") == list(TEMPOS) + ["custom"]
+    q = 0
+    for name, cuts in list(TEMPOS.items()) + [("calm", TEMPOS["calm"])]:
+        chip(frame, "tempo", name)
+        n = len(cuts) + 1
+        assert fr.evaluate("[v('tempo'),ui.shots]") == [name, n] and fr.evaluate(CUTPS) == cuts, (name, fr.evaluate(CUTPS))
+        assert chips_on(fr)[2] == [name] and fr.evaluate(SEG_ON, "shotSeg") == ["1 shot" if n == 1 else f"{n} shots"]
+        assert fr.evaluate("document.querySelectorAll('#shotTabs .stab').length") == n and fr.evaluate("ui.shotTab") <= n
+        want = ["At " + core.mmss(x / 10) for x in core.cut_tenths(243, [float(c) for c in cuts])]
+        assert fr.evaluate(CUTS) == want, (name, fr.evaluate(CUTS))
+        q += 1
+        state, out = saved_run(page, frame, q)
+        assert out[0] == fr.evaluate("last.plain") and state["ui"]["shots"] == n and state["vals"]["tempo"] == name
+    assert fr.evaluate(CUTS) == ["At 00:05.100"]
+    # shots brought in by a tempo start in the place of the shot before, like any added shot
+    chip(frame, "tempo", "chaotic")
+    assert fr.evaluate("range(5).map(i=>v('s'+i+'_setting'))") == ["in a cozy cafe"] * 5
+    # one undo step
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[v('tempo'),ui.shots]") == ["calm", 2] and fr.evaluate(CUTPS) == ["0.5000"] and chips_on(fr)[2] == ["calm"]
+    # Custom leaves shots and cuts as they are
+    chip(frame, "tempo", "custom")
+    assert fr.evaluate("[v('tempo'),ui.shots]") == ["custom", 2] and fr.evaluate(CUTPS) == ["0.5000"]
+    # fewer shots on offer than the tempo asks for: as many as there are, evenly spaced
+    cfg = options_file()
+    cfg["editor_max_shots"] = 4
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": cfg})
+    chip(frame, "tempo", "chaotic")
+    assert fr.evaluate("[v('tempo'),ui.shots]") == ["chaotic", 4] and fr.evaluate(CUTPS) == ["", "", ""]
+    chip(frame, "tempo", "dynamic")
+    assert fr.evaluate("ui.shots") == 3 and fr.evaluate(CUTPS) == TEMPOS["dynamic"]
+    # a saved tempo that no longer fits its shots and cuts (a hand-edited state) opens as Custom, and nothing moves
+    odd = json.loads(json.dumps(st))
+    odd["vals"].update(tempo="dynamic", s2_cutp="0.2500")
+    odd["ui"]["shots"] = 2
+    frame, fr = open_embedded(page, base, {"state": odd, "embeddings": []})
+    assert fr.evaluate("[v('tempo'),ui.shots]") == ["custom", 2] and fr.evaluate(CUTPS) == ["0.2500"]
+    chip(frame, "coverage", "stay close")
+    assert fr.evaluate("ui.shots") == 2 and fr.evaluate(CUTPS) == ["0.2500"] and fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+
+
+def test_drag_switches_tempo_to_custom(page, base):
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": []})
+    tempo = lambda: fr.evaluate("[v('tempo'),ui.shots]") + [chips_on(fr)[2]]
+    chip(frame, "tempo", "dynamic")
+    assert tempo() == ["dynamic", 3, ["dynamic"]]
+    drag_cut(page, frame, 0, 0.2)
+    assert tempo() == ["custom", 3, ["custom"]] and fr.evaluate(CUTPS)[1] == "0.6667" and fr.evaluate(CUTPS)[0] != "0.3333"
+    chip(frame, "tempo", "dynamic")  # the chip puts its cuts back
+    assert tempo() == ["dynamic", 3, ["dynamic"]] and fr.evaluate(CUTPS) == TEMPOS["dynamic"]
+    frame.locator("#evenCuts").click()
+    assert tempo() == ["custom", 3, ["custom"]]
+    chip(frame, "tempo", "calm")
+    frame.locator("#shotSeg button").nth(2).click()
+    assert tempo() == ["custom", 3, ["custom"]]
+    chip(frame, "tempo", "calm")
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotAdd").click()
+    assert tempo() == ["custom", 3, ["custom"]]
+    fr.evaluate("setTab('clip')")
+    chip(frame, "tempo", "dynamic")
+    fr.evaluate("setTab('shots')")
+    frame.locator("#shotDel2").click()
+    assert tempo() == ["custom", 2, ["custom"]]
+    # coverage follows the number of shots through each of these
+    fr.evaluate("setTab('clip')")
+    chip(frame, "coverage", "wide to close")
+    assert fr.evaluate(COMPS) == [WIDE, CLOSE]
+    fr.evaluate("setTab('shots')")
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate(COMPS) == [WIDE, MED, CLOSE]
+    frame.locator("#shotDel1").click()
+    assert fr.evaluate(COMPS) == [WIDE, CLOSE]
+    fr.evaluate("setTab('clip')")
+    frame.locator("#shotSeg button").nth(0).click()
+    assert fr.evaluate(COMPS) == [MED]
+    assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+
+
+def test_missing_option_is_marked(page, base):
+    cfg = options_file()
+    comp = cfg["fields"]["composition"]
+    assert OTS in comp
+    cfg["fields"]["composition"] = [x for x in comp if x != OTS]  # a hand-edited options file without this framing
+    frame, fr = open_embedded(page, base, {"state": BARE, "embeddings": [], "config": cfg})
+    chip(frame, "coverage", "stay close")
+    assert fr.evaluate(COMPS) == [CLOSE] * 3 and "applied to 3 of 3 shots" in fr.evaluate("$('coverageInfo').textContent").lower()
+    chip(frame, "coverage", "over the shoulder")
+    # shot 1 takes its value; shots 2 and 3 have none to take and stay as they were
+    assert fr.evaluate(COMPS) == [MED, CLOSE, CLOSE], fr.evaluate(COMPS)
+    info = fr.evaluate("$('coverageInfo').textContent")
+    assert "applied to 1 of 3 shots" in info.lower() and OTS in info and "prompt_options.json" in info, info
+    assert not fr.evaluate("[...$('s2_composition').options].some(o=>o.value===%s)" % json.dumps(OTS))
+    assert fr.evaluate("getState().own") == [] and not fr.evaluate("last.W.some(w=>w[1].includes('prompt_options.json'))")
+    assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+    chip(frame, "coverage", "low and high")
+    assert fr.evaluate(COMPS) == [LOW, HIGH, LOW] and "applied to 3 of 3 shots" in fr.evaluate("$('coverageInfo').textContent").lower()
+
+
+def test_mode_switch_keeps_picked_and_loaded_fields(page, base):
+    """The review's case: a field the user chose, or one that came with a loaded state, is not rewritten by the mode
+    switch even when its value happens to be the default."""
+    old = {"v": 1, "ui": {"mode": "i2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+           "vals": {"subj1_identity": "human · woman", "s1_setting": "in a misty forest", "s1_composition": WIDE,
+                    "s1_style": "cinematic live-action"}}
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    three = "['s1_setting','s1_composition','s1_style'].map(v)"
+    want = ["in a misty forest", WIDE, "cinematic live-action"]
+    assert fr.evaluate(three) == want == fr.evaluate("['s1_setting','s1_composition','s1_style'].map(id=>FRESH[id])")
+    frame.locator("h1").click()
+    for key, mode in (("1", "t2va"), ("2", "i2va"), ("5", "ref2va"), ("4", "l2va"), ("2", "i2va")):
+        page.keyboard.press(key)
+        assert fr.evaluate("ui.mode") == mode and fr.evaluate(three) == want, (mode, fr.evaluate(three))
+    plain = fr.evaluate("last.plain")
+    assert "[Shot 1] Cinematic live-action. Wide establishing shot: in a misty forest." in plain, plain
+    state, out = saved_run(page, frame)
+    assert out[0] == plain and {"s1_setting", "s1_composition", "s1_style"} <= set(state["own"])
+    # opening a state rewrites nothing, the shots not in use included
+    assert fr.evaluate("['s2_setting','s2_composition','s3_setting'].map(v)") == ["in a misty forest", WIDE, "in a misty forest"]
+    # an old picture-mode state keeps its shot 1 through a change of shot count too (its fields count as the user's)
+    bare = json.loads(json.dumps(old))
+    bare["vals"] = {"subj1_identity": "human · woman"}
+    frame, fr = open_embedded(page, base, {"state": bare, "embeddings": []})
+    before = fr.evaluate("last.plain")
+    assert fr.evaluate(three) == want and before == node_run(dict(bare, wording=2))[0]  # the editor writes the new wording
+    frame.locator("#shotSeg button").nth(1).click()
+    assert fr.evaluate(three) == want and fr.evaluate("last.plain").split(" [Shot 2]")[0].split("\n\n")[1] == before.split("\n\n")[1]
+    # a new node: a field picked by hand stays even when it is put back on the default; the untouched ones follow the mode
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    assert fr.evaluate("getState().own") == [] and fr.evaluate(three) == want
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_composition").select_option(MED)
+    frame.locator("#s1_composition").select_option(WIDE)
+    frame.locator("#modes button[data-m=i2va]").click()
+    assert fr.evaluate(three) == [AS_PIC, WIDE, AS_PIC] and fr.evaluate("getState().own") == ["s1_composition"]
+    # "(as in the picture)" picked by hand is a choice for picture modes only: without a picture it gives way
+    frame.locator("#s1_composition").select_option(AS_PIC)
+    frame.locator("#modes button[data-m=t2va]").click()
+    assert fr.evaluate(three) == want and AS_PIC not in json.dumps(fr.evaluate("getState().vals"))
+    frame.locator("#modes button[data-m=fl2va]").click()
+    assert fr.evaluate(three) == [AS_PIC] * 3
+    # Shuffle counts as the user's doing: what it drew is not taken back by the next mode switch
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("getState().own") == []
+    for _ in range(6):
+        page.evaluate("shuffle()")
+        if page.evaluate("v('s1_composition')!==FRESH.s1_composition&&v('s1_motion')!=='(none)'"):
+            break
+    drawn = page.evaluate("['s1_style','s1_composition','s1_setting','s1_motion'].map(v)")
+    page.evaluate("setMode('i2va')")
+    page.evaluate("$('mountSeg').querySelector('button[data-v=tripod]').click()")
+    assert page.evaluate("['s1_style','s1_composition','s1_setting','s1_motion'].map(v)") == drawn
+    # an old preset (no list of its own) opens with its look, framing and place as the user's; a shot with no camera
+    # move in it has none to keep, so a mount applies
+    page.evaluate("setState({ui:{...ui,mode:'t2va',shots:2},vals:{s1_composition:%s,s1_motion:'(none)',s2_motion:'pan left'},locks:[]})" % json.dumps(WIDE))
+    assert page.evaluate("getState().own") == ["s1_composition", "s2_motion"]
+    page.evaluate("setMode('i2va')")
+    page.evaluate("$('mountSeg').querySelector('button[data-v=dolly]').click()")
+    assert page.evaluate("[v('s1_composition'),v('s1_motion'),v('s1_setting'),v('s2_motion'),v('s2_amp')]") == [WIDE, "push in", AS_PIC, "pan left", "(default)"]
 
 
 if __name__ == "__main__":
