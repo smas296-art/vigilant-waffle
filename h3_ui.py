@@ -69,6 +69,8 @@ def convert(key, value):
     return value
 
 
+OLD_CUT_RE = re.compile(r"s[2-9]_cut")
+CUT_TEXT_RE = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")  # a plain number as the old "starts at" box held it
 OLD_LINE_RE = re.compile(r"^s([0-9]+)_(spk|line|lang)$")
 OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
 # fields the editor writes as text (or, for _off, as true/false) and that are not options-file values
@@ -81,6 +83,27 @@ OLD_ASPECT = {a: "custom" if a.startswith("1:1") else a.split(" ")[0] for a in c
 SIZE_FIELDS = ("shape", "tier", "draft", "refsize")  # text fields of the size card
 
 
+def own_length(vals, u):
+    """-> (frames, custom): the node's own clip length in frames, as build() will see it, and whether it is a custom one."""
+    frames = int(num(u.get("len"), 124))
+    if u.get("lenMode") == "custom" or frames not in core.LENGTHS.values():
+        return core.snap_len(int(num(vals.get("customLen"), frames))), True
+    return frames, False
+
+
+def cut_seconds(x):
+    """An old cut time as a number, or None when it is not a plain one. The editor's cutSeconds() is the same."""
+    if isinstance(x, str):
+        return float(x) if CUT_TEXT_RE.fullmatch(x) else None
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return None
+    try:
+        x = float(x)
+    except OverflowError:
+        return None
+    return x if x == x else None
+
+
 def upgrade_vals(vals, ui=None, ms=None):
     """Wording 2: fill each new field a state lacks from the old field it replaces, by the same formula as the
     editor's migrate() (the upgrade table in docs/superpowers/plans/2026-12-14-redesign.md). Returns a new dict;
@@ -90,6 +113,8 @@ def upgrade_vals(vals, ui=None, ms=None):
       ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""; verb and off take their defaults, "says" and off)
       aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; tier and draft take their defaults,
       "native" and "0.3")
+      s{i}_cut (seconds) -> s{i}_cutp (the proportion of the node's own length `ui.len`, four decimals, within
+      0.0001..0.9999): cut / (len / 24). At that length it prints the same time as before.
     Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false)
     is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
     out = dict(vals)
@@ -101,6 +126,13 @@ def upgrade_vals(vals, ui=None, ms=None):
     for k in SIZE_FIELDS:
         if k in out and not isinstance(out[k], str):
             del out[k]
+    own = None
+    for k, x in vals.items():
+        m = OLD_CUT_RE.fullmatch(k) if isinstance(k, str) else None
+        cut = cut_seconds(x) if m and k + "p" not in vals else None
+        if cut is not None:
+            own = own or own_length(vals, ui if isinstance(ui, dict) else {})[0]
+            out[k + "p"] = core.cutp_text(cut / (own / 24))
     for k, x in vals.items():
         m = OLD_LINE_RE.match(k) if isinstance(k, str) else None
         if not m:
@@ -133,6 +165,14 @@ def state_to_kwargs(state, c, wording=1):
     vary = vary if isinstance(vary, list) else []
     notes = [] if vals else [EMPTY_NOTE]
     kw, randomizable = classic_defaults()
+    max_shots = c["max_shots"]
+    if wording >= 2:  # the editor's shots past the classic widgets start from the last classic shot's defaults
+        last, max_shots = f"s{max_shots}_", core.editor_max_shots(c)
+        for i in range(c["max_shots"] + 1, max_shots + 1):
+            for k in [k for k in kw if k.startswith(last)]:
+                kw[f"s{i}_" + k[len(last):]] = kw[k]
+                if k in randomizable:
+                    randomizable.add(f"s{i}_" + k[len(last):])
     for k in ("mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level"):
         kw.pop(k, None)
     for k, v in vals.items():
@@ -144,7 +184,7 @@ def state_to_kwargs(state, c, wording=1):
         if key in randomizable:
             kw[key] = core.RANDOM
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
-    shots = min(max(int(num(u.get("shots"), 1)), 1), c["max_shots"])
+    shots = min(max(int(num(u.get("shots"), 1)), 1), max_shots)
     frames = int(num(u.get("len"), 124))
     presets = {f: label for label, f in core.LENGTHS.items() if f}
     if u.get("lenMode") == "custom" or frames not in presets:

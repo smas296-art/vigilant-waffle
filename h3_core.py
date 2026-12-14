@@ -348,6 +348,50 @@ def frames_from_seconds(s):
     return align_frames(math.floor(s * 24 + 0.5))
 
 
+# --- wording 2: shot cuts are saved as proportions of the clip, s{i}_cutp for shot i >= 2 ("0.5000") ---
+CUTP_RE = re.compile(r"0\.[0-9]{4}")
+
+
+def editor_max_shots(c):
+    """How many shots the editor node allows: prompt_options.json "editor_max_shots" (a whole number from 1 to 9), or
+    max(max_shots, 5) for an older file without it. "max_shots" itself is the classic node's widgets and stays.
+    The editor's editorMaxShots() is the same."""
+    x = c.get("editor_max_shots")
+    if isinstance(x, (int, float)) and not isinstance(x, bool) and 1 <= x <= 9 and x == int(x):
+        return int(x)
+    return max(c["max_shots"], 5)
+
+
+def cutp_of(value, i, shots):
+    """Where shot i (2..shots) starts, as a proportion of the clip: the saved text when it is what the editor
+    writes ("0." and four digits), otherwise the one default, even spacing. The editor's cutpOf() is the same."""
+    if isinstance(value, str) and CUTP_RE.fullmatch(value):
+        return float(value)
+    return (i - 1) / shots
+
+
+def cutp_text(p):
+    """A proportion as it is saved: four decimals, rounded half up in whole numbers, kept within 0.0001..0.9999.
+    The editor's cutpText() is the same."""
+    q = math.floor(min(max(p, 0.0), 1.0) * 10000 + 0.5)
+    return "0." + str(min(max(q, 1), 9999)).rjust(4, "0")
+
+
+def cut_tenths(frames, ps):
+    """Cut times in whole tenths of a second for a clip of `frames` frames, from the proportions `ps` (one per shot
+    after the first): strictly rising and strictly inside the clip, whatever the proportions and the length are.
+    Cuts that have no tenth left are dropped (the result is shorter than ps). The editor's cutTenths() is the same."""
+    limit = (frames * 10 - 1) // 24  # the largest tenth strictly inside the clip
+    n = min(len(ps), limit)
+    out, prev = [], 0
+    for k in range(n):
+        x = math.floor(ps[k] * frames * 10 / 24 + 0.5)
+        x = min(max(x, prev + 1), limit - (n - 1 - k))
+        out.append(x)
+        prev = x
+    return out
+
+
 def seconds_text(s):
     """Seconds for a note, to two places without trailing zeros: 10 -> "10", 7.5 -> "7.5". Round half up with
     floor(x + 0.5), then the shortest text of that number, as JavaScript's String() gives."""
@@ -658,7 +702,7 @@ class H3PromptBuilder:
             else:
                 own, frames = frames, from_s
                 msg = f"Length comes from the seconds input: {seconds_text(wired_s)} s -> {frames} frames."
-            if own != frames:  # cut times were typed against the node's own length
+            if own != frames and W < 2:  # cut times were typed against the node's own length (wording 2 places them for the real one)
                 msg += f" This node's own length is {own} frames, and shot cut times were placed for that length."
             notes.append((False, msg))
         aspect = kw.pop("aspect", next(iter(ASPECTS)))
@@ -681,6 +725,16 @@ class H3PromptBuilder:
         if frames > 362:
             notes.append((False, "Longer than H3's trained range (~124–362 frames); untested."))
         dur = frames / FPS
+        cuts = []
+        if W >= 2:  # cut times follow the real length; a shot that has no tenth of a second left is not written
+            asked = shot_count
+            cuts = cut_tenths(frames, [cutp_of(kw.get(f"s{i}_cutp"), i, asked) for i in range(2, asked + 1)])
+            shot_count = len(cuts) + 1
+            if shot_count < asked:
+                notes.append((True, f"The clip is too short for {asked} shots; only {shot_count} are written."))
+            for i in range(1, shot_count + 1):  # in 240ths of a second, so the last shot is exact too
+                if (cuts[i - 1] * 24 if i < shot_count else frames * 10) - (cuts[i - 2] * 24 if i > 1 else 0) < 240:
+                    notes.append((False, f"Shot {i} lasts under 1 second."))
         ms = c["subjects"]["max_subjects"]
         ref = mode == "ref2va"
         pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, MAX_PICS + 1)}
@@ -783,7 +837,9 @@ class H3PromptBuilder:
         for i in range(1, shot_count + 1):
             p = f"s{i}_"
             g = lambda k: kw.get(p + k, "")
-            if i > 1:
+            if i > 1 and W >= 2:
+                last_cut = cuts[i - 2] / 10
+            elif i > 1:
                 ct = float(g("cut_time_s"))
                 if ct <= last_cut or ct >= dur:
                     raise ValueError(f"Shot {i}: cut time {ct}s must be > previous cut ({last_cut}s) and < clip length ({secs(dur)}s)")

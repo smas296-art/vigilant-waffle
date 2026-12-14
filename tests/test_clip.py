@@ -2,6 +2,7 @@
 table with draft sizes, and the ref_image_size output. Runs without ComfyUI:  python tests/test_clip.py"""
 import importlib
 import json
+import re
 
 from _load import load_core, load_package, PKG
 
@@ -15,6 +16,8 @@ TABLE = {"16:9": ((1344, 768), (832, 480), (736, 416)), "9:16": ((768, 1344), (4
          "1:1": ((768, 768), (640, 640), (576, 576)), "4:3": ((1152, 864), (736, 544), (640, 480)),
          "3:4": ((864, 1152), (544, 736), (480, 640)), "21:9": ((1536, 640), (960, 416), (832, 352))}
 BUDGET = "{}×{} is above H3's pixel budget (1344×768 = 1,032,192 pixels)."
+# The earlier wording typed cut times against the node's own length, so its note says so; wording 2 saves proportions
+# and places the cuts for the real length (test_cuts_scale_with_wired_length), so there the note ends after the frames.
 OWN = " This node's own length is 124 frames, and shot cut times were placed for that length."
 
 
@@ -47,8 +50,10 @@ def test_seconds_socket():
     for wording in (2, None):  # the socket is new, so it works for a node saved with the earlier wording too
         out = run(st(wording=wording), seconds=10)
         assert out[1] == 243 and out[2] == 10.13, out[1:3]
-        assert "Length comes from the seconds input: 10 s -> 243 frames." + OWN in notes(out), out[6]
+        assert "Length comes from the seconds input: 10 s -> 243 frames." + (OWN if wording is None else "") in notes(out), out[6]
     out = run(st(), seconds=7.5)
+    assert out[1] == 192 and "Length comes from the seconds input: 7.5 s -> 192 frames." in notes(out), out[6]
+    out = run(st(wording=None), seconds=7.5)
     assert out[1] == 192 and "Length comes from the seconds input: 7.5 s -> 192 frames." + OWN in notes(out), out[6]
     out = run(st(), seconds=5.166666666666667)  # the node's own length: nothing more to say
     assert out[1] == 124 and "Length comes from the seconds input: 5.17 s -> 124 frames." in notes(out), out[6]
@@ -60,11 +65,12 @@ def test_seconds_socket():
 
 
 def test_length_beats_seconds():
-    out = run(st(len=243), length=120, seconds=10)
-    assert out[1] == 124 and out[2] == 5.17, out[1:3]
-    assert [n for n in notes(out) if "input" in n] == [
-        "Length comes from the length input: 124 frames; the seconds input is ignored. This node's own length is 243 frames, "
-        "and shot cut times were placed for that length."], out[6]
+    for wording in (2, None):
+        out = run(st(len=243, wording=wording), length=120, seconds=10)
+        assert out[1] == 124 and out[2] == 5.17, out[1:3]
+        assert [n for n in notes(out) if "input" in n] == [
+            "Length comes from the length input: 124 frames; the seconds input is ignored." + (
+                "" if wording else " This node's own length is 243 frames, and shot cut times were placed for that length.")], out[6]
     out = run(st(), length=124, seconds="abc")  # ignored either way, said once
     assert [n for n in notes(out) if "input" in n] == ["Length comes from the length input: 124 frames; the seconds input is ignored."]
     out = run(st(), length=124)
@@ -193,6 +199,198 @@ def test_old_aspect_upgrades():
     # a new field that is not text takes its default on both sides (the editor's migrate drops it too)
     up = ui.upgrade_vals({"shape": 5, "tier": True, "draft": 0.4, "refsize": ["max"]})
     assert not {"shape", "tier", "draft", "refsize"} & set(up), up
+
+
+# ---- cuts as proportions, up to five shots ----
+CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
+SHORT = "The clip is too short for {} shots; only {} are written."
+
+
+def cut_times(prompt):
+    return [int(m) * 60 + float(s) for m, s in CUT_RE.findall(prompt)]
+
+
+def test_cut_tenths_table():
+    # hand-checked: tenths = floor(p * frames * 10 / 24 + 0.5), kept in order and strictly inside the clip
+    for frames, ps, want in ((124, [0.5], [26]),  # 25.83 -> 26
+                             (481, [0.5], [100]),  # 100.21 -> 100
+                             (243, [0.3333, 0.6667], [34, 68]),  # 33.75, 67.50 (just above the half)
+                             (22, [0.2, 0.35, 0.6, 0.75], [2, 3, 6, 7]),  # 1.83, 3.21, 5.5, 6.88
+                             (5, [0.3, 0.6, 0.9], [1, 2]),  # 2.08 tenths long: only tenths 1 and 2 are inside, one shot dropped
+                             (124, [], []),
+                             (124, [0.9999, 0.9999], [50, 51]),  # pushed back from the end, in order
+                             (124, [0.0001, 0.0001], [1, 2]),  # pushed forward from the start
+                             (124, [0.8, 0.2], [41, 42]),  # out of order: the later one follows by a tenth
+                             (5, [0.5, 0.5, 0.5, 0.5], [1, 2])):
+        got = core.cut_tenths(frames, ps)
+        assert got == want, (frames, ps, got)
+        assert all(isinstance(x, int) for x in got)
+        assert all(a < b for a, b in zip([0] + got, got)) and all(x * 24 < frames * 10 for x in got), got
+    assert core.mmss(26 / 10) == "00:02.600" and core.mmss(100 / 10) == "00:10.000" and core.mmss(613 / 10) == "01:01.300"
+    # the saved proportion: four decimals exactly; anything else is the even default (i-1)/shots
+    assert core.cutp_of("0.5000", 2, 3) == 0.5 and core.cutp_of("0.0001", 3, 3) == 0.0001
+    for odd in ("", "0.5", "0.50000", ".5000", "1.0000", "abc", "0.5000\n", " 0.5000", "٠.5000", 0.5, 1, None, True, ["0.5000"]):
+        assert core.cutp_of(odd, 2, 3) == 1 / 3 and core.cutp_of(odd, 3, 3) == 2 / 3, odd
+    # a proportion as saved text: rounded half up in whole numbers, kept inside 0.0001..0.9999
+    assert [core.cutp_text(p) for p in (0.5, 0.03125, 0.00004, 0, -3, 1, 7.5, 0.99996, 1 / 3, float("inf"))] == [
+        "0.5000", "0.0313", "0.0001", "0.0001", "0.0001", "0.9999", "0.9999", "0.9999", "0.3333", "0.9999"]
+
+
+def test_cuts_scale_with_wired_length():
+    """The review's case: a wired length can never produce a cut past the end."""
+    two = st({"s2_cutp": "0.5000"}, shots=2)
+    assert "[Shot 2] At 00:02.600, the camera cuts to" in run(two)[0], run(two)[0]
+    out = run(two, length=481)
+    assert "[Shot 2] At 00:10.000, the camera cuts to" in out[0], out[0]
+    # the cuts are placed for the real length, so the note no longer points at the node's own
+    assert "Length comes from the length input: 481 frames." in notes(out) and "own length" not in out[6], out[6]
+    out = run(two, seconds=10)
+    assert "[Shot 2] At 00:05.100, the camera cuts to" in out[0] and "own length" not in out[6], out[0]
+    for shots in (2, 3, 4, 5):
+        for ps in (["0.2000", "0.3500", "0.6000", "0.7500"], ["0.9990", "0.9995", "0.9999", "0.9999"],
+                   ["0.0001", "0.0001", "0.0002", "0.5000"], ["0.9000", "0.1000", "0.5000", "0.5000"], [None] * 4):
+            vals = {f"s{i}_cutp": p for i, p in zip(range(2, shots + 1), ps) if p is not None}
+            for length in list(range(1, 60)) + [100, 124, 243, 362, 481, 700, 3600]:
+                out = run(st(vals, shots=shots), length=length)
+                times = cut_times(out[0])
+                assert len(times) == out[0].count("[Shot ") - 1 and times == sorted(set(times)), (shots, ps, length, times)
+                assert all(0 < t < out[1] / 24 for t in times), (shots, ps, length, times, out[1])
+                written = len(times) + 1
+                assert (SHORT.format(shots, written) in notes(out)) == (written < shots), (shots, length, out[6])
+                assert written == shots or out[1] == 5, (shots, length, written)
+                if written == shots:
+                    run(st(vals, shots=shots), level=1, length=length)  # strict: no error about cut times
+    # a clip of 5 frames (0.21 s) has room for two cuts: shots 4 and 5 are left out, everywhere
+    vals = {"s4_l1_who": "1", "s4_l1_text": "Too late.", "s3_ost": "END", "s5_extra": "nothing, not this"}
+    out = run(st(vals, shots=5, mode="l2va"), length=1)
+    assert out[1] == 5 and "[Shot 3]" in out[0] and "[Shot 4]" not in out[0] and "Too late" not in out[0], out[0]
+    assert "(from [Shot 3])" in out[0].split("\n")[0], out[0]  # the alignment line names the last shot that is written
+    assert out[0].split("\n\n")[1].endswith('reading "END" is clearly visible. The final frame matches <Picture 1>.'), out[0]
+    assert SHORT.format(5, 3) in notes(out) and not [n for n in notes(out) if "Shot 4" in n or "Shot 5" in n], out[6]
+    out = run(st(vals, shots=5, mode="ref2va"), length=1)
+    assert "video in 3 shot(s)" in out[0] and "[Shot 4]" not in out[0], out[0]
+    try:
+        run(st(vals, shots=5), level=1, length=1)  # shots are lost, so strict stops
+    except ValueError as e:
+        assert SHORT.format(5, 3) in str(e), e
+    else:
+        raise AssertionError("strict ran with dropped shots")
+    # a shot under one second gets a note, the first and the last one too
+    under = lambda vals, n: [x for x in notes(run(st(vals, shots=n))) if "under 1 second" in x]
+    assert under({"s2_cutp": "0.8200"}, 2) == ["Shot 2 lasts under 1 second."]  # 4.2 s to 5.17 s
+    assert under({"s2_cutp": "0.8000"}, 2) == []  # 4.1 s to 5.17 s
+    assert under({"s2_cutp": "0.1000"}, 2) == ["Shot 1 lasts under 1 second."]  # 0 to 0.5 s
+    assert under({"s2_cutp": "0.1936"}, 2) == []  # 0 to 1.0 s
+    assert under({"s2_cutp": "0.4000", "s3_cutp": "0.5000"}, 3) == ["Shot 2 lasts under 1 second."]  # 2.1 s to 2.6 s
+    assert under({}, 1) == [] and under({}, 5) == []  # 124 frames in five even shots: 1.0 or 1.1 s each
+
+
+def test_no_cut_error_under_wording_2():
+    bad = {"s2_cut": "9", "s3_cut": "2"}  # shot 2 past the end, shot 3 before it
+    for level in (0, 1):
+        out = run(st(bad, shots=3), level=level)
+        times = cut_times(out[0])
+        assert len(times) == 2 and 0 < times[0] < times[1] < 124 / 24, out[0]
+    try:
+        run(st(bad, wording=None, shots=3))
+    except ValueError as e:
+        assert str(e) == "Shot 2: cut time 9.0s must be > previous cut (0.0s) and < clip length (5.17s)", e
+    else:
+        raise AssertionError("the earlier wording keeps its cut-time error")
+    # a proportion the editor never writes takes the even default: 124 frames in three shots -> 1.7 s and 3.4 s
+    for odd in ("abc", "", "1.5000", "0.50", 0.5, 7, None, True, ["0.5000"]):
+        out = run(st({"s2_cutp": odd, "s3_cutp": odd}, shots=3))
+        assert cut_times(out[0]) == [1.7, 3.4], (odd, out[0])
+    assert cut_times(run(st(shots=3))[0]) == [1.7, 3.4]
+    # ... and a proportion wins over an old cut time that is still in the state
+    assert cut_times(run(st({"s2_cut": "1.0", "s2_cutp": "0.5000"}, shots=2))[0]) == [2.6]
+    # the earlier wording does not read proportions
+    assert cut_times(run(st({"s2_cut": "1.0", "s2_cutp": "0.5000"}, wording=None, shots=2))[0]) == [1.0]
+
+
+def test_old_cut_seconds_upgrade_exactly():
+    """A wording-2 state that still has cut times in seconds (saved before this task): every valid tenth, at the four
+    preset lengths, becomes a proportion that prints the same time at the node's own length."""
+    assert ui.upgrade_vals({"s2_cut": "2.6"}, {"len": 124}) == {"s2_cut": "2.6", "s2_cutp": "0.5032"}
+    for frames in (124, 243, 362, 481):
+        limit = (frames * 10 - 1) // 24
+        assert limit / 10 < frames / 24 <= (limit + 1) / 10
+        for t in range(1, limit + 1):
+            text = f"{t // 10}.{t % 10}"
+            for cut in (text, t / 10):  # as the editor's box held it, and as a number
+                up = ui.upgrade_vals({"s2_cut": cut}, {"len": frames, "lenMode": "preset"})
+                assert re.fullmatch(r"0\.[0-9]{4}", up["s2_cutp"]), up
+                assert core.cut_tenths(frames, [core.cutp_of(up["s2_cutp"], 2, 2)]) == [t], (frames, t, up)
+            new = run(st({"s2_cut": text}, shots=2, len=frames))[0]
+            assert f"[Shot 2] At {core.mmss(t / 10)}, the camera cuts to" in new, (frames, t, new)
+            if t % 7 == 0:  # the same text as before the node is saved again (t2va: the layout differs, the shots do not)
+                old = run(st({"s2_cut": text}, wording=None, shots=2, len=frames))[0]
+                assert CUT_RE.findall(old) == CUT_RE.findall(new), (frames, t)
+    # three shots, and a custom length (the node's own length is the snapped one)
+    out = run(st({"s2_cut": "3.0", "s3_cut": "6.5"}, shots=3, len=243))
+    assert cut_times(out[0]) == [3.0, 6.5], out[0]
+    out = run(st({"s2_cut": "4.0", "customLen": "200"}, shots=2, len=209, lenMode="custom"))
+    assert out[1] == 209 and cut_times(out[0]) == [4.0], out[0]
+    assert ui.upgrade_vals({"s2_cut": "4.0", "customLen": "200"}, {"len": 124, "lenMode": "custom"})["s2_cutp"] == core.cutp_text(4.0 / (209 / 24))
+    # a new field that is there is never touched; a cut that is not a plain number fills nothing; shot 1 has no cut
+    assert ui.upgrade_vals({"s2_cut": "2.6", "s2_cutp": "0.1000"}, {"len": 124})["s2_cutp"] == "0.1000"
+    for odd in ("", "abc", "1e1", "2,6", " 2.6", "-1", "0x10", "inf", "1_0", None, True, [2.6], float("nan")):
+        assert "s2_cutp" not in ui.upgrade_vals({"s2_cut": odd}, {"len": 124}), odd
+    assert "s1_cutp" not in ui.upgrade_vals({"s1_cut": "2.6"}, {"len": 124})
+    # out of range: kept inside the clip
+    assert ui.upgrade_vals({"s2_cut": "0", "s3_cut": "99", "s4_cut": -5}, {"len": 124}) == {
+        "s2_cut": "0", "s3_cut": "99", "s4_cut": -5, "s2_cutp": "0.0001", "s3_cutp": "0.9999", "s4_cutp": "0.0001"}
+
+
+def test_five_shots_run():
+    c = core.cfg()
+    assert c["editor_max_shots"] == 5 and c["max_shots"] == 3
+    assert core.editor_max_shots(c) == 5
+    # an older options file has no such key; a value that is not a whole number from 1 to 9 is not used
+    for c2, want in (({"max_shots": 3}, 5), ({"max_shots": 7}, 7), ({"max_shots": 3, "editor_max_shots": 4}, 4),
+                     ({"max_shots": 3, "editor_max_shots": 4.0}, 4), ({"max_shots": 3, "editor_max_shots": 2}, 2),
+                     ({"max_shots": 3, "editor_max_shots": "6"}, 5), ({"max_shots": 3, "editor_max_shots": 0}, 5),
+                     ({"max_shots": 3, "editor_max_shots": 4.5}, 5), ({"max_shots": 3, "editor_max_shots": 40}, 5),
+                     ({"max_shots": 3, "editor_max_shots": True}, 5), ({"max_shots": 3, "editor_max_shots": None}, 5),
+                     ({"max_shots": 3, "editor_max_shots": float("nan")}, 5), ({"max_shots": 3, "editor_max_shots": float("inf")}, 5)):
+        assert core.editor_max_shots(c2) == want, c2
+    weather = core.opts_of(c["fields"]["weather"])
+    vals = {"s4_weather": weather[-1], "s5_l1_who": "1", "s5_l1_text": "Made it.", "s5_ost": "FIN", "s4_extra": "Four."}
+    for shots in (5, 9, "5"):
+        out = run(st(vals, shots=shots))
+        assert [f"[Shot {i}]" in out[0] for i in range(1, 7)] == [True] * 5 + [False], out[0]
+        assert cut_times(out[0]) == [1.0, 2.1, 3.1, 4.1], out[0]  # five even shots of 124 frames
+        s4, s5 = out[0].split("[Shot 4] ")[1].split(" [Shot 5] ")
+        assert weather[-1] in s4 and s4.endswith("Four.") and "(S1) says: <d>[English] Made it.</d>" in s5 and 'reading "FIN"' in s5, out[0]
+    # shots 4 and 5 start from the classic shot 3's defaults, and their dropdowns can vary
+    _, _, n, kw, _ = ui.state_to_kwargs(st(shots=5), c, 2)
+    assert n == 5
+    keys = sorted(k[3:] for k in kw if k.startswith("s3_"))
+    assert keys and "motion" in keys and "subj1_here" in keys
+    for i in (4, 5):
+        assert sorted(k[3:] for k in kw if k.startswith(f"s{i}_")) == keys, i
+        assert all(kw[f"s{i}_{k}"] == kw[f"s3_{k}"] for k in keys), i
+    assert "[Shot 5] At 00:04.100, the camera cuts to " + core.art(core.opts_of(c["fields"]["composition"])[0]) in run(st(shots=5))[0]
+    s = st(shots=5)
+    s["vary"] = ["s5_weather", "s2_weather"]
+    out = Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[0])
+    assert [p.split(" = ")[0] for p in out[3].split("\n")] == ["s2_weather", "s5_weather"], out[3]
+    # five shots under the other modes
+    for mode in ("i2va", "fl2va", "l2va", "ref2va"):
+        out = run(st(shots=5, mode=mode))
+        assert "[Shot 5]" in out[0] and ("(from [Shot 5])" in out[0] or "(from Shot 5)" in out[0] or mode in ("i2va", "ref2va")), out[0]
+    assert "video in 5 shot(s)" in run(st(shots=5, mode="ref2va"))[0]
+
+
+def test_wording_1_still_limits_to_max_shots():
+    for shots in (4, 5, 9):
+        out = run(st({"s2_cut": "1.0", "s3_cut": "2.0", "s4_cut": "3.0", "s5_cut": "4.0"}, wording=None, shots=shots))
+        assert "[Shot 3]" in out[0] and "[Shot 4]" not in out[0], out[0]
+    _, _, n, kw, _ = ui.state_to_kwargs(st(wording=None, shots=5), core.cfg(), 1)
+    assert n == 3 and not [k for k in kw if k.startswith(("s4_", "s5_"))]
+    it = core.H3PromptBuilder.INPUT_TYPES()
+    assert it["required"]["shot_count"][1]["max"] == 3
+    assert not [k for k in list(it["required"]) + list(it["optional"]) if k.startswith(("s4_", "s5_")) or k.endswith("_cutp")]
 
 
 def test_classic_outputs_still_seven():

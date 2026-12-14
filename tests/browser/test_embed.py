@@ -1189,6 +1189,279 @@ def test_old_1024_square_offers_768(page, base):
     assert page.evaluate("[v('shape'),last.wh]") == ["9:16", [768, 1344]]
 
 
+# ---- cuts as proportions, the cut strip on the Clip tab, shot tabs with add and remove ----
+CUTS = "last.plain.match(/At \\d\\d:\\d\\d\\.\\d{3}/g)||[]"
+
+
+def saved_run(page, frame, n=1):
+    """Press Save, run the node on what was saved: -> (state, node output)."""
+    frame.locator("#bSave").click()
+    state = wait_msg(page, "h3pb:save", n)["state"]
+    return state, node_run(state)
+
+
+def drag_cut(page, frame, k, where):
+    """Drag the k-th handle of the cut strip to `where` (0..1 of the strip's width, or past its ends)."""
+    box, hd = frame.locator("#tl").bounding_box(), frame.locator("#tl .hd").nth(k).bounding_box()
+    page.mouse.move(hd["x"] + hd["width"] / 2, hd["y"] + hd["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * where, box["y"] + box["height"] / 2, steps=4)
+    page.mouse.up()
+
+
+def test_drag_cut_updates_proportion(page, base):
+    core = core_mod()
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})  # 243 frames, shot 2 at 4.0 s (an old cut time)
+    # the old cut time became a proportion that prints the same time; the seconds box is gone
+    assert fr.evaluate("[v('s2_cutp'),!!$('s2_cut'),$('s2_cutp').type]") == ["0.3951", False, "hidden"]
+    assert fr.evaluate(CUTS) == ["At 00:04.000"]
+    assert fr.evaluate("!!$('tl').closest('#p_clip')&&$('tl').getClientRects().length>0")  # the strip is on the Clip tab
+    assert fr.evaluate("[...document.querySelectorAll('#tl .sg span')].map(e=>e.textContent)") == ["0.0\u20134.0s", "4.0\u201310.1s"]
+    page.wait_for_timeout(400)
+    drag_cut(page, frame, 0, 0.7)
+    tenth = fr.evaluate("cutTenths(ui.len,[cutpOf(v('s2_cutp'),2,2)])[0]")
+    assert tenth in (70, 71, 72), tenth  # 0.7 of 10.125 s, to the tenth under the pointer
+    assert fr.evaluate("v('s2_cutp')") == core.cutp_text(tenth / 10 / (243 / 24))
+    assert fr.evaluate(CUTS) == ["At " + core.mmss(tenth / 10)]
+    assert fr.evaluate("$('tl').querySelector('.hd span').textContent") == "%.1fs" % (tenth / 10)
+    state, out = saved_run(page, frame)
+    assert "s2_cut" not in state["vals"] and state["vals"]["s2_cutp"] == fr.evaluate("v('s2_cutp')")
+    assert out[0] == fr.evaluate("last.plain")
+    # the proportion stays when the length changes, so the time moves with the clip
+    kept = fr.evaluate("v('s2_cutp')")
+    page.wait_for_timeout(400)
+    frame.locator("#lenSeg button", has_text="5s").first.click()
+    assert fr.evaluate("[ui.len,v('s2_cutp')]") == [124, kept]
+    want = core.cut_tenths(124, [float(kept)])[0]
+    assert 35 <= want <= 37 and fr.evaluate(CUTS) == ["At " + core.mmss(want / 10)]
+    state, out = saved_run(page, frame, 2)
+    assert out[0] == fr.evaluate("last.plain") and out[1] == 124
+    # ... and the node moves it the same way when its length input says something else
+    assert node_run(state)[0].count("At ") == 1
+    # one undo step per change
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.len,v('s2_cutp')]") == [243, kept]
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("v('s2_cutp')") == "0.3951" and fr.evaluate(CUTS) == ["At 00:04.000"]
+    # a cut cannot leave the clip or pass its neighbour
+    drag_cut(page, frame, 0, 1.5)
+    assert fr.evaluate(CUTS) == ["At 00:10.100"], fr.evaluate(CUTS)  # 243 frames are 10.125 s
+    drag_cut(page, frame, 0, -0.5)
+    assert fr.evaluate(CUTS) == ["At 00:00.100"], fr.evaluate(CUTS)
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"]["shots"] = 3
+    st["vals"].update(s2_cutp="0.3000", s3_cutp="0.6000")
+    del st["vals"]["s2_cut"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate(CUTS) == ["At 00:03.000", "At 00:06.100"]
+    drag_cut(page, frame, 0, 0.9)
+    assert fr.evaluate(CUTS) == ["At 00:06.000", "At 00:06.100"] and fr.evaluate("v('s3_cutp')") == "0.6000"
+    drag_cut(page, frame, 1, 0.1)
+    assert fr.evaluate(CUTS) == ["At 00:06.000", "At 00:06.100"]
+    assert saved_run(page, frame)[1][0] == fr.evaluate("last.plain")
+    # "Even spacing" goes back to the default: equal shots, whatever the count
+    frame.locator("#evenCuts").click()
+    assert fr.evaluate("[v('s2_cutp'),v('s3_cutp')]") == ["", ""] and fr.evaluate(CUTS) == ["At 00:03.400", "At 00:06.800"]
+    assert saved_run(page, frame, 2)[1][0] == fr.evaluate("last.plain")
+    # the stand-alone page upgrades an old preset the same way
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    page.evaluate("setState({ui:{...ui,len:124,lenMode:'preset',shots:2},vals:{s2_cut:'2.6'},locks:[]})")
+    assert page.evaluate("[v('s2_cutp')].concat(" + CUTS + ")") == ["0.5032", "At 00:02.600"]
+
+
+def test_add_shot_splits_last(page, base):
+    core = core_mod()
+    st = json.loads(json.dumps(PLAIN))
+    st["vals"].update(s2_weather="in thick fog", s2_setting="on a quiet beach", s3_l1_who="1", s3_l1_text="An old line.", s3_ost="OLD",
+                      s3_extra="Old notes.", s3_weather="in light rain", s3_motion="push in")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=shots]").click()
+    tabs = lambda: fr.evaluate("[...document.querySelectorAll('#shotTabs .stab')].map(e=>[e.querySelector('b').textContent,e.classList.contains('on')])")
+    assert tabs() == [["Shot 1", True], ["Shot 2", False]] and shown(fr, ["shot1", "shot2", "shot3"]) == ["shot1"]
+    frame.locator("#shotTab2").click()
+    assert tabs() == [["Shot 1", False], ["Shot 2", True]] and shown(fr, ["shot1", "shot2", "shot3"]) == ["shot2"]
+    page.wait_for_timeout(400)
+    frame.locator("#shotAdd").click()
+    # the new cut is halfway between the last cut and the end; the cut that was there stays
+    mid = core.cutp_text((0.3951 + 1) / 2)
+    assert mid == "0.6976" or mid == "0.6975"
+    assert fr.evaluate("[ui.shots,ui.shotTab,v('s2_cutp'),v('s3_cutp')]") == [3, 3, "0.3951", mid]
+    assert tabs() == [["Shot 1", False], ["Shot 2", False], ["Shot 3", True]] and shown(fr, ["shot1", "shot2", "shot3"]) == ["shot3"]
+    # the new shot is empty, whatever its fields held, and starts in the place and conditions of the shot before
+    assert fr.evaluate("['l1_who','l1_text','ost','extra','motion'].map(k=>v('s3_'+k))") == ["", "", "", "", "(none)"]
+    assert fr.evaluate("%s.map(k=>v('s3_'+k))" % json.dumps(COND)) == fr.evaluate("%s.map(k=>v('s2_'+k))" % json.dumps(COND))
+    assert fr.evaluate("[v('s3_setting'),v('s3_weather')]") == ["on a quiet beach", "in thick fog"]
+    plain = fr.evaluate("last.plain")
+    assert "An old line" not in plain and "OLD" not in plain and "Old notes" not in plain and "[Shot 3] At " in plain
+    assert fr.evaluate(SEG_ON, "shotSeg") == ["3 shots"]
+    state, out = saved_run(page, frame)
+    assert state["ui"]["shots"] == 3 and out[0] == plain
+    # one undo step
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.shots,v('s3_l1_text'),v('s3_cutp')]") == [2, "An old line.", ""]
+    # from one shot: the cut is in the middle. From even default cuts: they are written down first, so they stay.
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"]["shots"] = 1
+    del st["vals"]["s2_cut"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=shots]").click()
+    assert fr.evaluate("$('shotDel1').disabled") is True  # a clip has at least one shot
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate("[ui.shots,v('s2_cutp'),$('shotDel1').disabled,$('shotDel2').disabled]") == [2, "0.5000", False, False]
+    fr.evaluate("$('s2_cutp').value='';$('s3_cutp').value='';ui.shots=3;paintSegs();render()")
+    before = fr.evaluate(CUTS)
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate("[2,3,4].map(i=>v('s'+i+'_cutp'))") == ["0.3333", "0.6667", core.cutp_text((0.6667 + 1) / 2)]
+    assert fr.evaluate(CUTS)[:2] == before and len(fr.evaluate(CUTS)) == 3
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate("[ui.shots,cfg.max_shots,maxShots(),$('shotAdd').disabled]") == [5, 3, 5, True]
+    assert fr.evaluate("document.querySelectorAll('#shotSeg button').length") == 5 and fr.evaluate(SEG_ON, "shotSeg") == ["5 shots"]
+    fr.evaluate("addShot()")  # nothing past the last one
+    assert fr.evaluate("ui.shots") == 5
+    fr.evaluate("$('s5_l1_who').value='1';$('s5_l1_text').value='Made it.';$('s4_ost').value='FOUR';render()")
+    plain = fr.evaluate("last.plain")
+    assert "[Shot 5] At " in plain and "Made it." in plain.split("[Shot 5]")[1] and 'reading "FOUR"' in plain.split("[Shot 4]")[1]
+    state, out = saved_run(page, frame)
+    assert state["ui"]["shots"] == 5 and out[0] == plain
+    # an options file from before this key still gives five shots; one that names a number gives that many
+    for key, want in ((None, 5), (4, 4)):
+        cfg = options_file()
+        cfg.pop("editor_max_shots")
+        if key:
+            cfg["editor_max_shots"] = key
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": cfg})
+        assert fr.evaluate("[maxShots(),document.querySelectorAll('#shotSeg button').length,!!$('shot'+maxShots()),!!$('shot'+(maxShots()+1))]") == [want, want, True, False]
+
+
+def test_removed_shot_lines_are_gone(page, base):
+    st = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 3},
+          "vary": ["s1_weather", "s1_style", "s2_weather", "s3_weather", "s3_motion", "subj1_attire"],
+          "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man",
+                   "s2_l1_who": "2", "s2_l1_text": "Second here.", "s2_ost": "TWO", "s2_extra": "Shot two notes.",
+                   "s2_weather": "in thick fog", "s2_composition": "close-up",
+                   "s3_l1_who": "1", "s3_l1_text": "Third.", "s3_l2_who": "2", "s3_l2_text": "Indeed.", "s3_ost": "THREE",
+                   "s3_weather": "in light rain", "s3_composition": "medium shot", "s3_subj2_here": False,
+                   "s2_cutp": "0.3000", "s3_cutp": "0.6000"}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    # the man speaks first (in shot 2), so he is S1 and the woman S2
+    assert "The man (S1) says: <d>[English] Second here.</d>" in plain and "The woman (S2) says: <d>[English] Third.</d>" in plain, plain
+    frame.locator("#tabs button[data-t=shots]").click()
+    fresh3 = "Object.keys(FRESH).filter(k=>/^s3_/.test(k)).filter(k=>String(v(k))!==String(FRESH[k]))"
+    assert len(fr.evaluate(fresh3)) > 8
+    page.wait_for_timeout(400)
+    frame.locator("#shotDel2").click()
+    plain = fr.evaluate("last.plain")
+    assert fr.evaluate("[ui.shots,ui.shotTab]") == [2, 1]
+    # neither the line nor a gap in the numbers: the woman now speaks first
+    assert "Second here" not in plain and "TWO" not in plain and "Shot two notes" not in plain and "[Shot 3]" not in plain, plain
+    assert "The woman (S1) says: <d>[English] Third.</d>" in plain and "The man (S2) says in an off" not in plain, plain
+    assert "The man (S2) says: <d>[English] Indeed.</d>" in plain and "(S3)" not in plain, plain
+    # the old shot 3 is shot 2 now, start time and all; the freed shot 3 is as new
+    assert fr.evaluate("['l1_text','l2_text','ost','weather','composition','cutp','subj2_here'].map(k=>v('s2_'+k))") == [
+        "Third.", "Indeed.", "THREE", "in light rain", "medium shot", "0.6000", False]
+    assert fr.evaluate(CUTS) == ["At 00:06.100"]
+    assert fr.evaluate(fresh3) == [] and fr.evaluate("v('s3_cutp')") == ""
+    # the per-run marks move with their shots; the removed shot's are dropped
+    assert fr.evaluate("[...locks].sort()") == ["s1_style", "s1_weather", "s2_motion", "s2_weather", "subj1_attire"]
+    state = saved_run(page, frame)[0]
+    assert state["ui"]["shots"] == 2 and state["vary"] == ["s1_style", "s1_weather", "s2_motion", "s2_weather", "subj1_attire"]
+    fixed = lambda n: node_run(dict(saved_run(page, frame, n)[0], vary=[]))[0]  # the node's text with nothing left to chance
+    assert node_run(dict(state, vary=[]))[0] == plain and "Second here" not in json.dumps(state)
+    # add a shot again: it is empty
+    frame.locator("#shotAdd").click()
+    plain = fr.evaluate("last.plain")
+    assert fr.evaluate("[ui.shots,v('s3_l1_text'),v('s3_l1_who'),v('s3_ost'),v('s3_extra')]") == [3, "", "", "", ""]
+    assert "[Shot 3] At " in plain and "Second here" not in plain and plain.count("<d>") == 2 and plain.count(" reading ") == 1, plain
+    assert fixed(2) == plain
+    # one undo step for the add, one for the removal
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[ui.shots,v('s2_l1_text'),v('s3_l1_text'),v('s2_cutp'),v('s3_cutp')]") == [3, "Second here.", "Third.", "0.3000", "0.6000"]
+    assert fr.evaluate("[...locks].sort()") == sorted(st["vary"])
+    # removing shot 1: shot 2 becomes the opening shot; the look (shot 1 only) stays
+    fr.evaluate("(()=>{const e=$('s1_style');e.value=e.options[2].value;render()})()")
+    style = fr.evaluate("v('s1_style')")
+    frame.locator("#shotDel1").click()
+    plain = fr.evaluate("last.plain")
+    assert fr.evaluate("[ui.shots,v('s1_style'),v('s1_composition'),v('s1_l1_text'),v('s2_cutp'),v('s2_l1_text')]") == [
+        2, style, "close-up", "Second here.", "0.6000", "Third."]
+    assert fr.evaluate("[...locks].sort()") == ["s1_style", "s1_weather", "s2_motion", "s2_weather", "subj1_attire"]
+    assert plain.split("description: [Shot 1] ")[1].startswith(style[0].upper() + style[1:] + ". Close-up: "), plain
+    assert fixed(3) == plain
+    # down to one shot: the last one cannot be removed
+    frame.locator("#shotDel2").click()
+    assert fr.evaluate("[ui.shots,$('shotDel1').disabled,document.querySelectorAll('#shotTabs .stab').length]") == [1, True, 1]
+    fr.evaluate("removeShot(1)")
+    assert fr.evaluate("ui.shots") == 1 and "Second here." in fr.evaluate("last.plain")
+    # a shot hidden by lowering the count (not removed) keeps its fields, but nothing of it reaches the prompt
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#shotSeg button").nth(0).click()
+    plain = fr.evaluate("last.plain")
+    assert "Second here" not in plain and "(S" not in plain and not fr.evaluate("last.W.some(w=>/Shot [23]/.test(w[1]))")
+    assert fixed(1) == plain
+    # in a picture mode a freed shot goes back to what a new shot holds there
+    st2 = json.loads(json.dumps(st))
+    st2["ui"]["mode"] = "i2va"
+    frame, fr = open_embedded(page, base, {"state": st2, "embeddings": []})
+    fr.evaluate("removeShot(3)")
+    assert fr.evaluate("[v('s5_composition'),v('s5_setting'),v('s3_l1_text')]") == [AS_PIC, AS_PIC, ""]
+    assert fixed(1) == fr.evaluate("last.plain")
+    fr.evaluate("$('s2_setting').value='on a quiet beach';addShot()")  # ... and so does an added one, apart from the place it inherits
+    assert fr.evaluate("[ui.shots,v('s3_composition'),v('s3_setting'),v('s3_l1_text')]") == [3, AS_PIC, "on a quiet beach", ""]
+    assert " [Shot 3] At 00:06.600, the camera cuts to a new view: on a quiet beach" in fr.evaluate("last.plain"), fr.evaluate("last.plain")
+    assert fixed(2) == fr.evaluate("last.plain")
+
+
+def test_trained_range_is_marked(page, base):
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
+    texts = lambda sel: fr.evaluate("[...document.querySelectorAll(%s)].map(b=>b.textContent)" % json.dumps(sel))
+    assert texts("#lenSeg button") == ["5s \u00b7 124f", "10s \u00b7 243f", "15s \u00b7 362f", "20s \u00b7 481f", "Custom"]
+    # 5, 10 and 15 seconds sit inside the bracket; 20 seconds and Custom outside it
+    assert texts("#lenTrained button") == ["5s \u00b7 124f", "10s \u00b7 243f", "15s \u00b7 362f"]
+    assert fr.evaluate("$('lenTrainedLabel').textContent") == "H3's trained range"
+    assert shown(fr, ["lenTrained", "lenTrainedLabel"]) == ["lenTrained", "lenTrainedLabel"]
+    box = lambda sel: frame.locator(sel).bounding_box()
+    b, inside, outside = box("#lenTrained"), box("#lenSeg button >> nth=2"), box("#lenSeg button >> nth=3")
+    assert b["x"] <= inside["x"] and inside["x"] + inside["width"] <= b["x"] + b["width"] <= outside["x"], (b, inside, outside)
+    assert fr.evaluate(SEG_ON, "lenSeg") == ["10s \u00b7 243f"]
+    trained = "Longer than H3's trained range (~124\u2013362 frames); untested."
+    for k, frames in ((0, 124), (2, 362), (3, 481), (1, 243)):
+        frame.locator("#lenSeg button").nth(k).click()
+        assert fr.evaluate("[ui.len,ui.lenMode]") == [frames, "preset"]
+        assert fr.evaluate(SEG_ON, "lenSeg") == [texts("#lenSeg button")[k]]
+        assert fr.evaluate("last.W.some(w=>w[1]===%s)" % json.dumps(trained)) == (frames > 362)
+    frame.locator("#lenSeg button").nth(4).click()
+    assert fr.evaluate("ui.lenMode") == "custom" and fr.evaluate(SEG_ON, "lenSeg") == ["Custom"] and shown(fr, ["customLenRow"]) == ["customLenRow"]
+    # the strip under the chips is labelled in seconds for the length the preview uses; the shot tabs are on the Shots tab
+    frame.locator("#lenSeg button").nth(1).click()
+    assert fr.evaluate("$('tlEnd').textContent") == "10.13s"
+    assert fr.evaluate("[!!$('tl').closest('#p_clip'),!!$('shotTabs').closest('#p_shots'),!!document.querySelector('#p_shots .tl')]") == [True, True, False]
+    # with the length input connected the card says what happens to the cuts
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "wired": {"length": True}})
+    assert "shot cuts keep their share of the clip" in fr.evaluate("$('lenInfo').textContent")
+
+
+def test_hand_edited_cuts_match_the_node(page, base):
+    """A five-shot state with cuts the editor never writes reads the same in the editor and the node, before and after Save."""
+    for vals, want in (({}, ["01.000", "02.100", "03.100", "04.100"]),  # nothing saved: even spacing
+                       ({"s2_cut": "1.0", "s3_cut": 2, "s4_cut": "abc", "s5_cutp": "0.9"}, ["01.000", "02.000", "03.100", "04.100"]),
+                       ({"s2_cutp": 0.5, "s3_cutp": "0.2000", "s4_cutp": None}, ["01.000", "01.100", "03.100", "04.100"])):
+        st = {"v": 1, "wording": 2, "ui": {"mode": "l2va", "len": 124, "lenMode": "preset", "shots": 5}, "vary": [],
+              "vals": dict({"subj1_identity": "human \u00b7 woman"}, **vals)}
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        plain = fr.evaluate("last.plain")
+        assert fr.evaluate(CUTS) == ["At 00:" + x for x in want], (vals, fr.evaluate(CUTS))
+        assert "(from [Shot 5])" in plain and node_run(st)[0] == plain
+        assert saved_run(page, frame)[1][0] == plain
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

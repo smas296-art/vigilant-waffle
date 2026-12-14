@@ -26,13 +26,23 @@ AS_PIC = "(as in the picture)"
 OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u201ctoday\u201d"]  # on-screen text, verbatim
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
-NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is )|^\d+×\d+ is above H3's pixel budget|^Custom size ")
+NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
+                     r"|^Custom size |^The clip is too short for ")
+CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
+# hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
+# uneven, bunched at the start, and out of order (which both sides must put in order the same way)
+CUTP = [["0.2000", "0.3500", "0.6000", "0.7500"], ["0.5000", "0.5000", "0.9000", "0.9999"], ["", "", "", ""],
+        ["0.1234", "0.4321", "0.5555", "0.9876"], ["0.0001", "0.0200", "0.0300", "0.6000"], ["0.9000", "0.1000", "0.2000", "0.3000"]]
+# a length or seconds input that says something else than the editor's own length (the editor cannot know it)
+# (5 frames, 0.21 s, is the shortest clip there is: it has room for three shots, so the four- and five-shot cases lose some)
+OTHER_LEN = [39, 5, 3, 481, 1, 700, 100, 5]
+OTHER_SEC = [0.2, 12.5, 0.1, 7, 2.0, 0.05, 3.21, 19.99]
 
 
 def setup_js(t):
     """Randomise every dropdown (as Batch does), then fix a few fields so each case covers something specific."""
     return f"""(()=>{{
-      ui.mode=MODES[{t}%5][0]; ui.shots=1+{t}%3;
+      ui.mode=MODES[{t}%5][0]; ui.shots=1+({t}*3+({t}>>2))%5;
       if({t}%4==0){{ui.lenMode='custom';$('customLen').value=150+{t};ui.len=snapLen(150+{t})}}
       else{{ui.lenMode='preset';ui.len=[124,243,362,481][{t}%4]}}
       fixCuts();
@@ -40,24 +50,27 @@ def setup_js(t):
       /* conversations: 1 to 3 lines in shot 1 and one in shot 2, with mixed speakers, verbs, languages and voiceovers */
       const WHOS=['1','1,2','2','1,2,3','3','','2,3','1,3'],VB=Object.keys(VERBS),n1=1+{t}%3,
         say=(i,k,who,text)=>{{$(`s${{i}}_l${{k}}_who`).value=who;$(`s${{i}}_l${{k}}_text`).value=text}};
-      for(let i=1;i<=3;i++)for(let k=1;k<=MAX_LINES;k++){{say(i,k,'','');$(`s${{i}}_l${{k}}_verb`).value='says';
+      for(let i=1;i<=5;i++)for(let k=1;k<=MAX_LINES;k++){{say(i,k,'','');$(`s${{i}}_l${{k}}_verb`).value='says';
         $(`s${{i}}_l${{k}}_lang`).value='English';$(`s${{i}}_l${{k}}_off`).checked=false}}
       say(1,1,'1',{json.dumps(ODD if t % 3 == 0 else LINES[t % 4])});
       if({t}%6==3)$('s1_l1_lang').value="$'";
       for(let k=2;k<=n1;k++)say(1,k,WHOS[({t}+3*k)%8],{json.dumps(LINES)}[({t}+k)%4]);
       say(2,1,WHOS[({t}>>1)%8],'Okay.');
+      if({t}%3!=0)say(4,1,WHOS[({t}+1)%8],'Four here.');
+      if({t}%4!=1){{say(5,1,WHOS[({t}>>2)%8],'Five.');say(5,2,'1','And done')}}
       for(let k=1;k<=n1;k++)$(`s1_l${{k}}_verb`).value=VB[({t}+k)%VB.length];
       $('s2_l1_verb').value=VB[({t}>>1)%VB.length];
       if({t}%4==1){{$(`s1_l${{1+({t}>>2)%n1}}_off`).checked=true;$('s2_l1_off').checked={t}%8==1}}
       if({t}%5==0){{$(`s1_l${{n1}}_lang`).value='Japanese';$('s2_l1_lang').value='Japanese'}}
       /* "(as in the picture)" on a rotating subset of the three kinds of field: in every picture mode, and now and then
          where there is no input picture (a warning, and still no text). On-screen text in every second setup. */
-      const PF=['s1_style','s1_composition','s1_setting','s2_composition','s2_setting','s3_composition','s3_setting'];
+      const PF=['s1_style','s1_composition','s1_setting','s2_composition','s2_setting','s3_composition','s3_setting','s4_composition','s4_setting','s5_composition','s5_setting'];
       if(FRAME_PICS[MODES[{t}%5][0]]||{t}%7==0)PF.forEach((id,q)=>{{if(({t}+q)%3!=0||{t}%10==1)$(id).value=AS_PIC}});
-      for(let i=1;i<=3;i++){{$(`s${{i}}_ost`).value='';$(`s${{i}}_ost_on`).value=$(`s${{i}}_ost_on`).options[0].value}}
+      for(let i=1;i<=5;i++){{$(`s${{i}}_ost`).value='';$(`s${{i}}_ost_on`).value=$(`s${{i}}_ost_on`).options[0].value}}
       if({t}%2==1){{const SF=[...$('s1_ost_on').options].map(o=>o.value);
         $('s1_ost').value={json.dumps(OST)}[({t}>>1)%4];$('s1_ost_on').value=SF[{t}%SF.length];
-        $('s2_ost').value={json.dumps(OST)}[({t}>>2)%4];$('s2_ost_on').value=SF[({t}>>1)%SF.length]}}
+        $('s2_ost').value={json.dumps(OST)}[({t}>>2)%4];$('s2_ost_on').value=SF[({t}>>1)%SF.length];
+        $('s5_ost').value={json.dumps(OST)}[({t}>>3)%4]}}
       if({t}%9==4)$('s1_extra').value='A voice says "hello" to nobody';else if({t}%9==5)$('s1_extra').value='';
       /* size: every shape in turn, native and both draft sizes; a custom size that snaps, and now and then the old square (above the budget) */
       $('shape').value={json.dumps(SHAPES[t % len(SHAPES)])}; $('tier').value={t}%3==1?'draft':'native'; $('draft').value={t}%2?'0.4':'0.3';
@@ -79,13 +92,16 @@ def setup_js(t):
         for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=(j<3||{t}%4==0)?ids[j-1]:'';filterSubj(j)}}
         $('subj2_source').value=['Picture 1','Picture 2','(none)','Picture 3'][({t}>>1)%4];
         const acts=[...$('s1_subj1_action').options].map(o=>o.value),inter=acts.filter(x=>x.includes('other subject'));
-        for(let i=1;i<=3;i++)for(let j=1;j<=3;j++){{
+        for(let i=1;i<=5;i++)for(let j=1;j<=3;j++){{
           $('s'+i+'_subj'+j+'_action').value=(i+j+{t})%2?inter[(i*j+{t})%inter.length]:acts[(i+j*3+{t})%acts.length];
           $('s'+i+'_subj'+j+'_target').value=TARGETS[(i+2*j+{t})%TARGETS.length];
           $('s'+i+'_subj'+j+'_here').checked=(i+j+{t})%4!=0}}
         $('s1_l1_who').value=['1','2','1,2','3','1,2,3','2,3'][({t}>>1)%6];
       }}
-      paintSegs(); fixCuts(); render(); }})()"""
+      paintSegs(); fixCuts();
+      /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
+      {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
+      render(); }})()"""
 
 
 def test_preview_equals_queued_prompt(page, base):
@@ -99,6 +115,26 @@ def test_preview_equals_queued_prompt(page, base):
         assert state["vary"] == [], state["vary"]
         assert state["wording"] == 2, state.get("wording")  # the editor's own wording, which the node then uses
         assert AS_PIC not in preview, preview
+        # the sockets. Wired to what the editor previews: the length socket; the seconds socket (a round number of
+        # seconds below the frame count, as a duration node would give); width and height before snapping to 32.
+        # Wired to another length than the editor's own: the node's text must then be what the editor composes for
+        # that real length, cut times included, from the same saved proportions.
+        sock, own = {}, frames
+        if t % 7 == 5:
+            sock["length"] = OTHER_LEN[t // 7 % len(OTHER_LEN)]
+            frames = core.align_frames(sock["length"])
+        elif t % 7 == 6:
+            sock["seconds"] = OTHER_SEC[t // 7 % len(OTHER_SEC)]
+            frames = core.frames_from_seconds(sock["seconds"])
+        elif t % 5 == 2:
+            sock["length"] = 200 + t
+        elif t % 7 == 3:
+            sock["seconds"] = (frames - 3) / 24
+        if t % 9 == 7:
+            sock.update(width=wh[0] + 10, height=wh[1] - 6)
+        if frames != own:
+            preview, wh2 = fr.evaluate(f"(()=>{{const r=compose({frames});last=r;return [r.plain,r.wh]}})()")
+            assert wh2 == wh and fr.evaluate("ui.len") == own == state["ui"]["len"]
         warns = fr.evaluate("last.W.map(w=>w[1])")
         desc = next(x for x in preview.split("\n") if "description: " in x)
         shot1 = desc.split("[Shot 2]")[0]
@@ -139,18 +175,28 @@ def test_preview_equals_queued_prompt(page, base):
                             ("a size above the pixel budget", any("is above H3's pixel budget" in w for w in warns)),
                             ("reference pictures at max", state["vals"]["refsize"] == "max")):
             seen[what] = seen.get(what, 0) + bool(there)
-        assert "aspect" not in state["vals"]
-        # the sockets, wired to what the editor previews: the length socket; the seconds socket (a round number of
-        # seconds below the frame count, as a duration node would give); width and height before snapping to 32
-        sock = {}
-        if t % 5 == 2:
-            sock["length"] = 200 + t
-        elif t % 7 == 3:
-            sock["seconds"] = (frames - 3) / 24
-        if t % 9 == 7:
-            sock.update(width=wh[0] + 10, height=wh[1] - 6)
+        assert "aspect" not in state["vals"] and not [k for k in state["vals"] if k.endswith("_cut")]
         out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], **sock)
+        # cut times: read back from the text, always in order and inside the real clip
+        n, written = state["ui"]["shots"], desc.count("[Shot ")
+        cp = [state["vals"][f"s{i}_cutp"] for i in range(2, n + 1)]
+        tenths = [round((int(m) * 60 + float(x)) * 10) for m, x in CUT_RE.findall(desc)]
+        assert len(tenths) == written - 1 and all(a < b for a, b in zip([0] + tenths, tenths)) and all(x * 24 < frames * 10 for x in tenths), (t, tenths)
+        assert tenths == core.cut_tenths(frames, [core.cutp_of(p, i, n) for i, p in enumerate(cp, 2)]), (t, tenths)
+        even = core.cut_tenths(frames, [(i - 1) / n for i in range(2, n + 1)])
         for what, there in (("the seconds socket", "seconds" in sock and "Length comes from the seconds input: " in out[6]),
+                            ("three shots", written == 3), ("four shots", written == 4), ("five shots", written == 5),
+                            ("a cut moved from even spacing", written == n and tenths != even),
+                            ("even default cuts", n > 1 and not any(cp)),
+                            ("cuts put in order", n > 2 and "" not in cp and cp != sorted(cp)),
+                            ("a line in shot 4", "[Shot 4]" in desc and "<d>" in desc.split("[Shot 4]")[1].split("[Shot 5]")[0]),
+                            ("a line in shot 5", "[Shot 5]" in desc and "<d>" in desc.split("[Shot 5]")[1]),
+                            ("on-screen text in shot 5", "[Shot 5]" in desc and "clearly visible" in desc.split("[Shot 5]")[1]),
+                            ("a length input that differs from the editor's length", "length" in sock and frames != own),
+                            ("a seconds input that differs from the editor's length", "seconds" in sock and frames != own),
+                            ("a different wired length with cuts", frames != own and written > 1),
+                            ("shots dropped by a short wired length", written < n and any(w.startswith("The clip is too short for ") for w in warns)),
+                            ("a shot under one second", any("lasts under 1 second" in w for w in warns)),
                             ("the width and height sockets", "width" in sock and f"Size comes from the width/height inputs: {wh[0]}×{wh[1]}." in out[6])):
             seen[what] = seen.get(what, 0) + bool(there)
         assert out[7] == state["vals"]["refsize"], (t, out[7])

@@ -160,6 +160,22 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .tl .hd span{position:absolute;top:-22px;font:600 11px var(--mono);background:var(--fg);color:var(--bg);padding:1px 6px;border-radius:5px;opacity:0;transition:opacity .15s;white-space:nowrap}
 .tl .hd:hover span,.tl .hd.drag span{opacity:1}
 .tlx{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--mut);margin-top:6px}
+.tlh{display:flex;align-items:center;gap:8px;margin:16px 0 8px}
+.tlh label{font-size:12px;color:var(--mut);font-weight:500}
+/* length chips: the lengths H3 was trained on sit inside a labelled bracket */
+.lenrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.trained{display:inline-flex;flex-direction:column;align-items:stretch;gap:4px;border:1px dashed var(--acc3);border-radius:13px;padding:3px 3px 4px}
+.trained small{font-size:11px;color:var(--mut);text-align:center;white-space:nowrap}
+.lenrow>.seg{margin-top:4px}
+/* shot tabs: one per shot, each with its own remove button, then "add" */
+.stabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
+.stab{display:inline-flex;align-items:center;border:1px solid var(--bd);background:var(--panel);border-radius:11px;transition:background .15s,border-color .15s}
+.stab:hover{border-color:var(--acc3)}
+.stab.on{background:var(--acc2);border-color:var(--acc)}
+.stab>button:first-child{border:0;background:none;cursor:pointer;padding:6px 4px 6px 11px;text-align:left;border-radius:10px}
+.stab b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap}
+.stab span{font:11px var(--mono);color:var(--mut);white-space:nowrap}
+.stab .mini{padding:5px 6px;margin-right:3px}
 .sis{display:grid;gap:8px;align-content:start;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px}
 .ln{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px;margin-bottom:8px}
 .ln[hidden]{display:none}
@@ -381,7 +397,7 @@ const oneLine=s=>String(s).replace(/[\r\n]/g,"");
 /* A picture mode can leave the look, the framing and the place to the input picture: s1_style, s{i}_composition and s{i}_setting
    set to AS_PIC add no text (h3_core.AS_PIC). It is the editor's own first option there, never an options-file value, never drawn. */
 const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
-const picFields=()=>["s1_style"].concat(range(cfg.max_shots).flatMap(i=>[`s${i}_composition`,`s${i}_setting`])).filter(id=>$(id));
+const picFields=()=>["s1_style"].concat(range(maxShots()).flatMap(i=>[`s${i}_composition`,`s${i}_setting`])).filter(id=>$(id));
 /* h3_core.onscreen_options: what on-screen text is shown on; ["a sign"] for an older options file without "onscreen_text" */
 const ostOpts=()=>{const x=cfg.onscreen_text,o=(Array.isArray(x)?x:x&&typeof x==="object"?Object.keys(x):[]).filter(a=>typeof a==="string"&&a);return o.length?o:["a sign"]};
 /* h3_core.onscreen_sentence: 'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks. */
@@ -427,6 +443,26 @@ const SHAPES=["16:9","9:16","1:1","4:3","3:4","21:9","custom"],PIXEL_BUDGET=1344
   SIZES={"16:9":{native:[1344,768],"0.4":[832,480],"0.3":[736,416]},"9:16":{native:[768,1344],"0.4":[480,832],"0.3":[416,736]},"1:1":{native:[768,768],"0.4":[640,640],"0.3":[576,576]},
     "4:3":{native:[1152,864],"0.4":[736,544],"0.3":[640,480]},"3:4":{native:[864,1152],"0.4":[544,736],"0.3":[480,640]},"21:9":{native:[1536,640],"0.4":[960,416],"0.3":[832,352]}};
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+/* ---------- shots and cuts (h3_core: editor_max_shots, cutp_of, cutp_text, cut_tenths; h3_ui.cut_seconds) ---------- */
+/* How many shots the editor offers: "editor_max_shots" (a whole number from 1 to 9), or max(max_shots, 5) for an older options
+   file. cfg.max_shots is the classic node's widgets and is not what the editor builds any more. */
+const editorMaxShots=c=>{const x=c.editor_max_shots;return typeof x==="number"&&x>=1&&x<=9&&Number.isInteger(x)?x:Math.max(c.max_shots,5)},maxShots=()=>editorMaxShots(cfg);
+/* Where shot i (2..shots) starts, as a proportion of the clip: the saved text when it is "0." and four digits, else even spacing. */
+const cutpOf=(value,i,shots)=>typeof value==="string"&&/^0\.[0-9]{4}$/.test(value)?+value:(i-1)/shots;
+/* A proportion as it is saved: four decimals, rounded half up in whole numbers, kept within 0.0001..0.9999. */
+const cutpText=p=>{const q=Math.floor(Math.min(Math.max(p,0),1)*10000+0.5);return"0."+String(Math.min(Math.max(q,1),9999)).padStart(4,"0")};
+/* Cut times in whole tenths of a second for a clip of `frames` frames: strictly rising and strictly inside the clip, whatever the
+   proportions and the length are. Cuts that have no tenth left are dropped (the result is shorter than ps). */
+function cutTenths(frames,ps){
+  const limit=Math.floor((frames*10-1)/24);  // the largest tenth strictly inside the clip
+  const n=Math.min(ps.length,limit),out=[];let prev=0;
+  for(let k=0;k<n;k++){
+    let x=Math.floor(ps[k]*frames*10/24+0.5);
+    x=Math.min(Math.max(x,prev+1),limit-(n-1-k));
+    out.push(x);prev=x}
+  return out}
+/* An old cut time (seconds) as a number, or null when it is not a plain one. */
+const cutSeconds=x=>typeof x==="string"?(/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(x)?+x:null):typeof x==="number"&&x===x?x:null;
 /* [width,height] from the table, or null for a custom size (which ignores the tier). One default per field for anything the editor never writes. */
 const sizeOf=(shape,tier,draft)=>{if(shape==="custom")return null;const row=has(SIZES,shape)?SIZES[shape]:SIZES["16:9"];return tier!=="draft"?row.native:row[draft==="0.4"?"0.4":"0.3"]};
 const shapeNow=()=>{const x=v("shape");return x==="custom"||has(SIZES,x)?x:"16:9"};
@@ -474,7 +510,7 @@ function setRefCount(k,c){const max=REF_MAX[k];c=Math.min(Math.max(Math.trunc(+c
     else if(n>refs[k]&&e.value==="(unused)")e.value=DEF_ROLE[k]}
   refs[k]=c;const s=$("cnt_"+k);if(s)s.value=String(c)}
 function derivedCounts(){const top=(max,f)=>range(max).filter(f).pop()||0,
-    src=range(cfg.subjects.max_subjects).map(j=>v(`subj${j}_source`)),anc=range(Math.min(ui.shots,cfg.max_shots)).map(i=>v(`s${i}_anchor`));
+    src=range(cfg.subjects.max_subjects).map(j=>v(`subj${j}_source`)),anc=range(Math.min(ui.shots,maxShots())).map(i=>v(`s${i}_anchor`));
   return{pics:top(NP,n=>inUse(`pic${n}_role`)||src.includes("Picture "+n)||anc.includes("Picture "+n)),
     videos:top(NV,k=>inUse(`video${k}_role`)||v(`video${k}_soundtrack`)!=="(none)"||src.includes("Video "+k)),
     audios:top(NA,a=>inUse(`audio${a}_role`))}}
@@ -515,9 +551,12 @@ function build(){
   const mkp=id=>{const d=h("div",{class:"panel gen"+(ui.tab===id?" on":""),id:"p_"+id});P.insertBefore(d,$("p_opts"));return d};
   /* clip */
   mkp("clip").append(note("modeNote"),
-    card("Length",[],h("div",{class:"seg",id:"lenSeg"}),
-      h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom"){ui.len=snapLen(+v("customLen")||124);fixCuts()}render()}})),
-      h("div",{class:"hint",id:"lenInfo"})),
+    card("Length",[],h("div",{class:"lenrow",id:"lenSeg"}),
+      h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom")ui.len=snapLen(+v("customLen")||124);render()}})),
+      h("div",{class:"hint",id:"lenInfo"}),
+      /* the cut strip: where each shot starts. Cuts are saved as proportions of the clip, so they keep their place at any length. */
+      h("div",{class:"tlh"},h("label",{},"Cuts · drag a marker to move where a shot starts"),h("span",{class:"sp"}),h("button",{type:"button",class:"mini",id:"evenCuts",onclick:autoSpace,title:"Space the cuts evenly"},svg("spread"),"Even spacing")),
+      h("div",{class:"tl",id:"tl"}),h("div",{class:"tlx"},h("span",{},"0.00s"),h("span",{id:"tlEnd"}))),
     /* Chips write these hidden fields, which are saved like any other: one default each, the same as h3_core's kw.get. */
     card("Video size",[],...[["shape","16:9"],["tier","native"],["draft","0.3"],["refsize","match"]].map(([id,value])=>h("input",{type:"hidden",id,value})),
       h("div",{class:"seg",id:"shapeSeg"}),
@@ -528,7 +567,7 @@ function build(){
       h("div",{id:"refsizeRow",style:"margin-top:12px"},h("div",{class:"fl"},h("label",{},"reference pictures (the H3 node's ref_image_size)")),h("div",{class:"seg sm",id:"refsizeSeg"})),
       h("div",{class:"hint",id:"sizeInfo"})),
     card("Style embedding",[],txt("emb","embedding name (file name, no extension)",false,"","e.g. film_grain"),h("div",{class:"hint"},"Added as embedding:name at the start of Shot 1. Put the file in ComfyUI/models/embeddings/. In the node this is a dropdown of the embeddings you have installed.")),
-    card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Set where each shot starts by dragging the markers on the Shots tab.")));
+    card("Shots",[],h("div",{class:"seg",id:"shotSeg"}),h("div",{class:"hint"},"Drag the markers on the cut strip above to set where each shot starts. Add or remove a single shot on the Shots tab.")));
   /* references */
   const pr=mkp("refs");pr.append(note("refNote"));
   const cnt=(k,label)=>{const f=sel("cnt_"+k,upto(REF_MAX[k]+1,x=>String(x-1)),label,{onchange:()=>setRefCount(k,v("cnt_"+k))});f.querySelector("select").dataset.nosave="1";return f};
@@ -568,20 +607,20 @@ function build(){
   }
   /* shots */
   const ps=mkp("shots");
-  ps.append(card("Timeline",[h("button",{type:"button",class:"mini",onclick:autoSpace,title:"Space the cuts evenly"},svg("spread"),"Even spacing")],h("div",{class:"tl",id:"tl"}),h("div",{class:"tlx"},h("span",{},"0.00s"),h("span",{id:"tlEnd"}))));
+  ps.append(h("div",{class:"stabs",id:"shotTabs",role:"tablist","aria-label":"Shots"}));
   const F=cfg.fields,frame=["style","composition"].filter(k=>F[k]),cond=Object.keys(F).filter(k=>!frame.includes(k));
   /* a shot's dropdown from the options file; the three kinds a picture can settle get AS_PIC on top (weight 0), the default stays the first real option */
   const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
     const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
     f.querySelector("option").dataset.aspic="1";return f};
-  for(const i of range(cfg.max_shots)){
+  for(const i of range(maxShots())){
     const acts=[];
     if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>copyVal(`s${i-1}_${k}`,`s${i}_${k}`));render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
     acts.push(dice());
     const c=card(`Shot ${i}`,acts,
       h("div",{class:"sec",style:"margin-top:0"},"Framing and camera"),
       h("div",{class:"grid"},
-        i>1?h("div",{class:"f"},h("div",{class:"fl"},h("label",{htmlFor:`s${i}_cut`},"starts at (s)")),h("input",{id:`s${i}_cut`,type:"number",step:"0.1",min:"0.1",value:(3*(i-1)).toFixed(1),oninput:render})):null,
+        i>1?h("input",{type:"hidden",id:`s${i}_cutp`,value:""}):null,  // where the shot starts, as a proportion of the clip; "" is even spacing
         ...frame.filter(k=>!(k==="style"&&i>1)).map(k=>fsel(i,k,k)),
         sel(`s${i}_motion`,MOTIONS,"camera motion",{shuf:true}),sel(`s${i}_amp`,AMPS,"amplitude"),sel(`s${i}_speed`,SPEEDS,"speed"),sel(`s${i}_anchor`,PICS,"frame anchor (full ref)")),
       h("div",{class:"sec"},"Place and conditions"),
@@ -601,7 +640,7 @@ function build(){
   mkp("audio").append(
     card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
     card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},tog("nomus","No score (N/A)"))));
-  paintSegs();showShot();tlKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
+  paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 /* ---------- video size ---------- */
 function draftTog(){const t=tog("tierDraft","Draft size, for quick tests",false,()=>{$("tier").value=$("tierDraft").checked?"draft":"native"});
@@ -626,13 +665,19 @@ function lineSet(i,k,o){for(const a in LINE_DEF){const e=$(`s${i}_l${k}_${a}`);i
   if(e.tagName==="SELECT"&&![...e.options].some(x=>x.value===o[a]))e.append(h("option",{value:o[a],data:{w:0}},`${o[a]} (not in config)`));  // a value from elsewhere moves with its line
   e.value=o[a]}}
 const lineGet=(i,k)=>Object.fromEntries(Object.keys(LINE_DEF).map(a=>[a,v(`s${i}_l${k}_${a}`)]));
-function paintLines(){for(const i of range(cfg.max_shots)){if(!$("lines"+i))continue;for(const k of range(MAX_LINES))$(`line${i}_${k}`).hidden=k>lineN[i];$("addLine"+i).hidden=lineN[i]>=MAX_LINES}}
-function syncLines(){for(const i of range(cfg.max_shots))lineN[i]=Math.max(1,range(MAX_LINES).filter(k=>trim(v(`s${i}_l${k}_text`))).pop()||0);paintLines()}
+function paintLines(){for(const i of range(maxShots())){if(!$("lines"+i))continue;for(const k of range(MAX_LINES))$(`line${i}_${k}`).hidden=k>lineN[i];$("addLine"+i).hidden=lineN[i]>=MAX_LINES}}
+function syncLines(){for(const i of range(maxShots()))lineN[i]=Math.max(1,range(MAX_LINES).filter(k=>trim(v(`s${i}_l${k}_text`))).pop()||0);paintLines()}
 function addLine(i){lineN[i]=Math.min(MAX_LINES,lineN[i]+1);paintLines();$(`s${i}_l${lineN[i]}_text`).focus()}
 function removeLine(i,k){for(let q=k;q<MAX_LINES;q++)lineSet(i,q,lineGet(i,q+1));lineSet(i,MAX_LINES,LINE_DEF);lineN[i]=Math.max(1,lineN[i]-1);paintLines();render()}
+/* Length chips: 5, 10 and 15 seconds inside a bracket labelled "H3's trained range"; 20 seconds and Custom outside it. */
+function paintLen(){
+  const cur=ui.lenMode==="custom"?"custom":ui.len,pick=x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}paintLen();render()},
+    btn=([x,l])=>h("button",{type:"button",class:cur===x?"on":"",onclick:()=>pick(x)},l),items=LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]);
+  $("lenSeg").replaceChildren(h("span",{class:"trained",id:"lenTrained"},h("span",{class:"seg"},...items.filter(x=>x[0]<=362).map(btn)),h("small",{id:"lenTrainedLabel"},"H3's trained range")),
+    h("span",{class:"seg"},...items.filter(x=>x[0]>362).map(btn),btn(["custom","Custom"])))}
 function paintSegs(){
-  seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
-  seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
+  paintLen();
+  seg($("shotSeg"),range(maxShots()).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
     /* An added shot starts in the place and conditions of the one before. A shot that was already in use since this state was
        loaded is left alone, and so is any field that no longer holds its default (or the AS_PIC a picture mode put there):
        lowering the count and raising it again loses nothing. */
@@ -650,40 +695,87 @@ function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
 function setMode(m){const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
   if(was!==now)for(const id of picFields()){const e=$(id),d=FRESH[id]??"";if(now){if(e.value===d)e.value=AS_PIC}else if(e.value===AS_PIC)e.value=d}
   render()}
-function showShot(){for(const i of range(cfg.max_shots)){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
+function showShot(){for(const i of range(maxShots())){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
+/* ---------- shot tabs: add and remove single shots ---------- */
+let stKey="";
+function paintShotTabs(){const el=$("shotTabs");if(!el)return;const n=ui.shots,max=maxShots(),key=n+"|"+max;
+  if(stKey!==key||!el.firstChild){stKey=key;
+    el.replaceChildren(...range(n).map(i=>h("div",{class:"stab",id:"stab"+i},
+        h("button",{type:"button",id:"shotTab"+i,role:"tab",title:`Show Shot ${i}`,onclick:()=>{ui.shotTab=i;showShot();paintShotTabs();drawTimeline()}},h("b",{},"Shot "+i),h("span",{id:"shotTabTime"+i})),
+        h("button",{type:"button",class:"mini",id:"shotDel"+i,disabled:n<2,title:n<2?"A clip has at least one shot":`Remove Shot ${i}; later shots move up`,"aria-label":`Remove Shot ${i}`,onclick:()=>removeShot(i)},svg("trash")))),
+      h("button",{type:"button",class:"mini",id:"shotAdd",disabled:n>=max,title:n>=max?`A clip has up to ${max} shots`:"Add a shot after the last one; it takes the second half of the last shot",onclick:addShot},svg("plus"),"Add shot"))}
+  for(const i of range(n)){$("stab"+i).classList.toggle("on",i===ui.shotTab);$("shotTab"+i).setAttribute("aria-selected",String(i===ui.shotTab))}}
+const shotIds=i=>Object.keys(FRESH).filter(id=>id.startsWith(`s${i}_`));  // every saved field of shot i
+/* give any field a value; a value a dropdown's list lacks (from an older options file) is kept and reported like on load */
+function putVal(id,x){const e=$(id);if(!e)return;if(e.type==="checkbox"){e.checked=!!x;return}
+  if(e.tagName==="SELECT"&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
+  e.value=x}
+/* a shot as a new one holds it: every field at its default, and in a picture mode look, framing and place left to the picture */
+function resetShot(i){const pf=FRAME_PICS[ui.mode]?picFields():[];for(const id of shotIds(i))putVal(id,pf.includes(id)?AS_PIC:FRESH[id])}
+/* Write the cuts in use down as they are now. An empty cut means even spacing, which depends on the number of shots, so this
+   comes first whenever one shot is added or removed: the cuts that stay keep their place. */
+function writeCuts(){const n=ui.shots;for(let i=2;i<=n;i++)$(`s${i}_cutp`).value=cutpText(cutpOf(v(`s${i}_cutp`),i,n))}
+/* A new last shot: it takes the second half of the last one (the new cut is halfway between the last cut and the end), starts in
+   the place and conditions of the shot before, and is otherwise empty, whatever its fields held. One undo step. */
+function addShot(){const n=ui.shots;if(n>=maxShots())return;writeCuts();
+  resetShot(n+1);for(const k of INHERIT)copyVal(`s${n}_${k}`,`s${n+1}_${k}`);
+  $(`s${n+1}_cutp`).value=cutpText(((n>1?cutpOf(v(`s${n}_cutp`),n,n):0)+1)/2);
+  locks=new Set([...locks].filter(id=>!id.startsWith(`s${n+1}_`)));
+  ui.shots=ui.shotTab=n+1;seenShots=Math.max(seenShots,n+1);syncLines();paintLocks();paintSegs();showShot();render()}
+/* Remove shot i: later shots move down one index with all their fields (a field only shot 1 has, the look, stays), the freed last
+   index becomes a new shot again, and the per-run marks are renumbered the same way. One undo step. */
+function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;writeCuts();
+  for(let k=i;k<max;k++)for(const id of shotIds(k)){const from=`s${k+1}_`+id.slice(`s${k}_`.length);if($(from))putVal(id,v(from))}
+  resetShot(max);
+  locks=new Set([...locks].flatMap(id=>{const m=id.match(/^s(\d+)_(.+)$/);if(!m||+m[1]<i)return[id];
+    if(+m[1]===i)return i<max&&!$(`s${i+1}_${m[2]}`)?[id]:[];  // the removed shot's marks go, except on a field that stayed
+    const to=`s${m[1]-1}_${m[2]}`;return $(to)?[to]:[]}));
+  ui.shots=n-1;if(ui.shotTab>i)ui.shotTab--;if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=Math.max(seenShots-1,ui.shots);
+  syncLines();paintLocks();paintSegs();showShot();render();toast(`Shot ${i} removed \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"trash")}
 
-/* ---------- timeline ---------- */
+/* ---------- cut strip ---------- */
 let tlKey="",tlEls={sg:[],hd:[]};
-function cuts(){const a=[0];for(let i=2;i<=ui.shots;i++)a.push(parseFloat(v(`s${i}_cut`))||0);return a}
-function cutsBad(){const c=cuts(),d=ui.len/24;for(let i=1;i<c.length;i++)if(!(c[i]>c[i-1])||c[i]>=d)return true;return false}
-function fixCuts(){if(!cutsBad())return;const d=ui.len/24;for(let k=2;k<=ui.shots;k++)$(`s${k}_cut`).value=(Math.floor(d*(k-1)/ui.shots*10)/10).toFixed(1)}
-function autoSpace(){const d=ui.len/24;for(let k=2;k<=ui.shots;k++)$(`s${k}_cut`).value=(Math.floor(d*(k-1)/ui.shots*10)/10).toFixed(1);render();toast("Cuts spaced evenly")}
+const cutps=()=>range(ui.shots).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,ui.shots));
+/* the cuts in whole tenths of a second, at the length the preview uses */
+const cutsNow=()=>cutTenths(ui.len,cutps());
+/* After the number of shots changed: cuts that are not in rising order go back to even spacing. */
+function fixCuts(){const p=cutps();if(p.every((x,k)=>x>(k?p[k-1]:0)))return;for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value=""}
+function autoSpace(){for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
 function drawTimeline(){
-  const tl=$("tl");if(!tl)return;const n=ui.shots,dur=ui.len/24,c=cuts();
+  const tl=$("tl");if(!tl)return;const n=ui.shots,dur=ui.len/24,c=[0].concat(cutsNow().map(x=>x/10));
+  while(c.length<n)c.push(dur);  // only a length below the editor's shortest could leave a shot without a cut
   if(tlKey!==String(n)||!tl.firstChild){tlKey=String(n);tl.replaceChildren();tlEls={sg:[],hd:[]};
-    for(const i of range(n)){const sg=h("div",{class:"sg",onclick:()=>{ui.shotTab=i;showShot();drawTimeline()}},h("b",{},"Shot "+i),h("span"));tl.append(sg);tlEls.sg.push(sg)}
+    for(const i of range(n)){const sg=h("div",{class:"sg",title:`Go to Shot ${i}`,onclick:()=>{ui.shotTab=i;showShot();setTab("shots");paintShotTabs();drawTimeline()}},h("b",{},"Shot "+i),h("span"));tl.append(sg);tlEls.sg.push(sg)}
     for(let i=2;i<=n;i++){const hd=h("div",{class:"hd",title:"Drag to move this cut"},h("span"));hd.onpointerdown=e=>dragCut(e,i,hd);tl.append(hd);tlEls.hd.push(hd)}}
-  for(const i of range(n)){const a=c[i-1],b=i<n?c[i]:dur,sg=tlEls.sg[i-1],L=Math.max(0,Math.min(a,dur))/dur*100,R=Math.max(0,Math.min(b,dur))/dur*100;
-    sg.style.left=`calc(${L}% + 3px)`;sg.style.width=`calc(${Math.max(R-L,0)}% - 6px)`;sg.classList.toggle("on",i===ui.shotTab);sg.classList.toggle("bad",!(b>a)||(i<n&&b>=dur));
-    sg.querySelector("span").textContent=`${a.toFixed(1)}\u2013${b.toFixed(1)}s`;const p=$("shotTime"+i);if(p)p.textContent=`${a.toFixed(1)}\u2013${b.toFixed(1)}s`}
-  tlEls.hd.forEach((hd,k)=>{hd.style.left=Math.min(Math.max(c[k+1],0),dur)/dur*100+"%";hd.querySelector("span").textContent=c[k+1].toFixed(1)+"s"});
+  for(const i of range(n)){const a=c[i-1],b=i<n?c[i]:dur,sg=tlEls.sg[i-1],L=a/dur*100,R=b/dur*100,t=`${a.toFixed(1)}\u2013${b.toFixed(1)}s`;
+    sg.style.left=`calc(${L}% + 3px)`;sg.style.width=`calc(${Math.max(R-L,0)}% - 6px)`;sg.classList.toggle("on",i===ui.shotTab);
+    sg.querySelector("span").textContent=t;for(const id of["shotTime"+i,"shotTabTime"+i]){const p=$(id);if(p)p.textContent=t}}
+  tlEls.hd.forEach((hd,k)=>{hd.style.left=c[k+1]/dur*100+"%";hd.querySelector("span").textContent=c[k+1].toFixed(1)+"s"});
   $("tlEnd").textContent=dur.toFixed(2)+"s";
 }
-function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),dur=ui.len/24;
-  const mv=ev=>{const c=cuts(),lo=c[i-2]+0.1,hi=(i<ui.shots?c[i]:dur)-0.1;let t=(ev.clientX-rect.left)/rect.width*dur;t=Math.round(Math.min(Math.max(t,lo),hi)*10)/10;$(`s${i}_cut`).value=t.toFixed(1);render()};
+/* Drag the cut that starts shot i: whole tenths of a second, at least a tenth from its neighbours and from the ends. What is
+   saved is the proportion of the clip, which prints the same tenth at this length. */
+function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),frames=ui.len,dur=frames/24;
+  const mv=ev=>{const c=cutsNow(),lo=(i>2?c[i-3]:0)+1,hi=(i<ui.shots?c[i-1]:Math.floor((frames*10-1)/24)+1)-1;
+    const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);render()};
   const up=()=>{hd.classList.remove("drag");hd.removeEventListener("pointermove",mv);hd.removeEventListener("pointerup",up);hd.removeEventListener("pointercancel",up)};
   hd.addEventListener("pointermove",mv);hd.addEventListener("pointerup",up);hd.addEventListener("pointercancel",up)}
 
 /* ---------- prompt assembly (same rules as the node) ---------- */
 function cam(m,a,s){const vb=MOTIONS[m];if(!vb)return"";return`The camera${{slow:" slowly",fast:" quickly"}[s]||""} ${vb}${{small:" by a small amount",large:" by a large amount"}[a]||""}.`}
-function compose(){
-  const W=[],n=ui.shots,frames=ui.len,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
+/* `frames` is the clip length the prompt is written for: the editor's own, unless the caller knows the real one. */
+function compose(frames=ui.len){
+  const W=[],asked=ui.shots,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
+  /* cut times follow the length; a shot that has no tenth of a second left is not written, here or in any note */
+  const cutx=cutTenths(frames,range(asked).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,asked))),n=cutx.length+1;
   for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
-  if(ui.lenMode==="custom"&&+v("customLen")!==frames)W.push(["clip",`Custom length ${v("customLen")} snapped to ${frames} frames (lengths must be 17k+5).`,"fix"]);
+  if(ui.lenMode==="custom"&&+v("customLen")!==ui.len)W.push(["clip",`Custom length ${v("customLen")} snapped to ${ui.len} frames (lengths must be 17k+5).`,"fix"]);
   if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
   let wh=sizeOf(v("shape"),v("tier"),v("draft"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
   /* the old square preset arrives as a custom 1024x1024 (migrate): the note then offers the new square in one click */
   if(wh[0]*wh[1]>PIXEL_BUDGET)W.push(["clip",`${wh[0]}\u00d7${wh[1]} is above H3's pixel budget (1344\u00d7768 = 1,032,192 pixels).`,"",wh[0]===1024&&wh[1]===1024?{id:"use768",label:"Use 768\u00d7768",run:use768}:null]);
+  if(n<asked)W.push(["clip",`The clip is too short for ${asked} shots; only ${n} are written.`]);
+  for(const i of range(n))if((i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0)<240)W.push(["clip",`Shot ${i} lasts under 1 second.`]);  // in 240ths of a second
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
   if(mode==="fl2va"&&n>1)W.push(["clip","First + last usually uses a single shot (official guide)."]);
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
@@ -709,7 +801,7 @@ function compose(){
       else if(!(s.startsWith("Picture")&&fp.includes(+s.split(" ")[1])))W.push(["subjects",j===1?`Subject 1's source <${s}> isn't in ${mode}, so they stay tied to <Picture 1>.`:`Subject ${j} comes from <${s}>, but ${mode} only has ${have}.`])}}
   for(const i of range(n)){
     const g=k=>v(`s${i}_${k}`);
-    if(i>1){const ct=parseFloat(g("cut"));if(!(ct>lastc)||ct>=dur)W.push(["shots",`Shot ${i} starts at ${isNaN(ct)?"?":ct}s. It must come after ${lastc}s and before ${dur.toFixed(2)}s, or the node stops with an error.`]);if(!isNaN(ct))lastc=ct}
+    if(i>1)lastc=cutx[i-2]/10;
     /* "(as in the picture)": the field adds no text; without an input picture it needs a value */
     for(const what of(i===1?["style"]:[]).concat(["composition","setting"]))if(g(what)===AS_PIC&&!fp.length)W.push(["shots",`Shot ${i} ${what} is "${AS_PIC}", but ${mode} has no input picture. Pick a value.`]);
     const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
@@ -772,7 +864,7 @@ function compose(){
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic};
+  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx};
 }
 
 /* ---------- painting ---------- */
@@ -797,12 +889,12 @@ function render(){
   document.querySelectorAll(".sn").forEach(e=>{const j=+e.dataset.j,id=strip(v(`subj${j}_identity`));e.textContent=id?cap(id):`Subject ${j} (not set)`;e.closest(".sis").classList.toggle("dim",!id)});
   const who1=j=>{const id=strip(v(`subj${j}_identity`));return id?cap(id):`Subject ${j} (not set)`};
   document.querySelectorAll("#panels option[data-who]").forEach(o=>{const ids=o.value?o.value.split(","):[];o.textContent=!ids.length?"(nobody)":ids.length===ms&&ms>1?"Everyone":ids.map(who1).join(" + ")});
-  for(const i of range(cfg.max_shots))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
+  for(const i of range(maxShots()))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
   document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cut times are placed for the length set here."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cut times are placed for the length set here.":"");
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"");
   $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();
   /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
      frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
@@ -818,7 +910,7 @@ function render(){
   $("vidTrim").hidden=refs.videos<1;$("vidTrim").textContent=`ComfyUI uses only the first ${dur.toFixed(2)} s of each reference video (the clip length), cut down to 17k+5 frames.`;
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Subjects tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
-  for(const i of range(cfg.max_shots))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
+  for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=compose();last=r;paintOutput(r);
   for(const p of range(NP)){const e=$("picWho"+p),who=r.inPic[p];e.hidden=!who;  // set with textContent: an identity can come from a hand-edited options file
     if(who)e.textContent=who.length?"People in this picture: "+who.map(j=>`Subject ${j}${SEP}${strip(v(`subj${j}_identity`))}`).join(", "):"Nobody is tied to this picture yet."}
@@ -829,7 +921,7 @@ function render(){
   $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(WIRED.width||WIRED.height?" This node's width/height input is connected, so that side of the size comes from there.":"");
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${ui.len} frames`;
-  drawTimeline();snapshot();
+  paintShotTabs();drawTimeline();snapshot();
 }
 
 /* ---------- state, undo, shuffle ---------- */
@@ -837,12 +929,16 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
+   s{i}_cut (seconds) -> s{i}_cutp (the proportion of the state's own length, four decimals, within 0.0001..0.9999):
+   cut / (len / 24). At that length it prints the same time as before.
    Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false) is dropped, so it
    takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
     if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
   for(const k of["shape","tier","draft","refsize"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
+  const own=(s.ui&&+s.ui.len)||ui.len;
+  for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
   for(const k of Object.keys(vals)){const m=k.match(/^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$/);if(m&&typeof vals[k]!==(m[1]==="off"?"boolean":"string"))delete vals[k]}
@@ -995,7 +1091,7 @@ function cleanState(st){
   let len=n(u.len,124),lenMode=u.lenMode==="custom"?"custom":"preset";
   if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
   if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
-  return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),cfg.max_shots)},
+  return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),maxShots())},
     vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[]};
 }
 function start(state){
