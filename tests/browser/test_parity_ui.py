@@ -22,7 +22,11 @@ UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
 ASPECTS = list(core.ASPECTS)
 LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
 ODD = "It costs $& and $1, {line} or {lang}"  # nothing here may be read as a pattern
+AS_PIC = "(as in the picture)"
+OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u201ctoday\u201d"]  # on-screen text, verbatim
 N = 60
+SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
+NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is )")
 
 
 def setup_js(t):
@@ -46,6 +50,15 @@ def setup_js(t):
       $('s2_l1_verb').value=VB[({t}>>1)%VB.length];
       if({t}%4==1){{$(`s1_l${{1+({t}>>2)%n1}}_off`).checked=true;$('s2_l1_off').checked={t}%8==1}}
       if({t}%5==0){{$(`s1_l${{n1}}_lang`).value='Japanese';$('s2_l1_lang').value='Japanese'}}
+      /* "(as in the picture)" on a rotating subset of the three kinds of field: in every picture mode, and now and then
+         where there is no input picture (a warning, and still no text). On-screen text in every second setup. */
+      const PF=['s1_style','s1_composition','s1_setting','s2_composition','s2_setting','s3_composition','s3_setting'];
+      if(FRAME_PICS[MODES[{t}%5][0]]||{t}%7==0)PF.forEach((id,q)=>{{if(({t}+q)%3!=0||{t}%10==1)$(id).value=AS_PIC}});
+      for(let i=1;i<=3;i++){{$(`s${{i}}_ost`).value='';$(`s${{i}}_ost_on`).value=$(`s${{i}}_ost_on`).options[0].value}}
+      if({t}%2==1){{const SF=[...$('s1_ost_on').options].map(o=>o.value);
+        $('s1_ost').value={json.dumps(OST)}[({t}>>1)%4];$('s1_ost_on').value=SF[{t}%SF.length];
+        $('s2_ost').value={json.dumps(OST)}[({t}>>2)%4];$('s2_ost_on').value=SF[({t}>>1)%SF.length]}}
+      if({t}%9==4)$('s1_extra').value='A voice says "hello" to nobody';else if({t}%9==5)$('s1_extra').value='';
       $('aspect').value={json.dumps(ASPECTS[t % len(ASPECTS)])}; $('cw').value=1350; $('ch').value=770;
       $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
       if({t}%5==4){{$('subj1_source').value='Picture 2';$('pic2_role').value='reference sheet (multi-panel)';
@@ -82,8 +95,14 @@ def test_preview_equals_queued_prompt(page, base):
         state = wait_msg(page, "h3pb:save", t + 1)["state"]
         assert state["vary"] == [], state["vary"]
         assert state["wording"] == 2, state.get("wording")  # the editor's own wording, which the node then uses
+        assert AS_PIC not in preview, preview
+        warns = fr.evaluate("last.W.map(w=>w[1])")
         desc = next(x for x in preview.split("\n") if "description: " in x)
         shot1 = desc.split("[Shot 2]")[0]
+        # look, framing and place all left to the picture: shot 1 then has none of the words those lists could add
+        bare = state["ui"]["mode"] in core.FRAME_PICS and all(state["vals"][k] == AS_PIC for k in ("s1_style", "s1_composition", "s1_setting"))
+        if bare:
+            assert not [o for o in SCENE if o and o.lower() in shot1.lower()], shot1
         for what, there in (("two or more lines in shot 1", shot1.count("<d>") >= 2), ("three lines in shot 1", shot1.count("<d>") == 3),
                             ("a line in shot 2", "[Shot 2]" in desc and "<d>" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
                             ("two speakers together", bool(re.search(r"\(S\d,S\d\) \w+( out)? together, <d>", desc))),
@@ -98,16 +117,30 @@ def test_preview_equals_queued_prompt(page, base):
                             ("Japanese", "<d>[Japanese] " in desc), ("the odd line", ODD in desc), ("the odd language", "<d>[$'] " in desc),
                             ("a voice phrase", bool(re.search(r" with a [a-z, ]+ voice \(S\d\)| in a [a-z, ]+ voice, <d>", desc))),
                             ("a line left out", any("left out" in w or "written without them" in w for w in fr.evaluate("last.W.map(w=>w[1])"))),
-                            ("full reference dialogue", bool(re.search(r"<Subject \d> \(S\d\) ", desc)))):
+                            ("full reference dialogue", bool(re.search(r"<Subject \d> \(S\d\) ", desc))),
+                            ("as in the picture, in a picture mode", state["ui"]["mode"] in core.FRAME_PICS and AS_PIC in state["vals"].values()),
+                            ("a picture-mode shot 1 with no look, framing or place", bare),
+                            ("as in the picture without an input picture", any(AS_PIC in w for w in warns)),
+                            ("on-screen text", ' reading "' in desc and '" is clearly visible.' in desc),
+                            ("on-screen text in shot 2", "[Shot 2]" in desc and "clearly visible" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
+                            ("on-screen quotation marks changed", any("on-screen text: changed the quotation marks" in w for w in warns)),
+                            ("on-screen quotation marks removed", any("on-screen text: removed the quotation marks" in w for w in warns)),
+                            ("a dollar sign in on-screen text", bool(re.search(r' reading "[^"]*\$[&$]', desc))),
+                            ("quoted speech in the extra text", any("on-screen text box" in w for w in warns)),
+                            ("a note about a spoken line", any(NOTE_RE.search(w) and ", line" in w for w in warns))):
             seen[what] = seen.get(what, 0) + bool(there)
         wired = 200 + t if t % 5 == 2 else None  # the length socket: same value the editor previews
         out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0], length=wired)
-        if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames:
+        # the notes about spoken lines, on-screen text and "(as in the picture)": the same sentences in the same order
+        mine = [w for w in warns if NOTE_RE.search(w)]
+        theirs = [n[2:] for n in out[6].split("\n") if n.startswith("- ") and NOTE_RE.search(n[2:])]
+        if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames or mine != theirs:
             bad += 1
             if bad <= 2:
                 print(f"MISMATCH case {t} ({state['ui']['mode']}):")
                 print("\n".join(difflib.unified_diff(preview.split("\n"), out[0].split("\n"), "builder", "node", lineterm="", n=0)))
                 print("size/len builder", wh, frames, "node", out[4], out[5], out[1])
+                print("\n".join(difflib.unified_diff(mine, theirs, "builder notes", "node notes", lineterm="", n=0)))
     print(f"parity: {N - bad}/{N} identical")
     print("covered:", ", ".join(f"{k} {n}" for k, n in seen.items()))
     assert bad == 0

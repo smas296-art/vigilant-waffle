@@ -284,6 +284,56 @@ def test_wording_1_dialogue_unchanged():
     assert "The woman and the man (S1,S2) say together: <d>[English] Wait.</d>" in out[0], out[0]
 
 
+def test_one_whitespace_class():
+    """The node and the editor trim a spoken line with one explicit set of characters (h3_core.WS), not with each
+    language's own idea of white space: U+FEFF is white space to JavaScript only, U+0085 and U+001C..1F to Python only."""
+    for blank in ("﻿", "\x85", "\x1c", "\x1d\x1e\x1f", " \t\n  　﻿\x85 "):
+        out = run(st(**lines(line(1, 1, "1", blank), line(1, 2, "2", "Second."))))
+        assert out[0].count("<d>") == 1 and "The man with a deep, steady voice (S1) says: <d>[English] Second.</d>" in out[0], (blank, out[0])
+        assert "left out" not in out[6] and "full stop" not in out[6], (blank, out[6])
+        # nothing typed is not "a line without a speaker" either
+        assert "left out" not in run(st(**line(1, 1, "", blank)))[6], blank
+    for text in ("﻿Hi.\x85", "\x1cHi.﻿", "\x85 Hi.\x1f "):
+        out = run(st(**line(1, 1, "1", text)))
+        assert "(S1) says: <d>[English] Hi.</d>" in out[0], (text, out[0])
+        assert "full stop" not in out[6], (text, out[6])
+    for text in ("Hi,﻿;", "Hi:\x85,", "Hi ;\x1c:"):  # the tail that makes way for the full stop
+        out = run(st(**line(1, 1, "1", text)))
+        assert "<d>[English] Hi.</d>" in out[0], (text, out[0])
+    for text in ('"﻿Hi.\x85"', '"\x1eHi.﻿"'):  # inside the quotation marks that are taken off
+        out = run(st(**line(1, 1, "1", text)))
+        assert "<d>[English] Hi.</d>" in out[0] and "full stop" not in out[6], (text, out[0], out[6])
+    assert core.trim("﻿\x85 a b \x1c　") == "a b" and core.trim("") == "" and core.trim("\x85") == ""
+    assert core.trim("​") == "​"  # zero-width space is white space to neither language
+
+
+def test_non_string_line_fields():
+    """A hand-edited state can hold a number, a list or null where the editor writes text. Both sides drop such a
+    line field and use its default (h3_ui.upgrade_vals and the editor's migrate), so they agree before Save too."""
+    for bad in (5, 5.5, 0, True, None, ["Hi."], {"a": 1}):
+        out = run(st(**lines(line(1, 1, "1", bad), line(1, 2, "2", "Second."))))
+        assert out[0].count("<d>") == 1 and "(S1) says: <d>[English] Second.</d>" in out[0], (bad, out[0])
+        out = run(st(**line(1, 1, "1", "Hi.", lang=bad)))
+        assert "<d>[English] Hi.</d>" in out[0], (bad, out[0])
+        out = run(st(**line(1, 1, "1", "Hi.", verb=bad)))
+        assert "The woman (S1) says: <d>" in out[0], (bad, out[0])
+        out = run(st(**line(1, 1, bad, "Hi.")))
+        assert "<d>" not in out[0] and "- Shot 1, line 1 has no speaker, so it is left out." in out[6].split("\n"), (bad, out)
+    # the voiceover switch is on only when it is exactly true
+    for bad in (1, "yes", "false", [1], {"a": 1}, 0, None, "", False):
+        out = run(st(**line(1, 1, "1", "Hi.", off=bad)))
+        assert "The woman (S1) says: <d>[English] Hi.</d>" in out[0] and "voiceover" not in out[0], (bad, out[0])
+    assert "says in an off-screen voiceover" in run(st(**line(1, 1, "1", "Hi.", off=True)))[0]
+    # the rule itself, as the editor's migrate() has it: dropped, never converted
+    up = ui.upgrade_vals({"s1_l1_text": 5, "s1_l1_who": 1, "s1_l1_lang": None, "s1_l1_verb": ["says"], "s1_l1_off": "yes",
+                          "s2_l3_text": "kept", "s2_l3_off": True, "s2_l3_who": "1,2", "s1_weather": 5}, ms=3)
+    assert up == {"s2_l3_text": "kept", "s2_l3_off": True, "s2_l3_who": "1,2", "s1_weather": 5}, up
+    # an old field that is not text is dropped after it has moved to its new name
+    up = ui.upgrade_vals({"s1_line": 5, "s1_lang": 7, "s1_spk": "S1"}, ms=3)
+    assert "s1_l1_text" not in up and "s1_l1_lang" not in up and up["s1_l1_who"] == "1", up
+    assert "<d>" not in run(st(s1_line=5, s1_lang=7, s1_spk="S1"))[0]
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

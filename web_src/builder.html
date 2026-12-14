@@ -371,16 +371,31 @@ const MAX_LINES=4,VERBS={says:"say",asks:"ask",replies:"reply",whispers:"whisper
 const parseWho=(s,slots)=>typeof s==="string"&&/^[1-9](?:,[1-9])*$/.test(s)?[...new Set(s.split(",").map(Number))].filter(j=>slots.includes(j)).sort((a,b)=>a-b):[];
 /* the values of a line's speaker select: every group of subject slots, one person first ("1","2","3","1,2","1,3","2,3","1,2,3") */
 const whoValues=ms=>range((1<<ms)-1).map(m=>range(ms).filter(j=>m>>(j-1)&1)).sort((a,b)=>a.length-b.length||a.join().localeCompare(b.join())).map(a=>a.join(","));
+/* h3_core.WS and trim(): white space spelled out, the same string in both files, instead of each language's own idea of it
+   (U+FEFF is white space to JavaScript only, U+0085 and U+001C..1F to Python only). Use trim(x), not x.trim(), on line text. */
+const WS="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff",TRIM_RE=new RegExp(`^[${WS}]+|[${WS}]+$`,"g"),LINE_END_RE=new RegExp(`[,;:${WS}]+$`);
+const trim=s=>String(s).replace(TRIM_RE,"");
+/* A picture mode can leave the look, the framing and the place to the input picture: s1_style, s{i}_composition and s{i}_setting
+   set to AS_PIC add no text (h3_core.AS_PIC). It is the editor's own first option there, never an options-file value, never drawn. */
+const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
+const picFields=()=>["s1_style"].concat(range(cfg.max_shots).flatMap(i=>[`s${i}_composition`,`s${i}_setting`])).filter(id=>$(id));
+/* h3_core.onscreen_options: what on-screen text is shown on; ["a sign"] for an older options file without "onscreen_text" */
+const ostOpts=()=>{const x=cfg.onscreen_text,o=(Array.isArray(x)?x:x&&typeof x==="object"?Object.keys(x):[]).filter(a=>typeof a==="string"&&a);return o.length?o:["a sign"]};
+/* h3_core.onscreen_sentence: 'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks. */
+function onscreenSentence(text,surface,where,W){text=typeof text==="string"?trim(text):"";
+  if(text.length>1&&/^["\u201c]/.test(text)&&/["\u201d]$/.test(text)){text=trim(text.slice(1,-1));W.push(["shots",`${where}: removed the quotation marks around it (the sentence adds its own).`,"fix"])}
+  if(/["\u201c\u201d]/.test(text)){text=text.replace(/["\u201c\u201d]/g,"'");W.push(["shots",`${where}: changed the quotation marks inside it to ' (the sentence wraps the text in its own).`,"fix"])}
+  return text?`${cap(surface)} reading "${text}" is clearly visible.`:""}
 /* h3_core.clean_line: a spoken line as it goes into the <d> tag */
 function cleanLine(line,where,W){
-  if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=line.slice(1,-1).trim();W.push(["shots",`${where}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
+  if(line.length>1&&/^["\u201c']/.test(line)&&/["\u201d']$/.test(line)){line=trim(line.slice(1,-1));W.push(["shots",`${where}: removed the quotation marks around the spoken line (the <d> tag marks it).`,"fix"])}
   if(/\.\.\.|\u2026/.test(line))W.push(["shots",`${where}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !`]);
   if(EMO.test(line))W.push(["shots",`${where}: the spoken line has an emoji, which can make speech harder to understand.`]);
-  if(line&&!/[.?!]$/.test(line)){line=line.replace(/[,;:\s]+$/,"")+".";W.push(["shots",`${where}: added a full stop to the end of the spoken line.`,"fix"])}
+  if(line&&!/[.?!]$/.test(line)){line=line.replace(LINE_END_RE,"")+".";W.push(["shots",`${where}: added a full stop to the end of the spoken line.`,"fix"])}
   return line}
 /* h3_core.shot_lines: the lines of shot i that are written, in order. A line with text and no speaker who has an identity is left out. */
 function shotLines(i,slots,W=[]){const out=[];
-  for(const k of range(MAX_LINES)){let text=String(v(`s${i}_l${k}_text`)).trim();if(!text)continue;
+  for(const k of range(MAX_LINES)){let text=trim(v(`s${i}_l${k}_text`));if(!text)continue;
     const where=`Shot ${i}, line ${k}`,who=v(`s${i}_l${k}_who`),ids=parseWho(who,slots),named=parseWho(who,range(9));
     if(!ids.length){W.push(["shots",named.length?`${where}: its speaker has no identity, so it is left out.`:`${where} has no speaker, so it is left out.`]);continue}
     text=cleanLine(text,where,W);if(!text)continue;
@@ -406,7 +421,7 @@ const flat=g=>flatP(g).map(p=>p[0]);
 const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
 const ASPECTS={"16:9 \u00b7 1344\u00d7768 (native)":[1344,768],"9:16 \u00b7 768\u00d71344":[768,1344],"1:1 \u00b7 1024\u00d71024":[1024,1024],"4:3 \u00b7 1152\u00d7864":[1152,864],"3:4 \u00b7 864\u00d71152":[864,1152],"21:9 \u00b7 1536\u00d7640":[1536,640],"custom":null};
 const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
-function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Use the spoken-line box so it goes in <d> tags; quotation marks are for on-screen text.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
+function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Put a spoken line in the shot's dialogue lines so it goes in <d> tags, and text that is seen in the picture in the shot's on-screen text box.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
 const strip=x=>x&&typeof x==="string"?x.split(SEP).slice(-1)[0].trim():"";
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const mmss=t=>{const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,"0")+":"+s.toFixed(3).padStart(6,"0")};
@@ -535,6 +550,10 @@ function build(){
   const ps=mkp("shots");
   ps.append(card("Timeline",[h("button",{type:"button",class:"mini",onclick:autoSpace,title:"Space the cuts evenly"},svg("spread"),"Even spacing")],h("div",{class:"tl",id:"tl"}),h("div",{class:"tlx"},h("span",{},"0.00s"),h("span",{id:"tlEnd"}))));
   const F=cfg.fields,frame=["style","composition"].filter(k=>F[k]),cond=Object.keys(F).filter(k=>!frame.includes(k));
+  /* a shot's dropdown from the options file; the three kinds a picture can settle get AS_PIC on top (weight 0), the default stays the first real option */
+  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
+    const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
+    f.querySelector("option").dataset.aspic="1";return f};
   for(const i of range(cfg.max_shots)){
     const acts=[];
     if(i>1)acts.push(h("button",{type:"button",class:"mini",title:`Copy place and conditions from Shot ${i-1}`,onclick:()=>{cond.forEach(k=>{$(`s${i}_${k}`).value=v(`s${i-1}_${k}`)});render();toast(`Conditions copied from Shot ${i-1}`)}},svg("copy"),`Same as Shot ${i-1}`));
@@ -543,12 +562,15 @@ function build(){
       h("div",{class:"sec",style:"margin-top:0"},"Framing and camera"),
       h("div",{class:"grid"},
         i>1?h("div",{class:"f"},h("div",{class:"fl"},h("label",{htmlFor:`s${i}_cut`},"starts at (s)")),h("input",{id:`s${i}_cut`,type:"number",step:"0.1",min:"0.1",value:(3*(i-1)).toFixed(1),oninput:render})):null,
-        ...frame.filter(k=>!(k==="style"&&i>1)).map(k=>sel(`s${i}_${k}`,F[k],k,{shuf:true})),
+        ...frame.filter(k=>!(k==="style"&&i>1)).map(k=>fsel(i,k,k)),
         sel(`s${i}_motion`,MOTIONS,"camera motion",{shuf:true}),sel(`s${i}_amp`,AMPS,"amplitude"),sel(`s${i}_speed`,SPEEDS,"speed"),sel(`s${i}_anchor`,PICS,"frame anchor (full ref)")),
       h("div",{class:"sec"},"Place and conditions"),
-      h("div",{class:"grid"},...cond.map(k=>sel(`s${i}_${k}`,F[k],k.replace(/_/g," "),{shuf:true}))),
+      h("div",{class:"grid"},...cond.map(k=>fsel(i,k,k.replace(/_/g," ")))),
       h("div",{class:"sec"},"Subjects in this shot"),
       h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis",id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
+      h("div",{class:"sec"},"On-screen text"),
+      h("div",{class:"grid"},sel(`s${i}_ost_on`,ostOpts(),"shown on"),txt(`s${i}_ost`,"text, word for word",false,"","e.g. OPEN")),
+      h("div",{class:"hint",style:"margin-top:6px"},"Words that are seen in the picture. Written as: A sign reading \u201cOPEN\u201d is clearly visible."),
       h("div",{class:"sec"},"Dialogue and notes"),
       h("div",{id:"lines"+i},...range(MAX_LINES).map(k=>lineRow(i,k))),
       h("div",{class:"lnadd"},h("button",{type:"button",class:"mini",id:"addLine"+i,title:`Add a spoken line (up to ${MAX_LINES} per shot)`,onclick:()=>addLine(i)},svg("plus"),"Add line")),
@@ -574,15 +596,24 @@ function lineSet(i,k,o){for(const a in LINE_DEF){const e=$(`s${i}_l${k}_${a}`);i
   e.value=o[a]}}
 const lineGet=(i,k)=>Object.fromEntries(Object.keys(LINE_DEF).map(a=>[a,v(`s${i}_l${k}_${a}`)]));
 function paintLines(){for(const i of range(cfg.max_shots)){if(!$("lines"+i))continue;for(const k of range(MAX_LINES))$(`line${i}_${k}`).hidden=k>lineN[i];$("addLine"+i).hidden=lineN[i]>=MAX_LINES}}
-function syncLines(){for(const i of range(cfg.max_shots))lineN[i]=Math.max(1,range(MAX_LINES).filter(k=>String(v(`s${i}_l${k}_text`)).trim()).pop()||0);paintLines()}
+function syncLines(){for(const i of range(cfg.max_shots))lineN[i]=Math.max(1,range(MAX_LINES).filter(k=>trim(v(`s${i}_l${k}_text`))).pop()||0);paintLines()}
 function addLine(i){lineN[i]=Math.min(MAX_LINES,lineN[i]+1);paintLines();$(`s${i}_l${lineN[i]}_text`).focus()}
 function removeLine(i,k){for(let q=k;q<MAX_LINES;q++)lineSet(i,q,lineGet(i,q+1));lineSet(i,MAX_LINES,LINE_DEF);lineN[i]=Math.max(1,lineN[i]-1);paintLines();render()}
 function paintSegs(){
   seg($("lenSeg"),LENS.map(([f,l])=>[f,`${l} \u00b7 ${f}f`]).concat([["custom","Custom"]]),()=>ui.lenMode==="custom"?"custom":ui.len,x=>{if(x==="custom"){ui.lenMode="custom";ui.len=snapLen(+v("customLen")||124)}else{ui.lenMode="preset";ui.len=x}fixCuts();render()});
-  seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;fixCuts();showShot();render()});
+  seg($("shotSeg"),range(cfg.max_shots).map(i=>[i,i===1?"1 shot":i+" shots"]),()=>ui.shots,x=>{const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
+    for(let i=was+1;i<=x;i++)for(const k of INHERIT)copyVal(`s${i-1}_${k}`,`s${i}_${k}`);  // an added shot starts in the place and conditions of the one before
+    fixCuts();showShot();render()});
 }
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
-function setMode(m){ui.mode=m;render()}
+/* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
+function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
+  if(![...b.options].some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value)}
+  b.value=a.value}
+/* Into a picture mode: look, framing and place still at their defaults become AS_PIC. Out of one: AS_PIC goes back to the default. One undo step. */
+function setMode(m){const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
+  if(was!==now)for(const id of picFields()){const e=$(id),d=FRESH[id]??"";if(now){if(e.value===d)e.value=AS_PIC}else if(e.value===AS_PIC)e.value=d}
+  render()}
 function showShot(){for(const i of range(cfg.max_shots)){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
 
 /* ---------- timeline ---------- */
@@ -640,8 +671,11 @@ function compose(){
   for(const i of range(n)){
     const g=k=>v(`s${i}_${k}`);
     if(i>1){const ct=parseFloat(g("cut"));if(!(ct>lastc)||ct>=dur)W.push(["shots",`Shot ${i} starts at ${isNaN(ct)?"?":ct}s. It must come after ${lastc}s and before ${dur.toFixed(2)}s, or the node stops with an error.`]);if(!isNaN(ct))lastc=ct}
-    let env=[g("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
-    const comp=g("composition"),style=g("style"),subs=[];
+    /* "(as in the picture)": the field adds no text; without an input picture it needs a value */
+    for(const what of(i===1?["style"]:[]).concat(["composition","setting"]))if(g(what)===AS_PIC&&!fp.length)W.push(["shots",`Shot ${i} ${what} is "${AS_PIC}", but ${mode} has no input picture. Pick a value.`]);
+    const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
+    let env=[pv("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
+    const comp=pv("composition"),style=pv("style"),subs=[];
     const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
     for(const j of present){
       const[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
@@ -656,6 +690,7 @@ function compose(){
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
     if(ref&&anchor.startsWith("Picture")){parts.push(`This shot opens on the frame shown in <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
+    parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
     for(const{k,ids:raw,text}of shotLines(i,slots,W)){
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
@@ -694,7 +729,7 @@ function compose(){
     for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);ret.push(`<Audio ${j}>: ${r} - `+subst(AL[r],{a:`<Audio ${j}>`}))}
     for(const g of gapNotes())W.push(["refs",g]);
     const tasks=[...new Set([v("task_1"),v("task_2")].filter(x=>x&&!x.startsWith("(")))];
-    const e1=[v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");
+    const e1=[v("s1_setting")===AS_PIC?"":v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
@@ -724,6 +759,7 @@ function render(){
   const who1=j=>{const id=strip(v(`subj${j}_identity`));return id?cap(id):`Subject ${j} (not set)`};
   document.querySelectorAll("#panels option[data-who]").forEach(o=>{const ids=o.value?o.value.split(","):[];o.textContent=!ids.length?"(nobody)":ids.length===ms&&ms>1?"Everyone":ids.map(who1).join(" + ")});
   for(const i of range(cfg.max_shots))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
+  document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
@@ -752,14 +788,17 @@ function render(){
 /* ---------- state, undo, shuffle ---------- */
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks]}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
-   s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""). */
+   s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
+   Then a line field or on-screen text field that is not text (the voiceover switch: not true or false) is dropped, so it takes its
+   default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
+  for(const k of Object.keys(vals)){const m=k.match(/^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$/);if(m&&typeof vals[k]!==(m[1]==="off"?"boolean":"string"))delete vals[k]}
   return{...s,vals}}
 function setState(s){s=migrate(s);clearTimeout(snapT);restoring=true;Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
-    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));stale.set(k,x)}
+    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$/.test(k))stale.set(k,x)}  // a line's speaker and verb are not options-file values; the line's own note covers them
     e.value=x};
   /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */
   for(const[k,x]of Object.entries(FRESH))if(!(k in s.vals))set(k,x);
@@ -773,7 +812,7 @@ function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}
-function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(!o.length)return;
+function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(!o.length)return;
   const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0){s.value=o[Math.floor(Math.random()*o.length)].value;return}
   let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
@@ -794,7 +833,7 @@ function closeDrawer(){$("drawer").classList.remove("on");$("scrim").classList.r
 function fmtBatch(arr,f){return f==="json"?JSON.stringify(arr,null,2):f==="num"?arr.map((p,i)=>`${i+1}.\n${p}`).join("\n\n"):f==="line"?arr.map(p=>p.replace(/\n/g,"\\n")).join("\n"):arr.join("\n\n---\n\n")}
 function comboSpace(){
   const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[];
-  const live=os=>{const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+  const live=os=>{os=os.filter(o=>o.value!==AS_PIC);const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
   const ok=s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)};
   for(const j of range(ms)){
     const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)continue;

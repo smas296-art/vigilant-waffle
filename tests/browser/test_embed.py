@@ -581,6 +581,259 @@ def test_line_notes_match_the_node(page, base):
         assert all(("removed the quotation" in m or "added a full stop" in m) for m, k in kinds.items() if k == "fix")
 
 
+# ---- Task 4: "(as in the picture)", on-screen text, new shots inherit place and conditions ----
+AS_PIC = "(as in the picture)"
+PICF = "['s1_style','s1_composition','s1_setting','s2_composition','s2_setting','s3_composition','s3_setting']"
+AS_OPT = PICF + ".map(id=>{const o=[...$(id).options].filter(o=>o.value==='(as in the picture)');return o.length===1?(o[0].hidden&&o[0].disabled):null})"
+COND = ["setting", "time_of_day", "weather", "atmosphere", "lighting"]
+PLAIN = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+         "vals": {"subj1_identity": "human · woman", "s1_setting": "in a cozy cafe", "s2_cut": "4.0"}}
+
+
+def notes_of(out, pattern):
+    import re
+    return [n[2:] for n in out[6].split("\n") if n.startswith("- ") and re.search(pattern, n[2:])]
+
+
+def test_mode_switch_sets_and_clears_as_pic(page, base):
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
+    vals = lambda: fr.evaluate(PICF + ".map(id=>v(id))")
+    fresh = fr.evaluate(PICF + ".map(id=>FRESH[id])")
+    assert fr.evaluate("AS_PIC") == AS_PIC and AS_PIC not in fresh and all(fresh), fresh
+    start = fresh[:2] + ["in a cozy cafe"] + fresh[3:]
+    assert vals() == start
+    # the choice sits first in the three kinds of field, and only there; Text only hides it
+    assert fr.evaluate(PICF + ".map(id=>$(id).options[0].value)") == [AS_PIC] * 7
+    assert fr.evaluate(AS_OPT) == [True] * 7
+    assert fr.evaluate("['s1_weather','s1_time_of_day','s1_lighting','s1_motion'].some(id=>[...$(id).options].some(o=>o.value===AS_PIC))") is False
+    page.wait_for_timeout(400)
+    frame.locator("#modes button[data-m=i2va]").click()
+    held = [AS_PIC, AS_PIC, "in a cozy cafe"] + [AS_PIC] * 4  # only fields still at their default change
+    assert fr.evaluate("ui.mode") == "i2va" and vals() == held, vals()
+    assert fr.evaluate(AS_OPT) == [False] * 7
+    plain = fr.evaluate("last.plain")
+    assert "as in the picture" not in plain and "[Shot 1] In a cozy cafe. The woman shown in <Picture 1> " in plain, plain
+    assert "[Shot 2] At 00:04.000, the camera cuts to a new view: The woman " in plain, plain
+    assert not fr.evaluate("last.W.some(w=>w[1].includes('as in the picture')||w[1].includes('prompt_options.json'))")
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["vals"]["s1_style"] == AS_PIC and saved["vals"]["s2_setting"] == AS_PIC
+    assert node_run(saved)[0] == plain
+    # the switch is one undo step
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("ui.mode") == "t2va" and vals() == start, vals()
+    fr.evaluate("redo()")
+    assert fr.evaluate("ui.mode") == "i2va" and vals() == held, vals()
+    # between two picture modes nothing changes, and a value the user picked is kept on the way out
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_composition").select_option("close-up")
+    frame.locator("#modes button[data-m=fl2va]").click()
+    held[1] = "close-up"
+    assert vals() == held, vals()
+    page.wait_for_timeout(400)
+    frame.locator("#modes button[data-m=ref2va]").click()
+    assert vals() == [fresh[0], "close-up", "in a cozy cafe"] + fresh[3:], vals()
+    assert fr.evaluate(AS_OPT) == [True] * 7
+    assert "as in the picture" not in fr.evaluate("last.plain")
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("ui.mode") == "fl2va" and vals() == held, vals()
+    # the number keys switch mode the same way
+    frame.locator("h1").click()
+    page.keyboard.press("1")
+    assert fr.evaluate("ui.mode") == "t2va" and AS_PIC not in vals()
+    page.keyboard.press("4")
+    assert fr.evaluate("ui.mode") == "l2va" and vals() == held, vals()
+    # opening a state does not rewrite it: an old picture-mode setup keeps its values
+    old = json.loads(json.dumps(PLAIN))
+    old["ui"]["mode"] = "i2va"
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert vals() == start and fr.evaluate("last.plain") == node_run(old)[0]
+    assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+    # a state that holds the value where there is no input picture: no text, and the same warning as the node
+    for mode in ("t2va", "ref2va"):
+        odd = json.loads(json.dumps(PLAIN))
+        odd["ui"]["mode"] = mode
+        odd["vals"].update(s1_style=AS_PIC, s1_setting=AS_PIC, s2_composition=AS_PIC, s3_setting=AS_PIC)
+        frame, fr = open_embedded(page, base, {"state": odd, "embeddings": []})
+        out = node_run(odd)
+        assert fr.evaluate("last.plain") == out[0] and "as in the picture" not in out[0], mode
+        mine = fr.evaluate("last.W.filter(w=>w[1].includes('as in the picture')).map(w=>w[1])")
+        assert mine == notes_of(out, "as in the picture") and len(mine) == 3, (mine, out[6])
+        assert mine[0] == f'Shot 1 style is "{AS_PIC}", but {mode} has no input picture. Pick a value.'
+        assert fr.evaluate("last.W.filter(w=>w[1].includes('as in the picture')).every(w=>w[0]==='shots'&&w[2]!=='fix')")
+        assert not fr.evaluate("last.W.some(w=>w[1].includes('prompt_options.json'))")
+        assert fr.evaluate("$('s1_setting').value") == AS_PIC  # shown, not swapped for something else
+
+
+def test_as_pic_is_never_shuffled(page, base):
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    page.evaluate("setMode('i2va')")
+    assert page.evaluate(PICF + ".map(id=>v(id))") == [AS_PIC] * 7
+    assert page.evaluate("$('s1_setting').options[0].dataset.w") == "0"
+    for _ in range(30):
+        got = page.evaluate("(()=>{shuffle();return " + PICF + ".slice(0,3).map(id=>v(id))})()")
+        assert AS_PIC not in got and all(got), got
+        assert "as in the picture" not in page.evaluate("last.plain")
+    # when every real option has weight 0 Shuffle picks evenly among them, and still not this one
+    seen = page.evaluate("""(()=>{$('s1_setting').value=$('s1_composition').value=AS_PIC;const c=JSON.parse(JSON.stringify(cfg));c.fields.setting={"in a cozy cafe":0,"on a quiet beach":0};
+      c.fields.composition=["(as in the picture)","close-up"];$('cfg').value=JSON.stringify(c);onCfg();
+      $('s1_setting').value=AS_PIC;const seen=new Set();for(let k=0;k<60;k++){shuffle();seen.add(v('s1_setting'));seen.add(v('s1_composition'))}
+      return [...seen].sort()})()""")
+    assert seen == ["close-up", "in a cozy cafe", "on a quiet beach"], seen
+    # an options file that lists the literal does not double it
+    assert page.evaluate("[...$('s1_composition').options].map(o=>o.value)") == [AS_PIC, "close-up"]
+    # Every combination counts real options only
+    total = page.evaluate("""(()=>{locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));
+      locks.delete('s1_setting');$('s1_setting').value=AS_PIC;return String(comboSpace().total)})()""")
+    assert total == "2", total
+    # a locked field keeps the value
+    got = page.evaluate("(()=>{locks=new Set(['s1_setting']);$('s1_setting').value=AS_PIC;shuffle();return v('s1_setting')})()")
+    assert got == AS_PIC
+
+
+def test_added_shot_copies_place_and_conditions(page, base):
+    for mode in ("i2va", "t2va"):
+        st = json.loads(json.dumps(PLAIN))
+        st["ui"].update(mode=mode, shots=1)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        pick = fr.evaluate("(()=>{const o={};for(const k of %s){const e=$('s1_'+k);if(k!=='setting')e.value=e.options[e.options.length-2].value;"
+                           "o[k]=e.value}$('s1_composition').value='close-up';$('s1_motion').value='push in';render();return o})()" % json.dumps(COND))
+        assert pick["setting"] == "in a cozy cafe" and all(pick.values()), pick
+        get = lambda i: fr.evaluate("%s.map(k=>v('s%d_'+k))" % (json.dumps(COND), i))
+        before2, before3 = get(2), get(3)
+        assert before2 != list(pick.values())
+        other = fr.evaluate("['composition','motion'].map(k=>v('s2_'+k))")
+        page.wait_for_timeout(400)
+        frame.locator("#shotSeg button").nth(1).click()  # 2 shots
+        assert fr.evaluate("ui.shots") == 2 and get(2) == list(pick.values()), (mode, get(2))
+        assert get(3) == before3  # only the added shot
+        assert fr.evaluate("['composition','motion'].map(k=>v('s2_'+k))") == other  # framing and camera are the shot's own
+        plain = fr.evaluate("last.plain")
+        frame.locator("#bSave").click()
+        assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
+        # shot 3 copies shot 2 as it is now
+        fr.evaluate("(()=>{const e=$('s2_weather');e.value=e.options[1].value;render()})()")
+        frame.locator("#shotSeg button").nth(2).click()
+        assert get(3) == get(2) and get(3) != get(1), (mode, get(3))
+        # one undo step each; lowering the count changes no field
+        page.wait_for_timeout(400)
+        frame.locator("#shotSeg button").nth(0).click()
+        assert fr.evaluate("ui.shots") == 1 and get(3) == get(2)
+        page.wait_for_timeout(400)
+        fr.evaluate("undo()")
+        assert fr.evaluate("ui.shots") == 3
+        # two shots added at once: 2 from 1, then 3 from 2
+        frame.locator("#shotSeg button").nth(0).click()
+        page.wait_for_timeout(400)
+        frame.locator("#shotSeg button").nth(2).click()
+        assert get(2) == get(1) == get(3) == list(pick.values())
+        page.wait_for_timeout(400)
+        fr.evaluate("undo()")
+        assert fr.evaluate("ui.shots") == 1 and get(3) == get(2) != get(1)
+    # in a picture mode "(as in the picture)" is a place like any other
+    st = json.loads(json.dumps(PLAIN))
+    st["ui"].update(mode="i2va", shots=1)
+    st["vals"].update(s1_setting=AS_PIC, s2_setting="on a quiet beach", s1_weather="in acid rain")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#shotSeg button").nth(1).click()
+    assert fr.evaluate("[v('s2_setting'),v('s2_weather')]") == [AS_PIC, "in acid rain"]  # a value from an older options file moves too
+    plain = fr.evaluate("last.plain")
+    frame.locator("#bSave").click()
+    assert node_run(wait_msg(page, "h3pb:save")["state"])[0] == plain
+
+
+def test_onscreen_text_matches_the_node(page, base):
+    surfaces = ["a sign", "a neon sign", "a banner", "a label", "a poster", "a subtitle", "a phone screen", "a chalkboard"]
+    st = talk("i2va", s1_motion="push in")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate("[...$('s1_ost_on').options].map(o=>o.value)") == surfaces
+    assert fr.evaluate("[v('s1_ost_on'),v('s1_ost'),v('s2_ost_on'),!!$('s3_ost')]") == ["a sign", "", "a sign", True]
+    assert not fr.evaluate("'shuf' in $('s1_ost_on').dataset")  # not a random field
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_ost").fill("OPEN")
+    frame.locator("#s1_ost_on").select_option("a neon sign")
+    plain = fr.evaluate("last.plain")
+    assert ' A neon sign reading "OPEN" is clearly visible. The camera pushes in.' in plain, plain
+    typed = ' Say "cheese", never $& {line} $1 '
+    frame.locator("#s1_ost").fill(typed)
+    frame.locator("#s1_extra").fill('The sign says "OPEN" here.')
+    plain = fr.evaluate("last.plain")
+    assert "A neon sign reading \"Say 'cheese', never $& {line} $1\" is clearly visible." in plain, plain
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["vals"]["s1_ost"] == typed and saved["vals"]["s1_ost_on"] == "a neon sign"
+    out = node_run(saved)
+    assert out[0] == plain
+    mine = sorted(fr.evaluate("last.W.filter(w=>/on-screen text/.test(w[1])).map(w=>[w[1],w[0],w[2]||''])"))
+    assert [m[0] for m in mine] == sorted(notes_of(out, "on-screen text")), (mine, out[6])
+    assert len(mine) == 2 and mine[0][1:] == ["shots", ""] and mine[1][1:] == ["shots", "fix"], mine  # the extra-text problem; tidied text
+    assert mine[0][0].startswith("Shot 1 extra text looks like dialogue in quotation marks.")
+    assert mine[1][0].startswith("Shot 1 on-screen text: changed the quotation marks inside it")
+    assert "negative prompt" not in out[6] and not fr.evaluate("last.W.some(w=>w[1].includes('negative prompt'))")
+    # quotation marks around the whole text, per shot, Full reference too
+    for mode in ("ref2va", "t2va"):
+        st = talk(mode, s2_ost='"EXIT"', s2_ost_on="a banner", s1_ost="﻿\x85", s3_ost="unused shot")
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        out = node_run(st)
+        assert fr.evaluate("last.plain") == out[0] and out[0].count("clearly visible") == 1, mode
+        assert ' A banner reading "EXIT" is clearly visible.' in out[0]
+        assert fr.evaluate("last.W.filter(w=>/on-screen text/.test(w[1])).map(w=>w[1])") == notes_of(out, "on-screen text") != []
+    # an older options file without the list: one surface, the same sentence as the node's fallback
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "prompt_options.json"), encoding="utf-8") as f:
+        older = json.load(f)
+    del older["onscreen_text"]
+    st = talk("i2va", s1_ost="OPEN")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": older})
+    assert fr.evaluate("[...$('s1_ost_on').options].map(o=>o.value)") == ["a sign"]
+    assert 'A sign reading "OPEN" is clearly visible.' in fr.evaluate("last.plain")
+
+
+def test_hand_edited_line_fields_match_the_node(page, base):
+    """A state edited by hand: values that are not text, and white space that only one language calls white space.
+    The preview equals the queued prompt before Save as well as after."""
+    vals = {"s1_l1_text": 5, "s1_l1_who": "1", "s1_l2_text": "Two.", "s1_l2_who": 1,
+            "s1_l3_text": "Three", "s1_l3_who": "2", "s1_l3_lang": 7, "s1_l3_off": "yes", "s1_l3_verb": 3,
+            "s1_l4_text": "﻿", "s1_l4_who": "1", "s2_l1_text": "\x85\x1c", "s2_l1_who": "1",
+            "s2_l2_text": "﻿Hi,\x85", "s2_l2_who": "1", "s2_l3_text": "\"\x1eYes﻿\"", "s2_l3_who": "1,2", "s2_l3_off": True,
+            "s2_l4_text": None, "s2_l4_who": None, "s2_l4_lang": None,
+            "s1_ost": 5, "s1_ost_on": 9, "s2_ost": "EXIT", "s2_ost_on": None}
+    for mode in ("i2va", "ref2va"):
+        st = talk(mode, **vals)
+        del st["vals"]["s1_spk"], st["vals"]["s1_line"]
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        out = node_run(st)
+        plain = fr.evaluate("last.plain")
+        assert plain == out[0], (mode, plain, out[0])
+        assert plain.count("<d>") == 3 and "<d>[English] Three.</d>" in plain and "<d>[English] Hi.</d>" in plain, plain
+        assert "say together in an off-screen voiceover, <d>[English] Yes.</d>" in plain and 'A sign reading "EXIT"' in plain, plain
+        mine = fr.evaluate("last.W.map(w=>w[1]).filter(m=>/^Shot \\d, line/.test(m))")
+        assert mine == notes_of(out, r"^Shot \d, line") and len(mine) == 5, (mine, out[6])
+        assert fr.evaluate("['s1_l1_text','s1_l2_who','s1_l3_lang','s1_l3_off','s1_l3_verb','s1_ost','s1_ost_on'].map(id=>v(id))") == \
+            ["", "", "English", False, "says", "", "a sign"]
+        frame.locator("#bSave").click()
+        saved = wait_msg(page, "h3pb:save")["state"]
+        assert node_run(saved)[0] == plain
+    # the same rule for the old single-line fields
+    st = talk("i2va", s1_line=5, s1_lang=7, s2_spk="S2", s2_line="﻿")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate("last.plain") == node_run(st)[0] and "<d>" not in fr.evaluate("last.plain")
+
+
+def test_stale_note_is_for_options_file_values_only(page, base):
+    st = talk("i2va", s1_l1_who="9", s1_l1_verb="yells", s1_l1_text="Hi.", s2_l2_who="banana", s1_weather="in acid rain",
+              s1_ost_on="a cloud")
+    del st["vals"]["s1_spk"], st["vals"]["s1_line"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    notes = fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('prompt_options.json'))")
+    assert sorted(n.split(" ")[0] for n in notes) == ["s1_ost_on", "s1_weather"], notes
+    assert fr.evaluate("[v('s1_l1_who'),v('s1_l1_verb')]") == ["9", "yells"]  # kept as they are; the line note says what happens
+    assert "Shot 1, line 1: its speaker has no identity, so it is left out." in fr.evaluate("last.W.map(w=>w[1])")
+    assert fr.evaluate("last.plain") == node_run(st)[0]
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

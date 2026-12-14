@@ -200,6 +200,174 @@ def test_v2_bad_speaker_is_left_out():
             raise AssertionError("wording 1 should still raise on speaker " + repr(value))
 
 
+# ---- wording 2: "(as in the picture)" and on-screen text ----
+AS_PIC = "(as in the picture)"
+WALK = next(o for o in core.flat(core.cfg()["subjects"]["action"]) if o.endswith("walks slowly forward"))
+SURFACES = ["a sign", "a neon sign", "a banner", "a label", "a poster", "a subtitle", "a phone screen", "a chalkboard"]
+
+
+def desc_of(out):
+    return next(b for b in out[0].replace("\n\n", "\n").split("\n") if "description: " in b).split("description: ", 1)[1]
+
+
+def pic(mode="i2va", shots=1, **vals):
+    s = v2(mode, s1_subj1_action=WALK, s2_subj1_action=WALK, s1_spk="", s1_line="", **vals)
+    s["ui"]["shots"] = shots
+    s["vary"] = []
+    return s
+
+
+def test_as_pic_adds_no_scene():
+    assert core.AS_PIC == AS_PIC
+    out = run(pic(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC))
+    assert desc_of(out) == "[Shot 1] The woman shown in <Picture 1> walks slowly forward.", out[0]  # the plan's example
+    assert "as in the picture" not in out[0] and "as in the picture" not in out[6], out
+    # each field on its own: only that one goes quiet
+    c = core.cfg()["fields"]
+    style, comp, place = (core.cap(c[k][0]) for k in ("style", "composition", "setting"))
+    full = desc_of(run(pic()))
+    assert full == f"[Shot 1] {style}. {comp}: {c['setting'][0]}. The woman shown in <Picture 1> walks slowly forward.", full
+    assert desc_of(run(pic(s1_style=AS_PIC))) == full.replace(style + ". ", "")
+    assert desc_of(run(pic(s1_composition=AS_PIC))) == f"[Shot 1] {style}. {place}. The woman shown in <Picture 1> walks slowly forward."
+    assert desc_of(run(pic(s1_setting=AS_PIC))) == f"[Shot 1] {style}. {comp}: The woman shown in <Picture 1> walks slowly forward."
+    # the other conditions stay
+    out = run(pic(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s1_time_of_day="at dusk"))
+    assert desc_of(out) == "[Shot 1] At dusk. The woman shown in <Picture 1> walks slowly forward.", out[0]
+    # a later shot, and every image mode
+    for mode in ("i2va", "fl2va", "l2va"):
+        out = run(pic(mode, 2, s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s2_composition=AS_PIC, s2_setting=AS_PIC))
+        d = desc_of(out)
+        assert d.startswith("[Shot 1] The woman shown in <Picture 1> walks slowly forward. [Shot 2] At 00:04.000, the camera "
+                            "cuts to a new view: The woman walks slowly forward."), (mode, d)
+        assert "as in the picture" not in out[0] + out[6], (mode, out)
+    # strict mode has nothing to stop on
+    Node().run(json.dumps(pic(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC)), 3, core.PICK_MODES[0], core.CHECKS[1])
+
+
+def test_as_pic_in_text_mode_warns():
+    for mode in ("t2va", "ref2va"):
+        s = pic(mode, 2, s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s2_setting=AS_PIC, s3_setting=AS_PIC)
+        out = run(s)
+        assert "as in the picture" not in out[0], (mode, out[0])  # still no text, the summary line included
+        want = [f'- Shot 1 style is "{AS_PIC}", but {mode} has no input picture. Pick a value.',
+                f'- Shot 1 composition is "{AS_PIC}", but {mode} has no input picture. Pick a value.',
+                f'- Shot 1 setting is "{AS_PIC}", but {mode} has no input picture. Pick a value.',
+                f'- Shot 2 setting is "{AS_PIC}", but {mode} has no input picture. Pick a value.']
+        assert [n for n in out[6].split("\n") if "as in the picture" in n] == want, (mode, out[6])  # shot 3 is not in use
+        try:
+            Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[1])
+        except ValueError as e:
+            assert want[0][2:] in str(e), str(e)
+        else:
+            raise AssertionError("strict should stop: the field needs a value")
+        off = Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[2])
+        assert off[0] == out[0] and off[6] == "(checks off)"
+    d = desc_of(run(pic("t2va", s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC)))
+    assert d.startswith("[Shot 1] A woman walks slowly forward."), d
+
+
+def test_as_pic_is_never_drawn():
+    """Random and step-through runs pick from the options file only; a file that lists the literal as a real option
+    does not change that under wording 2."""
+    def lit(c):
+        c["fields"]["setting"] = {AS_PIC: 1000.0, "in a cozy cafe": 1.0, "on a quiet beach": 1.0}
+        c["fields"]["composition"] = [AS_PIC]
+    s = pic(s1_setting=AS_PIC, s1_composition=AS_PIC)
+    s["vary"] = ["s1_setting", "s1_composition"]
+    seen = set()
+    for seed in range(40):
+        out = with_cfg(lit, lambda: Node().run(json.dumps(s), seed, core.PICK_MODES[0], core.CHECKS[0]))
+        assert "as in the picture" not in out[0] + out[3], (seed, out)
+        seen.add(next(p for p in out[3].split("\n") if p.startswith("s1_setting")))
+    assert seen == {"s1_setting = in a cozy cafe", "s1_setting = on a quiet beach"}, seen
+    for seed in range(4):
+        out = with_cfg(lit, lambda: Node().run(json.dumps(s), seed, core.PICK_MODES[1], core.CHECKS[0]))
+        assert out[3].split("\n")[0].endswith("of 2") or "of 2 " in out[3].split("\n")[0], out[3]
+        assert "as in the picture" not in out[0] + out[3], (seed, out)
+    # with the real options file the value is simply never among the picks
+    for seed in range(40):
+        out = Node().run(json.dumps(s), seed, core.PICK_MODES[0], core.CHECKS[0])
+        assert "as in the picture" not in out[0] + out[3], (seed, out)
+
+
+def test_onscreen_text_sentence():
+    assert core.cfg()["onscreen_text"] == SURFACES
+    out = run(pic(s1_ost="OPEN", s1_ost_on="a neon sign", s1_motion="push in"))
+    d = desc_of(out)
+    assert 'walks slowly forward. A neon sign reading "OPEN" is clearly visible. The camera pushes in.' in d, d  # before the camera
+    assert "on-screen" not in out[6], out[6]
+    # no surface saved: the first entry of the list; an older options file without the list: "a sign"
+    assert 'A sign reading "OPEN" is clearly visible.' in desc_of(run(pic(s1_ost="OPEN")))
+    assert 'A sign reading "OPEN" is clearly visible.' in desc_of(run(pic(s1_ost="OPEN", s1_ost_on="")))
+    for change in (lambda c: c.pop("onscreen_text"), lambda c: c.update(onscreen_text=[]), lambda c: c.update(onscreen_text="x")):
+        assert 'A sign reading "OPEN" is clearly visible.' in desc_of(with_cfg(change, lambda: run(pic(s1_ost="OPEN"))))
+    out = with_cfg(lambda c: c.update(onscreen_text=["a mug", "a sign"]), lambda: run(pic(s1_ost="OPEN")))
+    assert 'A mug reading "OPEN" is clearly visible.' in desc_of(out)
+    # nothing typed (white space by the shared set), or not text at all: no sentence
+    for blank in ("", "  ", "﻿", "\x85\x1c", None, 5, ["OPEN"]):
+        out = run(pic(s1_ost=blank, s1_ost_on="a banner"))
+        assert "reading" not in out[0] and "clearly visible" not in out[0], (blank, out[0])
+    assert 'reading "OPEN" is' in desc_of(run(pic(s1_ost="﻿ OPEN\x85")))
+    assert 'A sign reading "OPEN" is' in desc_of(run(pic(s1_ost="OPEN", s1_ost_on=7)))
+    # verbatim: no negative-phrasing warning, "$" and braces stay as typed
+    out = run(pic(s1_ost="NO ENTRY without {line} $& $1"))
+    assert 'A sign reading "NO ENTRY without {line} $& $1" is clearly visible.' in desc_of(out), out[0]
+    assert "negative prompt" not in out[6], out[6]
+    # per shot, after the frame-anchor sentence, in every mode
+    out = run(pic("ref2va", 2, s2_ost="EXIT", s2_ost_on="a banner", s2_anchor="Picture 1", pic1_role="frame anchor", s2_motion="pan left"))
+    d = desc_of(out)
+    assert 'This shot opens on the frame shown in <Picture 1>. A banner reading "EXIT" is clearly visible. The camera pans left.' in d, d
+    assert d.count("clearly visible") == 1 and d.index("[Shot 2]") < d.index("A banner reading")
+    for mode in ("t2va", "fl2va", "l2va"):
+        assert 'A sign reading "OPEN" is clearly visible.' in desc_of(run(pic(mode, s1_ost="OPEN"))), mode
+    # a shot that is not in use writes nothing; wording 1 does not know the field
+    assert "EXIT" not in run(pic(s2_ost="EXIT"))[0]
+    old = pic(s1_ost="OPEN")
+    del old["wording"]
+    assert "OPEN" not in run(old)[0]
+
+
+def test_onscreen_text_quotes_are_replaced():
+    inner = "Shot 1 on-screen text: changed the quotation marks inside it to ' (the sentence wraps the text in its own)."
+    outer = "Shot 1 on-screen text: removed the quotation marks around it (the sentence adds its own)."
+    out = run(pic(s1_ost='Say "cheese" now', s1_ost_on="a poster"))
+    assert "A poster reading \"Say 'cheese' now\" is clearly visible." in desc_of(out), out[0]
+    assert "- " + inner in out[6].split("\n") and outer not in out[6], out[6]
+    out = run(pic(s1_ost="Say “cheese” now"))
+    assert "reading \"Say 'cheese' now\" is" in desc_of(out) and inner in out[6], out
+    # quotation marks around the whole text are simply taken off
+    for typed in ('"OPEN"', "“OPEN”", ' " OPEN " '):
+        out = run(pic(s1_ost=typed))
+        assert 'A sign reading "OPEN" is clearly visible.' in desc_of(out), (typed, out[0])
+        assert "- " + outer in out[6].split("\n") and inner not in out[6], (typed, out[6])
+    out = run(pic(s1_ost='"A "B" C"'))
+    assert "reading \"A 'B' C\" is" in desc_of(out) and inner in out[6] and outer in out[6], out
+    assert "reading" not in run(pic(s1_ost='""'))[0]
+    # both are tidying, not problems: strict mode goes on; with checks off the text is made safe all the same
+    s = pic(s1_ost='Say "cheese" now')
+    assert Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[1])[0] == run(s)[0]
+    off = Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[2])
+    assert off[0] == run(s)[0] and off[6] == "(checks off)"
+    # an apostrophe is left alone
+    out = run(pic(s1_ost="JOE'S"))
+    assert 'reading "JOE\'S" is' in desc_of(out) and "on-screen" not in out[6], out
+
+
+def test_quoted_speech_warning_points_to_onscreen_text():
+    new = ('Shot 1 extra text looks like dialogue in quotation marks. Put a spoken line in the shot\'s dialogue lines so it '
+           "goes in <d> tags, and text that is seen in the picture in the shot's on-screen text box.")
+    old = ("Shot 1 extra text looks like dialogue in quotation marks. Put spoken lines in a dialogue line so they go in <d> "
+           "tags; quotation marks are for on-screen text.")
+    s = pic(s1_extra='The sign says "OPEN" above the door.')
+    out = run(s)
+    assert "- " + new in out[6].split("\n") and old not in out[6], out[6]
+    out = run(pic(exsnd='A voice shouts "hey" twice.'))
+    assert "- Extra soundscape looks like dialogue in quotation marks. Put a spoken line in the shot's dialogue lines" in out[6], out[6]
+    del s["wording"]
+    out = run(s)
+    assert "- " + old in out[6].split("\n") and new not in out[6], out[6]  # wording 1 keeps its sentence
+
+
 def test_build_reads_wording():
     kw, _ = ui.classic_defaults()
     for k in ("mode", "length_frames", "shot_count"):

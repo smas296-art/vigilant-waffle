@@ -70,6 +70,8 @@ def convert(key, value):
 
 OLD_LINE_RE = re.compile(r"^s([0-9]+)_(spk|line|lang)$")
 OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
+# fields the editor writes as text (or, for _off, as true/false) and that are not options-file values
+TYPED_RE = re.compile(r"^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$")
 
 
 def upgrade_vals(vals, ui=None, ms=None):
@@ -78,7 +80,9 @@ def upgrade_vals(vals, ui=None, ms=None):
     a new field that is there is never touched. `ms` is the number of subject slots (read from the options file
     when not given).
       s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang
-      ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""; verb and off take their defaults, "says" and off)"""
+      ("S1" -> "1", "S1,S2" -> "1,2", anything else -> ""; verb and off take their defaults, "says" and off)
+    Then a line field or on-screen text field that is not text (the voiceover switch: not true or false) is dropped,
+    so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
     out = dict(vals)
     for k, x in vals.items():
         m = OLD_LINE_RE.match(k) if isinstance(k, str) else None
@@ -93,6 +97,10 @@ def upgrade_vals(vals, ui=None, ms=None):
             ids = core.speaker_ids(x, ms)
             x = ",".join(str(j) for j in sorted(ids)) if ids else ""
         out[new] = x
+    for k in list(out):
+        m = TYPED_RE.match(k) if isinstance(k, str) else None
+        if m and not isinstance(out[k], bool if m.group(1) == "off" else str):
+            del out[k]
     return out
 
 

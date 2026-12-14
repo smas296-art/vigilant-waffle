@@ -184,7 +184,41 @@ MAX_LINES = 4
 VERBS = {"says": "say", "asks": "ask", "replies": "reply", "whispers": "whisper", "shouts": "shout", "murmurs": "murmur",
          "calls out": "call out", "sings": "sing"}
 WHO_RE = re.compile(r"[1-9](?:,[1-9])*")
-LINE_END_RE = re.compile(r"[,;:\s]+$")
+# White space, spelled out: what str.strip() and JavaScript's trim() take off, put together (they differ: U+FEFF is
+# white space to JavaScript only, U+0085 and U+001C..1F to Python only). The editor's WS is the same string.
+WS = r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+TRIM_RE = re.compile(f"^[{WS}]+|[{WS}]+$")
+LINE_END_RE = re.compile(f"[,;:{WS}]+$")
+# --- wording 2: a picture mode can leave the look, the framing and the place to the input picture ---
+AS_PIC = "(as in the picture)"  # s1_style, s{i}_composition, s{i}_setting: the field adds no text
+ONSCREEN = ["a sign"]  # what on-screen text is shown on when prompt_options.json has no "onscreen_text"
+QUOTE_RE = re.compile("[\"\u201c\u201d]")
+
+
+def trim(s):
+    """strip() with the one set of white space that the editor uses too."""
+    return TRIM_RE.sub("", s)
+
+
+def onscreen_options(c):
+    """The surfaces on-screen text can be shown on: prompt_options.json "onscreen_text" (a list, or {option: weight}),
+    or ["a sign"] for an older file without it."""
+    x = c.get("onscreen_text")
+    opts = [o for o in (x if isinstance(x, (list, dict)) else []) if isinstance(o, str) and o]
+    return opts or ONSCREEN
+
+
+def onscreen_sentence(text, surface, where, notes):
+    """'A neon sign reading "OPEN" is clearly visible.' The text is verbatim apart from its quotation marks: a pair
+    around it is taken off and one inside becomes ' (the sentence wraps the text in its own). '' when nothing is typed."""
+    text = trim(text) if isinstance(text, str) else ""
+    if len(text) > 1 and text[0] in "\"\u201c" and text[-1] in "\"\u201d":
+        text = trim(text[1:-1])
+        notes.append((False, f"{where}: removed the quotation marks around it (the sentence adds its own)."))
+    if QUOTE_RE.search(text):
+        text = QUOTE_RE.sub("'", text)
+        notes.append((False, f"{where}: changed the quotation marks inside it to ' (the sentence wraps the text in its own)."))
+    return f'{cap(surface)} reading "{text}" is clearly visible.' if text else ""
 
 
 def parse_who(value, slots):
@@ -198,7 +232,7 @@ def parse_who(value, slots):
 def clean_line(line, where, notes):
     """A spoken line as it goes into the <d> tag: no wrapping quotation marks, a full stop at the end."""
     if len(line) > 1 and line[0] in "\"“'" and line[-1] in "\"”'":
-        line = line[1:-1].strip()
+        line = trim(line[1:-1])
         notes.append((False, f"{where}: removed the quotation marks around the spoken line (the <d> tag marks it)."))
     if "..." in line or "…" in line:
         notes.append((True, f"{where}: the spoken line has an ellipsis, which can make speech harder to understand. End with . ? or !"))
@@ -218,7 +252,7 @@ def shot_lines(kw, i, slots, check=True, notes=None):
     slots, out = list(slots), []
     for k in range(1, MAX_LINES + 1):
         text = kw.get(f"s{i}_l{k}_text")
-        text = text.strip() if isinstance(text, str) else ""
+        text = trim(text) if isinstance(text, str) else ""
         if not text:
             continue
         where, who = f"Shot {i}, line {k}", kw.get(f"s{i}_l{k}_who")
@@ -329,13 +363,16 @@ def explain(marker, label, src):
     }[marker]
 
 
-def check_free_text(where, text, notes):
-    """Mistakes the ComfyUI H3 guide warns about, in text the user typed."""
+def check_free_text(where, text, notes, W=1):
+    """Mistakes the ComfyUI H3 guide warns about, in text the user typed. W: the wording version."""
     m = NEG_RE.search(text)
     if m:
         notes.append((True, f'{where} says "{m.group(0)}". H3 runs without a negative prompt, so this can add the very thing '
                             "you want to exclude. Describe what should be there instead."))
-    if QUOTED_SPEECH_RE.search(text):
+    if QUOTED_SPEECH_RE.search(text) and W >= 2:  # wording 2 has a box for text that is seen in the picture
+        notes.append((True, f"{where} looks like dialogue in quotation marks. Put a spoken line in the shot's dialogue lines "
+                            "so it goes in <d> tags, and text that is seen in the picture in the shot's on-screen text box."))
+    elif QUOTED_SPEECH_RE.search(text):
         notes.append((True, f"{where} looks like dialogue in quotation marks. Put spoken lines in a dialogue line so they go "
                             "in <d> tags; quotation marks are for on-screen text."))
     if RANGE_RE.search(text):
@@ -427,7 +464,7 @@ class H3PromptBuilder:
 
     # ---------------- random and step-through ----------------
     @staticmethod
-    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None):
+    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None, wording=1):
         """Fill in (random) fields. Random mode: weighted picks from a seeded RNG (same seed, same prompt).
         Step mode: the seed is an index into every combination of the varying fields, so seeds 0..N-1 give
         each combination exactly once. Subject options always stay within the subject's type."""
@@ -446,6 +483,11 @@ class H3PromptBuilder:
                 return ""
             vals, ws = zip(*pairs)
             return rng.choices(vals, weights=ws)[0] if sum(ws) > 0 else rng.choice(vals)
+
+        def pool(pairs):  # wording 2: "(as in the picture)" is never drawn, even if the options file lists it
+            if wording < 2:
+                return pairs
+            return [p for p in pairs if p[0] != AS_PIC] or [("", 1.0)]
 
         dims = []  # (count, apply(index)) for step mode
 
@@ -504,7 +546,7 @@ class H3PromptBuilder:
         order = []
         for i in range(1, shot_count + 1):  # fields of unused shots change nothing, so leave them alone
             p = f"s{i}_"
-            order += [(p + k, pairs_of(o)) for k, o in c["fields"].items()]
+            order += [(p + k, pool(pairs_of(o))) for k, o in c["fields"].items()]
             order.append((p + "motion", [(m, 1.0) for m in MOTIONS]))
             order += [(f"{p}subj{j}_action", flat_pairs(S["action"])) for j in range(1, ms + 1)
                       if kw.get(f"subj{j}_identity") and kw.get(f"{p}subj{j}_here", True)]
@@ -546,7 +588,7 @@ class H3PromptBuilder:
         seed = int(kw.pop("seed", 0))
         scope = kw.pop("random_scope", SCOPES[0])
         step = kw.pop("pick_mode", PICK_MODES[0]) == PICK_MODES[1]
-        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count)
+        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W)
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
 
         # size and length
@@ -582,8 +624,8 @@ class H3PromptBuilder:
 
         if level != CHECKS[2]:
             for i in range(1, shot_count + 1):
-                check_free_text(f"Shot {i} extra text", kw.get(f"s{i}_extra", ""), notes)
-            check_free_text("Extra soundscape", kw.get("extra_soundscape", ""), notes)
+                check_free_text(f"Shot {i} extra text", kw.get(f"s{i}_extra", ""), notes, W)
+            check_free_text("Extra soundscape", kw.get("extra_soundscape", ""), notes, W)
             if mode == "fl2va" and shot_count > 1:
                 notes.append((False, "First + last (fl2va) usually uses a single shot, per the official guide."))
 
@@ -682,8 +724,13 @@ class H3PromptBuilder:
                 if ct <= last_cut or ct >= dur:
                     raise ValueError(f"Shot {i}: cut time {ct}s must be > previous cut ({last_cut}s) and < clip length ({secs(dur)}s)")
                 last_cut = ct
-            comp, style = g("composition"), g("style")
-            env = ", ".join(x for x in [g("setting"), g("time_of_day"), g("weather"), g("atmosphere"), g("lighting")] if x)
+            comp, style, place = g("composition"), g("style"), g("setting")
+            if W >= 2:  # "(as in the picture)": the field adds no text; without an input picture it needs a value
+                for what in ("style",) * (i == 1) + ("composition", "setting"):
+                    if g(what) == AS_PIC and not frame_pics and checking:
+                        notes.append((True, f'Shot {i} {what} is "{AS_PIC}", but {mode} has no input picture. Pick a value.'))
+                comp, style, place = ("" if x == AS_PIC else x for x in (comp, style, place))
+            env = ", ".join(x for x in [place, g("time_of_day"), g("weather"), g("atmosphere"), g("lighting")] if x)
             env = (env + ".") if env else ""
             subs = []
             present = [j for j in slots if g(f"subj{j}_here")]
@@ -731,12 +778,17 @@ class H3PromptBuilder:
             tail = "The final frame matches <Picture 1>." if (mode == "l2va" and i == shot_count) else ""
             if W >= 2 and mode == "fl2va" and i == shot_count:
                 tail = "The final frame matches <Picture 2>."  # my wording, after the l2va sentence
-            parts = [head + " ".join(x for x in [env] + subs if x), anc,
+            ost = ""
+            if W >= 2:  # on-screen text: after the frame-anchor sentence, before the camera
+                on = kw.get(f"s{i}_ost_on")
+                ost = onscreen_sentence(kw.get(f"s{i}_ost"), on if isinstance(on, str) and on else onscreen_options(c)[0],
+                                        f"Shot {i} on-screen text", notes if checking else [])
+            parts = [head + " ".join(x for x in [env] + subs if x), anc, ost,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
             if W >= 2:  # conversations: new fields only (h3_ui.upgrade_vals fills them from the old ones)
                 for k, ids, text in shot_lines(kw, i, slots, checking, notes):
                     pk = f"s{i}_l{k}_"
-                    off, lang, verb = bool(kw.get(pk + "off")), kw.get(pk + "lang"), kw.get(pk + "verb")
+                    off, lang, verb = kw.get(pk + "off") is True, kw.get(pk + "lang"), kw.get(pk + "verb")
                     lang = lang if isinstance(lang, str) and lang else "English"
                     verb = verb if isinstance(verb, str) and verb in VERBS else "says"
                     ids = sorted(ids, key=nums.get)
@@ -899,7 +951,8 @@ class H3PromptBuilder:
         if level != CHECKS[2]:
             notes += [(True, g) for g in gap_notes(kw)]
         tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if t and not t.startswith("(")))
-        env1 = ", ".join(x for x in [kw.get("s1_setting", ""), kw.get("s1_time_of_day", "")] if x)
+        place1 = kw.get("s1_setting", "")
+        env1 = ", ".join(x for x in ["" if W >= 2 and place1 == AS_PIC else place1, kw.get("s1_time_of_day", "")] if x)
         labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
         summ = f"[{' + '.join(tasks)}] A {secs(dur, "0.1")}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
         desc = " ".join(shots)
