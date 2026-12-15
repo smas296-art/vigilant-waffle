@@ -4,21 +4,23 @@ ComfyUI custom nodes that build prompts for **MiniMax H3**, so you pick values i
 
 There are two nodes:
 
-- **MiniMax H3 Prompt Builder**: a small node with a summary and an **Edit prompt…** button. Edit opens the full builder over the canvas (tabs, shot timeline, coloured preview, checker, presets). **Save to node** stores everything in the node, so it travels with the workflow. Start here.
+- **MiniMax H3 Prompt Builder**: a small node with a summary and an **Edit prompt…** button. Edit opens the full editor over the canvas (tabs, cut strip, coloured preview, checker, presets). **Save to node** stores everything in the node, so it travels with the workflow. Start here.
 - **MiniMax H3 Prompt Builder (classic dropdowns)**: every setting as its own dropdown (about 100 of them). Use it when you want to wire individual settings from other nodes.
 
-Both produce exactly the same prompt for the same settings.
+**The two nodes and the two wordings.** The classic node writes the earlier wording ("wording 1") and always will: its dropdowns, outputs and text do not change. The builder node writes the new wording ("wording 2") once it has been saved by the current editor: MiniMax's own layout and alignment lines, conversations, the cast's richer descriptions, the full-reference layout and the rest of this page. A builder node saved before the redesign keeps its exact text (wording 1) until you open it and press **Save to node**; the editor then shows the note "Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is." So the two nodes give the same prompt for the same settings only until a builder node is saved by the new editor.
 
 > Unofficial. Not affiliated with MiniMax. The format follows MiniMax's published prompt-writing guides as closely as I could confirm; see [What isn't confirmed](#what-isnt-confirmed).
 
 ## What it does
 
-- **All five modes.** `t2va`, `i2va`, `fl2va` and `l2va` produce the alignment line (where the mode has one) plus `integrated_multimodal_description`, `overall_soundscape` and `non_diegetic_music`. `ref2va` (full reference) produces the six-section format: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`.
-- **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop, plus an optional position (on the left, in the background, …) and voice. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that. See [Several people in one clip](#several-people-in-one-clip).
-- **Shots.** Up to 3 shots in the classic node and up to 5 in the editor (`editor_max_shots` in `prompt_options.json`), each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions (setting, time of day, weather, atmosphere, lighting), per-subject actions, dialogue and free text.
-- **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
-- **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length (classic node, and editor nodes saved before the redesign) and a soundscape over 4 sentences always stop the run. A node saved by the new editor keeps each cut as a share of the clip, so its cut times are always in order and inside the clip, whatever the length is.
-- **Size, length and embeddings.** Aspect presets in multiples of 32, a custom size that snaps to 32, a custom length that rounds up to 17k+5 frames the same way ComfyUI does, an optional `length` socket for your own duration maths, and a dropdown of the style embeddings in `models/embeddings/`.
+- **All five modes.** `t2va`, `i2va`, `fl2va` and `l2va` produce the alignment line (where the mode has one, in MiniMax's own words) plus `integrated_multimodal_description`, `overall_soundscape` and `non_diegetic_music`, separated by blank lines. `ref2va` (full reference) produces the six sections in the layout of MiniMax's full-reference guide: `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`, each label on its own line.
+- **A cast.** Up to 3 people (or animals, creatures, objects, crowds), each built from identity, look, wardrobe, expression, what they hold, age, build, hair, mood, colours, marks, voice and accent, with a position on a small stage, a relation ("old friends", "a couple") and a formation ("side by side"). Someone is described in full where they first appear and called by a short name after that; people who appear together get one group sentence. People can be saved as characters and used again in any clip.
+- **Conversations.** Up to 4 spoken lines per shot, each with its speaker (or several speaking together), verb, language and an off-screen switch. Speaker numbers `(S1)`, `(S2)` follow who speaks first.
+- **Shots.** Up to 3 in the classic node and up to 5 in the editor (`editor_max_shots` in `prompt_options.json`), each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions, what each person does and toward whom, on-screen text, spoken lines and free text. Cuts are kept as a share of the clip, so they stay in order and inside the clip at any length.
+- **Looks and chips.** Seven looks set style, lighting, atmosphere, music, ambience and camera in one click; camera mount, coverage and tempo chips set the camera moves, framings and cuts of every shot. What you set by hand is kept.
+- **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into. The task types in the summary are worked out from what each reference is used for; an audio file can be a speaker's voice or a layer of the sound.
+- **Connected to the H3 nodes.** `length`, `seconds`, `width` and `height` inputs, a `ref_image_size` output, and (inside ComfyUI) a source strip and a Wiring card that read the workflow around the node, preview with the real wired length and size, and offer one-click fixes.
+- **Prompt checker.** Catches the mistakes MiniMax's and ComfyUI's H3 guides warn about (details below). It can warn, stop the run, or stay off.
 - **Your own options.** Every list lives in `prompt_options.json`. Edit it and press **R** in ComfyUI to refresh the dropdowns.
 
 ## Install
@@ -44,23 +46,52 @@ Then restart ComfyUI (on Vast and other supervisor-based images: `supervisorctl 
 ## Using the builder node
 
 1. Add **MiniMax H3 Prompt Builder** and click **Edit prompt…** (or click the summary).
-2. Set things up in the editor. The preview on the right is exactly what the node will output.
+2. Pick a mode at the top, then set things up on the tabs. The preview on the right is exactly what the node will output.
 3. Click **Save to node** (Ctrl/Cmd+S). **Cancel** or Esc closes without saving and asks first if you changed something.
 
-The node face shows the mode, length, shots, subjects, how many fields vary, the warning count, and the start of the prompt.
+The node face shows the mode, length, shots, subjects, how many fields vary, the warning count and the start of the prompt, and on a second line where the length and the size come from (`length: this node · size: this node`, or the node that feeds the socket).
 
-**Varying fields on each run.** Inside ComfyUI, the small icon on each dropdown is a **dice**: click it to make that field vary every time you queue. **Vary all / Vary none** set them in bulk, and **Preview a run** shows one possible result. The node's `seed` and `pick_mode` then work exactly as described under [Making many prompts](#making-many-prompts-random-and-step-through): random picks, or step through every combination of the dice fields.
+The editor has six tabs: **Clip**, **References**, **Cast & stage**, **Shots**, **Audio** and **Config**. The preview colours each person's mentions in their card's colour; **Formatted** and **Plain** switch how it is shown, and each section has its own Copy button.
 
-**Camera and cut chips** (Clip tab). Three rows of chips set many fields in one click:
-- **Camera mount** writes a camera move into every shot, in the same camera sentences as the dropdowns and with H3's own motion words: Tripod "The camera holds a static shot.", Dolly "The camera slowly pushes in by a small amount.", Handheld "The camera shakes slightly.", Steadicam "The camera slowly tracks the subject.", Crane "The camera slowly pedestals up.", Drone "The camera slowly moves in an arc around the subject by a large amount." Click the chip again to turn it off.
-- **Coverage** sets the framing of each shot in use: wide to close (wide establishing shot, medium shot, close-up, spread over the shots), stay wide, stay close, over the shoulder (a medium shot first, then over-the-shoulder shots), low and high (low-angle and high-angle shots in turn). In a picture mode shot 1 stays "(as in the picture)". If a framing is missing from your `prompt_options.json`, that shot is left as it is and the card says so.
-- **Tempo** sets how many shots there are and where they cut: single take, calm (2 shots), dynamic (3), chaotic (5). Moving a cut, or adding or removing a shot, switches it to Custom.
+### Clip
 
-The result is the same whatever order you click them in. A framing or camera move you pick yourself on a shot's own card is kept (it shows a small dot, and the card says "set by hand"); **Reset** on the card hands those fields back to the chips. The same goes for the mode switch: it only fills in look, framing and place you have not set yourself, so a value you picked, or one that came with a saved node, stays even when it equals the default. The node itself only ever sees the resulting values.
+- **Source strip** (inside ComfyUI). Length, frame size and the reference-picture setting the clip will really use, and where each comes from: this node, or the title of the node wired into the socket. When a length comes from a node whose value is only known at run time, the strip says so and the preview uses this node's own length.
+- **Wiring card** (inside ComfyUI). See [Using it with ComfyUI's H3 nodes](#using-it-with-comfyuis-h3-nodes).
+- **Look.** Seven looks (Conversation, Warm drama, Documentary, Neon night, Thriller, Dreamy, Animated). A click sets shot 1's style, the lighting and atmosphere of every shot, the music, the ambience, "no score" for some, and the three camera chips below. The style dropdown lives on this card. With **Shuffle stays within the look** on, the dice and the node's random runs draw only from the look's own values for those fields; a field the look leaves one value for is not drawn at all.
+- **Length.** Chips for 5, 10 and 15 seconds (inside a bracket marked "H3's trained range"), 20 seconds and Custom. A custom length rounds up to 17k+5 frames the same way ComfyUI does. Under it is the **cut strip**: a segment per shot; drag a marker to move where a shot starts, or press **Even spacing**.
+- **Video size.** A shape (16:9, 9:16, 1:1, 4:3, 3:4, 21:9 or custom) at the native size or at a draft size (about 0.4 or 0.3 megapixels) for quick tests, and, in full reference, the H3 node's `ref_image_size` (`match` or `max`). The square is 768×768.
+- **Style embedding.** Added as `embedding:name` at the start of Shot 1. Inside ComfyUI the box suggests the files in `ComfyUI/models/embeddings/`.
+- **Camera and cut** chips:
+  - **Camera mount** writes a camera move into every shot, in the same camera sentences as the dropdowns and with H3's own motion words: Tripod "The camera holds a static shot.", Dolly "The camera slowly pushes in by a small amount.", Handheld "The camera shakes slightly.", Steadicam "The camera slowly tracks the subject.", Crane "The camera slowly pedestals up.", Drone "The camera slowly moves in an arc around the subject by a large amount." Click the chip again to turn it off.
+  - **Coverage** sets the framing of each shot in use: wide to close (wide establishing shot, medium shot, close-up, spread over the shots), stay wide, stay close, over the shoulder (a medium shot first, then over-the-shoulder shots), low and high (low-angle and high-angle shots in turn). In a picture mode shot 1 stays "(as in the picture)". If a framing is missing from your `prompt_options.json`, that shot is left as it is and the card says so.
+  - **Tempo** sets how many shots there are and where they cut: single take, calm (2 shots), dynamic (3), chaotic (5). Moving a cut, or adding or removing a shot, switches it to Custom.
+- **Shots.** How many shots the clip has.
 
-**Embeddings.** The embedding box suggests the files in `ComfyUI/models/embeddings/`.
+The result is the same whatever order you click looks and chips in. A field you set yourself (a framing, a camera move, a style, a lighting) is kept: it shows a small dot and the card says "set by hand"; **Reset** on the Camera and cut card hands those fields back to the chips, and **Reset to look** on the Look card hands everything back to the look. The mode switch works the same way: entering a picture mode sets the look, framing and place you have not set yourself to "(as in the picture)", and leaving it sets them back. The node itself only ever sees the resulting values.
 
-**Options.** The editor loads `prompt_options.json` from the server each time it opens, so edits to that file show up the next time you click Edit. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you. Inside ComfyUI the Config tab shows that file read-only: the node reads `prompt_options.json` from its own folder when the prompt is queued, so a config typed into the editor would change the preview and not the queued prompt. Edit the file and reopen the editor. The stand-alone page still lets you edit the config and try it out.
+### Cast & stage
+
+- **Cast strip.** A coloured card per person, with their type, identity, slot and, when they speak, the speaker number the prompt uses (`S1`). **Add** adds the next person; each card can be removed (nobody else moves; their lines wait for a new speaker).
+- **The person editor** (one at a time, for the selected card). Chips for who they are, look, wardrobe, expression, what they hold, position, source and retention, filtered by type so a fox never gets a chef's uniform (switch this off at the bottom). **More details** holds age, build, hair, mood, colours, marks, voice and accent; these apply to people only. **Save**, **Characters** and **Clear** sit in the person's header; Clear resets everything about the person and their part in every shot (their spoken lines stay with that place in the cast and are left out until someone is picked).
+- **Stage, relation and formation** (closed until you open it). Drag a person to the left, center, right, foreground or background (or click a place for the selected person; the arrow keys work too). In picture modes the stage shows the mode's first picture behind it: the Load Image node wired to the H3 node inside ComfyUI, or the image dropped on that picture's card on the References tab. **Relation** ("old friends", "strangers", "siblings", "coworkers", "rivals", "neighbours", "a couple", "a parent and child", "a teacher and student") and **Formation** ("side by side", "facing each other", "seated around a table", "walking together", "standing in a line") are written in the clip's first group sentence when its size fits (a relation that starts with "a" is for two; "facing each other" for two; "standing in a line" for three). A formation also places the people of that group who are described in words, unless you placed them yourself; people in an input picture are where the picture has them. Full reference names its subjects one by one and has no group sentence, so there neither is written. What can't be written is marked "not written" and the checker says why; it is never dropped silently.
+- **Background extras.** "In the background, a few passers-by go about their business." In picture modes it can be "the other people shown in <Picture 1>" instead.
+- **Saved characters.** See [Saved characters](#saved-characters).
+
+### Shots
+
+A tab per shot. **Add shot** adds one after the last (it takes the second half of the last shot and copies its place and conditions); the trash button removes one (later shots move up, and the removed shot's lines are gone). Each shot has framing and camera, place and conditions, the people in the shot with what each does and toward whom, the frame anchor (full reference), on-screen text, spoken lines and extra text.
+
+- **Spoken lines.** **Add line** gives up to 4 per shot. Each line has a speaker (a person, or several: "Woman + Man", "Everyone"), a verb (says, asks, replies, whispers, shouts, murmurs, calls out, sings), a language and an **Off-screen voiceover** switch. See [Several people in one clip](#several-people-in-one-clip).
+- **"(as in the picture)".** In picture modes, shot 1's style and each shot's framing and place can be "(as in the picture)": the field adds no words, so the prompt describes no scene your picture doesn't show. It is never drawn by the dice. In text-only and full reference it has no picture to refer to; a state that still holds it adds nothing and the checker asks you to pick a value.
+- **On-screen text.** Words that are seen in the picture, written verbatim on a surface you pick (a sign, a neon sign, a banner, a label, a poster, a subtitle, a phone screen, a chalkboard): `A neon sign reading "OPEN" is clearly visible.` A `"` inside the text becomes `'`, with a note. The negative-phrasing check leaves this text alone.
+
+### Audio and Config
+
+The **Audio** tab holds `overall_soundscape` (ambient, action and non-verbal sound, an extra sentence, a silent switch) and `non_diegetic_music` (instrumentation, tempo, rhythm, dynamics, a "No score" switch).
+
+The **Config** tab shows `prompt_options.json`. Inside ComfyUI it is read-only: the node reads `prompt_options.json` from its own folder when the prompt is queued, so a config typed into the editor would change the preview and not the queued prompt. Edit the file and reopen the editor; it is loaded each time the editor opens. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you. The stand-alone page still lets you edit the config and try it out.
+
+**Varying fields on each run.** Inside ComfyUI, the small icon on each dropdown or chip row is a **dice**: click it to make that field vary every time you queue. It shows only where a draw can change the prompt. **Vary all / Vary none** set them in bulk, the footer counts "N vary per run · M combinations", and **Preview a run** shows one possible result. The node's `seed` and `pick_mode` then work as described under [Making many prompts](#making-many-prompts-random-and-step-through).
 
 If the editor ever fails to load (for example after a ComfyUI update), the node still runs from its saved settings. You'll see a plain `builder_state` text box instead of the summary; please open an issue with the browser console errors.
 
@@ -76,11 +107,13 @@ Pick the H3 node by mode:
 | `l2va` (last frame) | **MiniMax H3 Image to Video** | `last_frame` = `<Picture 1>` |
 | `ref2va` (full reference) | **MiniMax H3 Reference to Video** | `ref_image_0` … `ref_image_8` |
 
-Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size.
+Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size. In full reference, wire `ref_image_size` into the reference node's `ref_image_size`.
 
-**Image modes on the References tab.** In `i2va`, `fl2va` and `l2va` the tab shows only the mode's frame pictures (`first_frame`, `last_frame`), each with the subjects tied to it that appear in a shot; set a subject's source on the Cast & stage tab to tie them to a picture. The counts, videos, audio and task type appear in full reference only, and settings made there are kept while they are out of sight.
+**The Wiring card** (builder node, Clip tab, inside ComfyUI only). It lists this node's outputs next to the MiniMax H3 node's inputs and says what doesn't fit: the prompt not connected, the H3 node taking its length or size from somewhere else, a seconds value plugged into a frames input, the wrong H3 node for the mode, a bypassed or muted picture loader, a different number of pictures than the References tab describes, and `ref_image_size` left on "match" at a draft size (ComfyUI then shrinks every reference picture to the clip's pixel count). Where a free input is all that is missing, a button connects it: prompt, `length_frames` to `length`, width and height, `ref_image_size`. Nothing in the workflow changes unless you click one of these buttons. A fix never replaces a link you made, makes all of its links or none, changes the workflow at once (it is not part of Save), and is one Ctrl+Z in ComfyUI after the editor is closed. Problems with the reference sockets (pictures, videos, audio) are flagged only.
 
-**Full reference sockets.** On the editor's References tab, set how many pictures, videos and audio files you plug in. Each card shows its socket:
+**Image modes on the References tab.** In `i2va`, `fl2va` and `l2va` the tab shows only the mode's frame pictures (`first_frame`, `last_frame`), each with the people tied to it who appear in a shot; set a person's source on the Cast & stage tab to tie them to a picture. The counts, videos, audio and task type appear in full reference only, and settings made there are kept while they are out of sight.
+
+**Full reference sockets.** On the References tab, set how many pictures, videos and audio files you plug in. Each card shows its socket:
 
 | In the prompt | Socket on MiniMax H3 Reference to Video | Plug in |
 |---|---|---|
@@ -95,32 +128,76 @@ All of these are built into ComfyUI; no extra nodes are needed. Reference videos
 
 Two things shift the numbers:
 - **Gaps.** If `ref_image_1` is empty but `ref_image_2` is connected, the picture in `ref_image_2` becomes `<Picture 2>`. Fill the sockets from 0 up with no gaps. The checker warns when the editor's slots have a gap.
-- **Bypassed loaders.** A bypassed (purple) Load Image sends nothing, so its socket counts as empty and the pictures after it move up a number. The builder can't see this, so bypass from the end, or lower the count in the editor to match.
+- **Bypassed loaders.** A bypassed (purple) Load Image sends nothing, so its socket counts as empty and the pictures after it move up a number. The Wiring card reports a bypassed picture loader; bypass from the end, or lower the count in the editor to match.
 
 If a video's soundtrack is set to "(none)" in the editor, leave its `ref_video_audio_` socket empty, or the node will number that soundtrack anyway.
 
-**The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so on the node face, in the editor and in `warnings`. A node saved by the new editor keeps each shot cut as a share of the clip, so the cut times move with the connected length (a cut in the middle of a 5-second clip is at 10 seconds of a 20-second one). A node saved before the redesign keeps its cut times in seconds, so if the connected length differs from the editor's, `warnings` names both. H3 was trained on roughly 124–362 frames, so longer clips get a note.
+**Audio files.** Each audio file has a retention role (`fully_copy`, `partially_copy`, `reference`, `weak_reference`) and two more choices:
+- **Voice of** (for `reference` and `weak_reference`): the person whose voice it is. The definition then reads `<Audio 1> is the voice-timbre reference for <Subject 2> (S1).`, the retention line `<Audio 1>: reference - its vocal timbre guides the dialogue delivery of <Subject 2> without copying the original signal.`, and that person's first spoken line on screen `<Subject 2> (S1) says in the voice timbre referenced from <Audio 1>, <d>[English] …</d>` in place of the voice from the person's dropdown (an accent is kept). With `weak_reference` it is "a loose voice reference" and "in a voice loosely based on <Audio 1>". The checker says when that person never speaks, or when the slot has nobody in it (the file is then written as a plain audio reference).
+- **Layer of the sound**: "ambience and sound effects" adds `The copied ambience layer from <Audio 1> continues throughout the target video.` to `overall_soundscape` (or `The ambience and sound effects follow the texture of <Audio 1>.` for a referenced file); "music score" adds `<Audio 1> is directly reused as the complete audience-only score.` (or `The score follows the style of <Audio 1>.`) to `non_diegetic_music`. The ambience sentence counts toward the soundscape's four. In a silent clip, or one with no score, the sentence is not written and the checker says so.
 
-**The `seconds`, `width` and `height` sockets** (compact node only). Connect a FLOAT to `seconds` and the builder turns it into frames itself: 24 frames per second, rounded up to 17k+5 (5 s is 124 frames, 10 s is 243). `length` wins when both are connected, and a value that isn't above 0 is ignored with a note. A connected `width` or `height` replaces that side of the editor's size, snapped to a multiple of 32. A value no node should send (not a number, or infinite) is ignored with a note, and one above what ComfyUI takes is cut down with a note: `seconds` to 3592 frames (the longest 17k+5 length within the H3 nodes' 3600), a side to 16384. The node face and `warnings` say where the length and size come from. These sockets come after `length`, so a workflow saved earlier keeps its links.
+**Task type.** The summary starts with the task types in brackets, from the guide's six: video editing, video continuation, keyframe completion, reference generation, audio reuse, audio reference. With **Work the task types out from the references** on (the default), the card lists each type with the reason for it: a video being edited or continued; a written shot that begins from a picture; a person, style picture, reference sheet or structure video that guides the clip without being its frame or its edited or continued source; an audio track (a file or a soundtrack) that is copied, or only referenced. With nothing referenced at all it is reference generation. Switched off, pick one or two types yourself. A node saved before this existed keeps the types it had, with the switch off.
 
-**The Wiring card** (compact node, Clip tab, inside ComfyUI only). It lists this node's outputs next to the MiniMax H3 node's inputs and says what doesn't fit: the prompt not connected, the H3 node taking its length or size from somewhere else, a seconds value plugged into a frames input, the wrong H3 node for the mode, a bypassed or muted picture loader, a different number of pictures than the References tab describes, and `ref_image_size` left on "match" at a draft size (ComfyUI then shrinks every reference picture to the clip's pixel count). Where a free input is all that is missing, a button connects it: prompt, `length_frames` to `length`, width and height, `ref_image_size`. Nothing in the workflow changes unless you click one of these buttons. A fix never replaces a link you made, makes all of its links or none, changes the workflow at once (it is not part of Save), and is one Ctrl+Z in ComfyUI after the editor is closed.
+**The `length` socket.** Connect an INT (for example a math node that turns seconds into frames) to the builder's `length` input. It then wins over the editor's length: the builder rounds it up to the next 17k+5 frames (minimum 5) like ComfyUI, uses it for shot timing and the summary, passes it out of `length_frames`, and says so on the node face, in the editor and in `warnings`. A node saved by the new editor keeps each shot cut as a share of the clip, so the cut times move with the connected length (a cut in the middle of a 5-second clip is at 10 seconds of a 20-second one); a clip too short for its shots writes the shots that fit and says so. A node saved before the redesign keeps its cut times in seconds, so if the connected length differs from the editor's, `warnings` names both. H3 was trained on roughly 124–362 frames, so longer clips get a note.
 
-**Sizes in the editor.** Once a node is saved by the current editor, its size is a shape (16:9, 9:16, 1:1, 4:3, 3:4, 21:9 or custom), at the native size or at a smaller draft size (about 0.3 or 0.4 megapixels) for quick tests. The square is 768×768. A node that used the earlier 1024×1024 square opens as a custom 1024×1024, with a note that it is above H3's pixel budget (1344×768) and a "Use 768×768" button; nothing changes until you press it. The classic node keeps its `aspect` dropdown as it was.
+**The `seconds`, `width` and `height` sockets** (builder node only). Connect a FLOAT to `seconds` and the builder turns it into frames itself: 24 frames per second, rounded up to 17k+5 (5 s is 124 frames, 10 s is 243). `length` wins when both are connected, and a value that isn't above 0 is ignored with a note. A connected `width` or `height` replaces that side of the editor's size, snapped to a multiple of 32. A value no node should send (not a number, or infinite) is ignored with a note, and one above what ComfyUI takes is cut down with a note: `seconds` to 3592 frames (the longest 17k+5 length within the H3 nodes' 3600), a side to 16384. The node face and `warnings` say where the length and size come from. These sockets come after `length`, so a workflow saved earlier keeps its links.
 
-**The `ref_image_size` output** (compact node only). Wire it into MiniMax H3 Reference to Video's `ref_image_size` to set that from the editor's Video size card in Full reference mode: `match` scales each reference picture down to the video's pixel area, `max` keeps up to 2048 px on the short edge. A node saved with the earlier wording gives `match`.
+**Sizes.** Once a node is saved by the current editor, its size is a shape at the native size or a draft size (see [Clip](#clip)). A node that used the earlier 1024×1024 square opens as a custom 1024×1024, with a note that it is above H3's pixel budget (1344×768) and a "Use 768×768" button; nothing changes until you press it. The classic node keeps its `aspect` dropdown as it was.
 
-**Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in, the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). The builder's `seed` is set to `fixed` so ComfyUI can reuse the text encoding when the prompt hasn't changed; switch it to `increment` or `randomize` once you mark fields to vary. `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
+**The `ref_image_size` output** (builder node only). Wire it into MiniMax H3 Reference to Video's `ref_image_size` to set that from the editor's Video size card in full reference: `match` scales each reference picture down to the video's pixel area, `max` keeps up to 2048 px on the short edge. A node saved with the earlier wording gives `match`.
+
+**Example workflow.** `examples/ref2va_builder.json` is a full-reference graph with the builder wired in (`prompt`, `length_frames`, `width`, `height`, `ref_image_size`), the official model files, a Load Image for `<Picture 1>`, and bypassed Load Video / Get Video Components / Load Audio nodes for when you have a video or audio reference (select them and press Ctrl+B to turn them on). The builder's `seed` is set to `fixed` so ComfyUI can reuse the text encoding when the prompt hasn't changed; switch it to `increment` or `randomize` once you mark fields to vary. `python tools/check_workflow.py your_workflow.json` checks a workflow file for links whose two ends disagree and for widget lists of the wrong length.
 
 ## Several people in one clip
 
-H3 has to know which person is which, so the builder ties each person to the picture, keeps their names steady, and says who an action is aimed at.
+H3 has to know which person is which, so the builder ties each person to the picture, keeps their names steady, and says who an action is aimed at and who speaks.
 
-- **People already in the picture.** In image modes (`i2va`, `fl2va`, `l2va`), set a subject's **source** to Picture 1 (or Picture 2 in first + last) to say they are already in that frame. Subject 1 with no source counts as being in Picture 1, as before. The prompt then reads "the man shown in <Picture 1>" instead of describing a new man, which H3 might add as an extra person. A subject with no source is new to the scene.
-- **Position.** Set a position for each person when two look alike: "the woman on the left of <Picture 1>" the first time, then "the woman on the left". In text-only mode it reads "…, on the left of the frame". In full reference it goes into the subject definition. The checker warns when two subjects have the same identity and position, since H3 can't tell them apart.
-- **Who an action is aimed at.** Actions like "hands an object to the other subject" name their target. On each shot, every subject has a **toward** choice: leave it on (auto) and, with exactly one other person in the shot, that person is named ("hands an object to <Subject 2>"). With three people, pick who it's toward; otherwise the checker warns.
-- **Dialogue.** Spoken lines follow MiniMax's format. In image and text modes: "The man with a deep, steady voice (S2) says: <d>[English] Thank you.</d>"; in full reference: "<Subject 2> (S2) says in a deep, steady voice, <d>[English] Thank you.</d>". The voice is added to a speaker's first line only. "S1,S2" writes both names and "say together". The checker warns when the speaker isn't in the shot or has no identity.
-- **Full reference layout.** A node saved by the new editor writes full reference the way MiniMax's full-reference guide lays it out: each of the six labels on its own line with its content below, one definition per line (`<Subject 1> is the woman in <Picture 1>, in a long red wool coat.`; a picture a shot begins from, each video and each audio get a line too), one retention line per reference with where it is used (`<Subject 1> (appears in [Shot 1], [Shot 3]): fully_preserved - …`), the style in a sentence before `[Shot 1]`, and each shot on its own line. A person is described where they first appear (`<Subject 1>, the woman in a long red wool coat, on the left of the frame, smiling faintly, sits and watches.`) and is `<Subject 1>` after that. Someone who is in no shot is marked `(not in any shot)` and the checker says so. Nodes saved before keep their one-line sections.
-- **Tip for full reference.** If two people in one photo look alike, crop each into its own picture (Picture 1, Picture 2) and make each the subject definition for one subject. That separates them better than a position alone.
+- **People already in the picture.** In image modes (`i2va`, `fl2va`, `l2va`), set a person's **source** to Picture 1 (or Picture 2 in first + last) to say they are already in that frame. Subject 1 with no source counts as being in Picture 1. The prompt then reads "the man shown in <Picture 1>" instead of describing a new man, which H3 might add as an extra person. Two or three people of one picture are named together: `The two people shown in <Picture 1> keep their appearance and clothing: the woman on the left and the man on the right.` A person with no source is new to the scene.
+- **Described in words.** Someone new is described in full where they first appear (`a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly, holding a steaming cup`) and by a short name after that. Two or three who first appear together get one sentence: `A tall woman in a long red wool coat and a man in a formal black suit appear together as old friends, side by side.`
+- **Short names.** "the woman" when she is the only woman. With two of a kind, the name takes the first detail that tells them apart: position, wardrobe, hair, look or age ("the woman on the left", "the woman in a long red wool coat", "the tall woman"). The checker warns when two would read the same.
+- **Who an action is aimed at.** Actions like "hands an object to the other subject" name their target. On each shot, every person has a **toward** choice: leave it on (auto) and, with exactly one other person in the shot, that person is named. With three people, pick who it's toward; otherwise the checker warns.
+- **Conversations.** Spoken lines follow MiniMax's format. Speaker numbers go by who speaks first, not by the slot: if the man speaks first he is `(S1)`. In image and text modes: `The man with a deep, steady voice (S1) says: <d>[English] Thank you.</d> The woman (S2) replies: <d>[English] You're welcome.</d>`; in full reference: `<Subject 2> (S1) says in a deep, steady voice, <d>[English] Thank you.</d>`. The voice and accent go on a speaker's first line only. Several speakers: `The woman and the man (S1,S2) shout together, <d>[English] Wait for us!</d>`.
+- **Voiceover.** A line with **Off-screen voiceover** on uses the guide's own phrase, `The woman (S1) says in an off-screen voiceover: <d>[English] I still remember that road.</d>`, and adds ` while the woman's lips remain completely closed.` when she is in the shot. In full reference someone who is only heard is marked `(voice only, [Shot 2])` on their retention line.
+- **Tip for full reference.** If two people in one photo look alike, crop each into its own picture (Picture 1, Picture 2) and make each the subject definition for one person. That separates them better than a position alone.
+
+### Full reference layout
+
+A node saved by the new editor writes full reference the way MiniMax's full-reference guide lays it out. For two people from pictures, one described in words, a style picture, an audio file that is the man's voice, two shots and a two-line conversation:
+
+```
+subject_definitions:
+<Subject 1> is the woman on the left of <Picture 1>, in a long red wool coat.
+<Subject 2> is the man in <Picture 2>, in a formal black suit.
+<Subject 3> is a child with curly red hair.
+<Subject 4> is the visual style shown in <Picture 3>.
+<Audio 1> is the voice-timbre reference for <Subject 2> (S1).
+
+summary:
+[reference generation + audio reference] The target video shows <Subject 1>, <Subject 2> and <Subject 3> in a cozy cafe, at dusk. It runs 10.1 seconds across 2 shots. <Subject 4> sets the visual style. <Audio 1> is the voice-timbre reference for <Subject 2>.
+
+retention_analysis:
+<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - <Subject 1> keeps the look defined by <Picture 1> exactly as it appears.
+<Subject 2> (appears in [Shot 1]): partially_preserved - <Subject 2> keeps its identity and key features from <Picture 2>, while other details may change.
+<Subject 4> (visual style): attribute_transfer - selected attributes from <Picture 3> are transferred onto <Subject 4>.
+<Audio 1>: reference - its vocal timbre guides the dialogue delivery of <Subject 2> without copying the original signal.
+
+detailed_description:
+The target video uses a cinematic live-action style. It follows the visual style of <Subject 4>.
+[Shot 1] Medium shot: in a cozy cafe, at dusk. <Subject 1>, the woman in a long red wool coat, on the left of the frame, sits and watches. <Subject 2>, the man in a formal black suit, looks at <Subject 1>. <Subject 2> (S1) says in the voice timbre referenced from <Audio 1>, <d>[English] Is this seat taken?</d> <Subject 1> (S2) replies, <d>[English] It's all yours.</d>
+[Shot 2] At 00:05.100, the camera cuts to a close-up: in a cozy cafe. <Subject 1> walks slowly forward. <Subject 3>, the child, smiling faintly, sits and watches.
+
+overall_soundscape:
+Quiet room tone.
+
+non_diegetic_music:
+N/A
+```
+
+- **Definitions.** One line per label, in the order the cast, style pictures, frame pictures, videos, audio. Someone from a picture or video whose look is kept (`fully_preserved`, `partially_preserved`) is "the woman in <Picture 1>"; with `attribute_transfer` or `weak_reference` they are described in words, then what the source gives them (`a man in a formal black suit, taking selected attributes from <Picture 1>`, `a man, loosely based on <Video 1>`). A picture a shot begins from (`<Picture 2> is the first frame of [Shot 1] and [Shot 3].`), each video and each audio label get a line too.
+- **Summary.** The task types, then `The target video is an edited version of <Video 1>.` when a video is edited, what the video shows (the people in a written shot, the place and time of shot 1), how long it runs, and one sentence per reference in label order (`[Shot 1] begins from <Picture 2>.`, `It continues from the end of <Video 1>.`, `<Video 2> guides the camera movement and pacing.`, `<Audio 1> is reused as the complete audio track.` …). It names no label that has no definition line.
+- **Retention lines.** One per reference, with where it is used: `(appears in [Shot 1], [Shot 3])`, `(voice only, [Shot 2])` or `(not in any shot)`; someone described in words keeps nothing from a reference and has no line. A retention marker that isn't one of the guide's four is read as `fully_preserved`, with a note.
+- **Description.** The style in a sentence before `[Shot 1]` (`The target video uses a 35mm film look.`, `The target video is in the style of a 1990s sitcom.`), then each shot on its own line. A person is described where they first appear and is `<Subject 1>` after that. A shot that begins from a picture says `The shot begins from <Picture 2>.`
+- Nodes saved before the redesign keep their one-line sections and their summary.
 
 ### Saved characters
 
@@ -136,11 +213,12 @@ On the **Cast & stage** tab, **Save** in a person's header keeps that person und
 | Output | Contents |
 |---|---|
 | `prompt` | The finished H3 prompt. Wire it into your text-encode / H3 prompt input. |
-| `length_frames` | The clip length in frames at 24 fps: the editor's length, or the `length` input rounded up to 17k+5 when it's connected. |
+| `length_frames` | The clip length in frames at 24 fps: the editor's length, or the `length` (or `seconds`) input rounded up to 17k+5 when it's connected. |
 | `duration_s` | Clip length in seconds. |
 | `random_picks` | What random or step-through mode chose this run, one `field = value` per line (step-through starts with "combination k of N"). Handy with a Show Text node. |
 | `width`, `height` | The video size to feed your empty-latent node. |
 | `warnings` | What the prompt checker found, or "No problems found." |
+| `ref_image_size` | Builder node only: `match` or `max`, for MiniMax H3 Reference to Video's `ref_image_size`. |
 
 ## Making many prompts: random and step-through
 
@@ -150,11 +228,12 @@ In the builder node, mark fields with the dice (above). In the classic node, mos
 - **`random_scope`**:
   - `only fields set to (random)`: fields you set to a real value stay fixed. This is the "lock" behaviour.
   - `every dropdown`: everything shufflable varies, including fields you set. Subjects you left empty stay off.
-- **Type-aware:** a random attire, state or prop always fits the subject's type, so a fox never gets a chef's uniform. If the identity is random but you fixed an attribute (say, *long red wool coat*), the identity is drawn from that attribute's type.
+- **Type-aware:** a random attire, state or prop always fits the subject's type, so a fox never gets a chef's uniform. If the identity is random but you fixed an attribute (say, *long red wool coat*), the identity is drawn from that attribute's type. Age, build, hair, mood, colours and marks are drawn for people only, and build, marks and colours not for someone in an input picture (the picture shows them).
+- **Within the look:** with a look picked and "Shuffle stays within the look" on, the fields the look sets are drawn from the look's own values only.
 - **`pick_mode`**:
   - `random`: picks from a seeded generator, using the weights in the config (below).
-  - `step through every combination`: the seed becomes a counter. Seeds 0, 1, 2 … N-1 give every combination of the varying fields exactly once, then it wraps around. Set *control after generate* to `increment` and queue N runs. `random_picks` shows "combination k of N" so you know when you're done. Weights don't apply here, and fields in shots beyond `shot_count` or for subjects you left empty aren't counted.
-- Timing, speaker, dialogue, reference roles, retention and the alignment line are never randomized.
+  - `step through every combination`: the seed becomes a counter. Seeds 0, 1, 2 … N-1 give every combination of the varying fields exactly once, then it wraps around. Set *control after generate* to `increment` and queue N runs. `random_picks` shows "combination k of N" so you know when you're done; the editor shows the same N. Weights don't apply here, and fields in shots beyond `shot_count` or for subjects you left empty aren't counted.
+- Timing, speakers, spoken lines, accents, relations, formations, reference roles, retention, task types and the alignment line are never randomized.
 
 ### Weights
 
@@ -171,64 +250,94 @@ Here light rain comes up three times as often as heavy rain. A weight of 0 means
 `check_level` is `warn` (default), `strict: stop on problems` or `off`. It flags:
 
 - **Negative phrasing** in your free text, such as "no", "don't", "without" or "avoid". H3 runs at cfg 1 with no negative branch, so saying "don't include X" can add X.
-- **Dialogue in quotation marks** in free text. Spoken lines belong in the dialogue input so they go in `<d>` tags; quotation marks are for on-screen text.
+- **Dialogue in quotation marks** in free text. Spoken lines belong in a shot's lines so they go in `<d>` tags; words seen in the picture belong in the on-screen text box.
 - **Time ranges** like `[2s-4s]`. H3 wants single cut times, so add a shot instead.
 - **Ellipses or emoji in a spoken line**, which can make speech harder to understand.
-- **A spoken line with no speaker** (the line is left out), or a speaker with no identity.
-- **People H3 can't tell apart:** two subjects with the same identity and position (in full reference: from the same picture or video), "the other subject" with nobody or several people to point at, a "toward" target that is themselves, empty or not in the shot, and an image-mode source the mode doesn't have.
-- **Reference mismatches** in full-reference mode, such as a shot anchored to a picture whose role isn't "frame anchor", a subject taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
-- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length from the `length` input, lengths over H3's trained range (~124–362 frames), a soundtrack set on an unused video, and a speaker who isn't in the shot (the voice may be off-screen).
+- **A spoken line with no speaker, or whose speaker has no identity**: the line is left out, never written as a bare `(S3) says`.
+- **People H3 can't tell apart:** two people whose short names would read the same, "the other subject" with nobody or several people to point at, a "toward" target that is themselves, empty or not in the shot, and an image-mode source the mode doesn't have.
+- **Reference mismatches** in full reference, such as a shot that opens on a picture whose role isn't "frame anchor", someone taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
+- **"(as in the picture)"** where the mode has no input picture.
+- **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length or size from a socket, lengths over H3's trained range (~124–362 frames), a shot under one second, a soundtrack set on an unused video, someone defined but in no shot, a speaker who isn't in the shot, a relation or formation that can't be written, a voice file for someone who never speaks or for an empty slot, an audio layer in a silent clip or one with no score, and a retention marker that isn't one of the guide's four.
 
 It also fixes two things quietly and reports them: it removes quotation marks wrapped around a spoken line, and it adds a full stop if the line doesn't end with `.`, `?` or `!`.
+
+Some problems always stop the run, whatever the level: cut times that are out of order or past the clip length (classic node, and builder nodes saved before the redesign; the new editor's cuts can't be) and a soundscape over 4 sentences.
 
 The checker looks for keywords, so it can be wrong. "not far away" counts as negative phrasing, for example. In that case use `warn` and ignore the note.
 
 ## Browser builder
 
-`docs/index.html` is a stand-alone page with the same logic (the same file the node opens, at `js/builder.html`; both are generated from `web_src/builder.html` by `python tools/build_pages.py`). It works offline in any browser, and you can turn on GitHub Pages for `/docs` to host it. It has the same random weights, checker and size/length/embedding controls, plus extras the node doesn't have: field locks, batch generation of up to 1,000 prompts at a time (random, or every combination in chunks with a "start at" number), presets, history, undo, and a draggable shot timeline. Presets and history live in your browser only. Its output matches the node's exactly for the same settings.
+`docs/index.html` is a stand-alone page with the same logic (the same file the node opens, at `js/builder.html`; both are generated from `web_src/builder.html` by `python tools/build_pages.py`). It works offline in any browser, and you can turn on GitHub Pages for `/docs` to host it. It writes the new wording, with the same random weights, checker and controls, plus extras the node doesn't have: field locks, batch generation of up to 1,000 prompts at a time (random, or every combination in chunks with a "start at" number), presets, history and undo. Presets, history and saved characters live in your browser only. It has no source strip or Wiring card (there is no workflow to read). Its output matches the builder node's exactly for the same settings.
 
 ## Tests
 
 ```bash
-tests/run_py.sh                          # Python tests, no ComfyUI needed
-python tests/browser/test_embed.py       # the builder page, stand-alone and embedded (needs Playwright)
-python tests/browser/test_extension.py   # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
-python tests/browser/test_parity_ui.py   # builder preview == queued prompt, 60 random setups
+sh tests/run_py.sh                        # Python tests, no ComfyUI needed
+python tests/browser/test_embed.py        # the editor, stand-alone and embedded (needs Playwright)
+python tests/browser/test_extension.py    # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
+python tests/browser/test_parity_ui.py    # editor preview == queued prompt, 60 random setups, and function by function
 python tools/check_workflow.py examples/ref2va_builder.json   # the example workflow is sound
 ```
 
-The browser tests serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
-- the envelope for each mode and the six ref2va sections
-- the full-reference layout of the new wording: one definition and one retention line per label, shot notes, the style opening, labels described at first appearance (and that the four other modes did not change with it)
-- the cut-time and soundscape errors
-- that random mode is repeatable, varied, type-aware, follows weights and respects fixed fields
-- that step-through covers every combination exactly once and wraps around
+The browser suites accept test names as arguments to run just those. They serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
+- that nodes saved before the redesign, and the classic node, keep their exact text (`tests/test_baseline.py`, 410 recorded cases, random and step-through included)
+- the envelope for each mode, MiniMax's alignment lines and the blank lines between fields
+- conversations: speaker numbers by first speaker, voiceover, lines spoken together, lines left out
+- "(as in the picture)", on-screen text, the cast's descriptions, short names, group sentences, relations, formations and extras
+- the full-reference layout: one definition and one retention line per label, shot notes, the style opening, labels described at first appearance, the task types, the summary, voices and audio layers (and that the four other modes did not change with it)
+- cuts as shares of the clip at any length, five shots, and the cut-time and soundscape errors
+- that random mode is repeatable, varied, type-aware, follows weights, stays within a look and respects fixed fields; that step-through covers every combination exactly once and wraps around
 - each checker rule, and that strict mode stops while off stays silent
-- the size and length snapping maths, and the `length` socket
-- the `seconds`, `width` and `height` sockets, the editor's size table, the pixel-budget note and the `ref_image_size` output
+- the size and length maths, the `length`, `seconds`, `width` and `height` sockets, the size table, the pixel-budget note and the `ref_image_size` output
 - that a workflow saved before those sockets existed keeps every builder link on the same slot
-- reference numbering: soundtracks before standalone audio, gaps, unused sources
-- several people: picture ties, positions, targets, the dialogue format for each mode, and their warnings
-- the example workflow: links agree at both ends, widget counts, and the wiring described above
-- where the embedding goes
+- reference numbering: soundtracks before standalone audio, gaps, unused sources, hand-edited values
+- the example workflow: links agree at both ends, widget counts, and the preview saved in it
 
 ## What isn't confirmed
 
-These parts are my best reading of the sources, not quotes from MiniMax:
+These parts are my best reading of the sources, or my own choices, not quotes from MiniMax:
 
-- The `fl2va` and `l2va` alignment lines are paraphrased from the guide's description. Paste the official wording into `headers` in `prompt_options.json`. The `i2va` line is verbatim.
+**Wording**
+- The classic node's (wording 1) `fl2va` and `l2va` alignment lines are paraphrased from the guide's description. The builder node uses the guide's own lines (`headers_v2` in `prompt_options.json`). The `i2va` line is verbatim in both.
+- `The final frame matches <Picture 2>.` at the end of the last shot in first + last mode is my choice, matching the last-frame mode's sentence.
 - The cut-time format `At 00:03.000` comes from ComfyUI's H3 guide, not the base guide.
 - Camera sentences such as "The camera slowly pushes in" use the official motion vocabulary in my own phrasing.
-- In ref2va, the one-line explanation after each retention marker is my wording, except the `fully_copy` audio line. The reference-sheet wording and the video and soundtrack lines are my choices, as are the roles a newly added reference slot starts with (subject definition, structure reference, reference).
-- In the new full-reference layout, these are my choices rather than the guide's words: the definition lines of a continuation source, a structure reference and the four audio roles; `partially_preserved` for an editing or continuation source (the guide shows only `weak_reference` for a video's cut and pacing structure); a style picture as a `<Subject N>` with the note `(visual style)`; and giving someone described in words a definition but no retention line.
-- Full-reference generation prompts are usually 350–500 words in `detailed_description`. The sample options alone come out much shorter, so use the extra-text inputs or richer options.
-- The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count. So are the editor's draft sizes (about 0.4 and 0.3 megapixels) and treating 1344×768 pixels as the budget a size should stay within.
-- Not yet tried in a real ComfyUI: the `ref_image_size` output is typed `COMBO`, which should connect to the reference node's `ref_image_size`; and a workflow saved before the `seconds`, `width` and `height` sockets existed should keep its links (the sockets are appended, and a test checks the slot numbers of the earlier example).
-- Which camera move goes with which mount chip, which framings a coverage chip uses, and the shot counts and cut positions of the tempo chips are my choices. They only use the existing camera sentences and framing options.
-- Not yet tried in a real ComfyUI: the saved-character library's use of `api.getUserData` and `api.storeUserData`. They were read in the frontend and server sources (December 2026) and are played by the test stand-in; if they fail, the library falls back to the browser's storage and says so.
+- The voiceover sentence is the guide's, with the person's name in place of "his" (`while the woman's lips remain completely closed`).
+- The accent wording (`with a deep, steady voice and a British accent`; in full reference `in a deep, steady voice with a British accent`), the position wording ("on the left of <Picture 1>", "on the left of the frame") and the voice list are my choices. The guides show positions only in examples, not as a rule.
+- The on-screen text sentence (`A neon sign reading "OPEN" is clearly visible.`) and its list of surfaces are mine; the guide only asks for the words verbatim.
+- The group sentences (`The two people shown in <Picture 1> keep their appearance and clothing: …`, `… appear together as old friends, side by side.`), the extras sentence (`In the background, …`) and how short names pick a detail are my wording.
 - Where the embedding goes (first thing in Shot 1, as `embedding:name`) is my choice; the guide only says to use the `embedding:` syntax.
-- The position wording ("on the left of <Picture 1>", "on the left of the frame") and the voice list are my choices. The guides show positions only in examples, not as a rule.
+
+**Full reference**
+- The one-line explanation after each retention marker is my wording, except the `fully_copy` audio line. The reference-sheet wording, the video and soundtrack lines, and the roles a newly added reference slot starts with (subject definition, structure reference, reference) are my choices.
+- My choices rather than the guide's words: the definition lines of a continuation source, a structure reference and the four audio roles; `partially_preserved` for an editing or continuation source (the guide shows only `weak_reference` for a video's cut and pacing structure); a style picture as a `<Subject N>` with the note `(visual style)`; giving someone described in words a definition but no retention line; and how a definition says what an `attribute_transfer` or `weak_reference` source gives ("taking selected attributes from", "loosely based on").
+- The summary's sentences are mine, except `The target video is an edited version of <Video 1>.` and the voice-timbre sentence, which follow the guide. So are the reasons on the Task card.
+- Reading of guide section 3: a person taken from the picture a shot begins from, or from the video being edited or continued, does not add "reference generation" (that picture or video is the frame or the source); a video's soundtrack counts for audio reuse or audio reference like an audio file.
+- For an audio file that is someone's voice, the `reference` lines are the guide's; the `weak_reference` ones ("a loose voice reference", "in a voice loosely based on") are mine.
+- The audio-layer sentences for a copied file are the guide's (`The copied ambience layer from <Audio 1> continues throughout the target video.`, `<Audio 1> is directly reused as the complete audience-only score.`); the ones for a referenced file (`The ambience and sound effects follow the texture of <Audio 1>.`, `The score follows the style of <Audio 1>.`) are mine.
+- Full-reference generation prompts are usually 350–500 words in `detailed_description`. The sample options alone come out much shorter, so use the extra-text inputs or richer options.
+
+**Options and presets**
+- The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count. So are the draft sizes (about 0.4 and 0.3 megapixels) and treating 1344×768 pixels as the budget a size should stay within.
+- Which camera move goes with which mount chip, which framings a coverage chip uses, and the shot counts and cut positions of the tempo chips are my choices. They only use the existing camera sentences and framing options.
+- The seven looks and what each sets are my choices, from the existing options.
+- The lists for age, build, hair, mood, colours, marks, accents, extras, relations and formations, the sizes a relation or formation needs, and where a formation places people are my choices.
 - The sample options in `prompt_options.json` are placeholders. Replace them with your own.
+
+**Not yet tried in a real ComfyUI** (the tests run against a stand-in; reports welcome)
+- A link from the `ref_image_size` output (typed `COMBO`) into the reference node's `ref_image_size` is accepted.
+- A workflow saved from `main` keeps all its links after the new `seconds`, `width` and `height` sockets appear (they are appended, and a test checks the slot numbers of the earlier example).
+- The link store and node calls the source strip and the Wiring card read (`graph.links` / `getLink`, `node.inputs`, `node.mode`, widget values), behaviour inside subgraphs and group nodes, and the node face under the newer Vue node renderer.
+- A Wiring-card fix is exactly one Ctrl+Z after the editor is closed (read in the frontend source, not yet clicked).
+- The saved-character library's use of `api.getUserData` and `api.storeUserData`, read in the frontend and server sources (December 2026) and played by the stand-in: the file should land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and be there after a restart. If the calls fail, the library falls back to the browser's storage and says so.
+- The stage's backdrop from Load Image's `/view` preview address.
+
+## Not done
+
+- MiniMax's base-guide camera form ("pushes in with small amplitude at slow speed"): today's camera sentences were kept on purpose.
+- `<scenetrans>` and `<cutoff>` for a line that crosses a cut or the end of the clip.
+- The style at the start of `[Shot 1]` in the base modes ("Live-action, cinematic, a medium-wide shot frames …"): today's "Style. Composition: …" opening stays.
+- Fixes for reference sockets (pictures, videos, audio) on the Wiring card: they are flagged only.
 
 ## Sources
 

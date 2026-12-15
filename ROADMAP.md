@@ -2,8 +2,8 @@
 
 Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
 
-The stable version is on `main`. The redesign lives on the `redesign` branch: 17 of its 18 tasks are built and passing
-every test (Task 17 is built and awaits its review). Nothing from `redesign` is on `main` yet.
+The stable version is on `main`. The redesign lives on the `redesign` branch: all 18 of its tasks are built and pass
+every test. The branch awaits its final review and the real-ComfyUI checks below. Nothing from `redesign` is on `main` yet.
 
 ## Why a redesign
 
@@ -35,14 +35,10 @@ Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.
 | 15 | Batch dice for the cast | Age, build, hair, mood, colours and marks can vary per run; the editor and the node draw from the same options and count the same combinations; dice only where a draw can change the prompt; "Vary all" marks only those |
 | 16 | Saved-character library | Save a person under a name and apply them to any slot of any clip; kept in ComfyUI's user data (browser storage on the stand-alone page, and as a fallback); Export and Import as a JSON file; a file that cannot be read is never written over unseen |
 | 17 | Full reference layout | MiniMax's own layout for full reference: each section label on its own line, one definition per line, one retention line per reference with the shots it is used in, the style stated before Shot 1, each shot on its own line, and every `<Subject N>` described where it first appears |
+| 18 | Task types, summary, audio | The summary's task types are worked out from what each reference is used for (the guide's six), with the reason for each on the Task card, or picked by hand; a summary that says what the video shows, how long it runs and what each reference does; an audio file can be a speaker's voice or the ambience or score layer; README rewritten |
 
-## To do
-
-| # | Task | Status |
-|---|---|---|
-| 18 | Full reference task types, a real summary, audio bound to a speaker; README rewrite; final review | Not started |
-
-Each task's section in the build plan says what to build, the exact wording, and which tests to write first.
+Each task's section in the build plan says what was built, the exact wording, which tests came first, and, under "As
+built", where the result differs from the plan and why.
 
 ### Needs someone with a running ComfyUI
 
@@ -54,6 +50,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 4. The node face updates under the newer Vue node renderer.
 5. Behaviour inside subgraphs and group nodes.
 6. Saved characters land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and are there again after a restart.
+7. The stage shows the picture from Load Image's preview address as its backdrop.
 
 ### Ideas not in the plan
 
@@ -65,7 +62,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 ## How to contribute
 
 1. Branch from `redesign`, not `main`.
-2. Pick a task above (or open an issue first for anything not listed) and read its section in the build plan.
+2. Pick an item above (or open an issue first for anything not listed) and read the related section in the build plan.
 3. Write the tests first and see them fail for the right reason.
 4. Open a pull request against `redesign`.
 
@@ -104,5 +101,5 @@ The browser suites accept test names as arguments to run just those.
 
 ## Getting to `main`
 
-`redesign` merges once Tasks 17 and 18 are done, the final review has passed, and the real-ComfyUI checks above have
-been confirmed.
+All 18 tasks are done. `redesign` merges once its final review has passed and the real-ComfyUI checks above have been
+confirmed, and only with the owner's word.
