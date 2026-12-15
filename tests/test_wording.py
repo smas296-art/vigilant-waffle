@@ -55,6 +55,13 @@ def test_wording_values():
         sent, out = sent_wording(state(wording=value))
         assert sent in (ABSENT, 1), (value, sent)
         assert NEWER not in out[6], (value, out[6])
+    # a number too big for a float (hand-edited): above 2 when positive, below when negative; never an error
+    for value, want in ((int("9" * 400), 2), (-int("9" * 400), 1), ("9" * 400, 2), ("1e400", 2), ("-1e400", 1), (" 2.5\n", 2), ("Infinity", 2)):
+        sent, out = sent_wording(state(wording=value))
+        assert (1 if sent == ABSENT else sent) == want == core.wording_of(value), (value, sent)
+        assert (NEWER in out[6]) == (want == 2), (value, out[6])
+    for value in ("2_0", "inf", "nan", "0x10", "2x", "\u0662", "\u00a02"):  # what the editor's wordingOf does not read as a number either
+        assert core.wording_of(value) == 1 and NEWER not in sent_wording(state(wording=value))[1][6], value
     # the note sits with the node's own notes, above the checker's lines
     out = run(state(wording=3))
     assert out[6].split("\n")[0] == "- " + NEWER, out[6]

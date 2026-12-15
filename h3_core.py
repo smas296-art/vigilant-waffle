@@ -143,15 +143,25 @@ def gap_notes(kw):
     return out
 
 
+# a number written as text, as JavaScript's Number() reads one and Python's float() too (so no "inf", "2_0" or other digits)
+WORDING_RE = re.compile(r"[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*")
+
+
+def wording_number(value):
+    """The number a state's "wording" holds, or None when it is not one. An integer is kept as it is (one too big for a
+    float is still above 2); text is read only as the editor's wordingOf() reads it, and then never overflows (inf)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    return float(value.strip(" \t\n\r")) if isinstance(value, str) and WORDING_RE.fullmatch(value) else None
+
+
 def wording_of(value):
     """The wording version of a saved state: 1 is the text as it was before the redesign, 2 the redesign's rules.
-    Missing, non-numeric or below 2 means 1; above 2 (a newer editor) is read as 2."""
-    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-        return 1
-    try:
-        return 2 if float(value) >= 2 else 1  # NaN compares false
-    except ValueError:
-        return 1
+    Missing, non-numeric or below 2 means 1; above 2 (a newer editor) is read as 2. The editor's wordingOf() is the same."""
+    n = wording_number(value)
+    return 2 if n is not None and n >= 2 else 1  # NaN compares false
 
 
 # --- wording 2 (the redesign): the guide's alignment lines; prompt_options.json "headers_v2" overrides them ---

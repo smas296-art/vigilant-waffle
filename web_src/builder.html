@@ -501,8 +501,10 @@ const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
 let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false;
 let WIRED={length:false,seconds:false,width:false,height:false};  // which of the node's sockets are connected (embedded only)
-/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = this editor's. */
-const WORDING=2,wordingOf=w=>(typeof w==="number"||typeof w==="string")&&parseFloat(w)>=2&&!isNaN(+w)?2:1;
+/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = this editor's. A number, or
+   text that is one as both languages read it (WORDING_RE): 2 from 2 up, else 1. */
+const WORDING=2,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
+  wordingOf=w=>(typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN)>=2?2:1;
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
 const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch",person:1};

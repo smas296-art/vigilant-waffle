@@ -696,6 +696,19 @@ def test_task_types_and_audio_match_the_node(page, base):
     assert len(kinds) >= 10, kinds
 
 
+def test_wording_of_matches_the_node(page, base):
+    """The wording version of a saved state, as the editor (wordingOf, which decides the old-state note) and the node
+    (wording_of) read it from the same JSON, hand-edited values included."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    texts = ["2", "1", "3", "2.0", "1.9", "-3", "0", "1e400", "-1e400", "9" * 400, "-" + "9" * 400, "true", "null", "[2]", "{}",
+             '"2"', '"3"', '"x"', '""', '" 2.5\\n"', '"Infinity"', '"-Infinity"', '"NaN"', '"inf"', '"2_0"', '"0x10"', '"2x"', '"1."', '".5e1"',
+             '"\\u0662"', '"\\u00a02"', '"' + "9" * 400 + '"', '"1e400"', '"+2"', '"2 2"', '" "']
+    got = fr.evaluate("ts=>ts.map(t=>wordingOf(JSON.parse(t)))", texts)
+    want = [core.wording_of(json.loads(t)) for t in texts]
+    assert got == want, [(t, a, b) for t, a, b in zip(texts, got, want) if a != b]
+    assert want.count(2) == 13, want
+
+
 def test_preview_equals_queued_prompt(page, base):
     frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
     bad, seen, graphed = 0, {}, 0

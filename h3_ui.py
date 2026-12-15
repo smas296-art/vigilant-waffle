@@ -285,7 +285,7 @@ class H3PromptBuilderUI:
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
         if wording >= 2:
             kw["wording"] = WORDING
-            if float(state["wording"]) > WORDING:
+            if core.wording_number(state["wording"]) > WORDING:
                 notes.append(NEWER_NOTE)
         for k, x in (("length", length), ("seconds", seconds), ("width", width), ("height", height)):
             if x is not None:
