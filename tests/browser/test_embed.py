@@ -4412,7 +4412,7 @@ def test_formatted_view_keeps_ref_lines(page, base):
 REFX = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
         "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man", "subj2_source": "Picture 1",
                  "pic1_role": "subject definition", "s1_subj1_here": True, "s1_subj2_here": True, "s2_subj1_here": True, "s2_subj2_here": True}}
-REFX_NOTES = r"retention marker|any shot|role is still|frame anchor|soundtrack set|speaks but"
+REFX_NOTES = r"retention marker|any shot|role is still|frame anchor|soundtrack set|speaks but|voice|layer|score"
 
 
 def test_full_reference_edges_match_the_node(page, base):
@@ -4431,7 +4431,12 @@ def test_full_reference_edges_match_the_node(page, base):
              dict(s1_subj2_here=False, s2_subj2_here=False, s2_l1_who="2", s2_l1_text="I remember.", s2_l1_off=True),
              dict(s1_subj2_here=False, s2_subj2_here=False, s1_l1_who="2", s1_l1_text="Here!"),
              dict(subj1_identity="human \u00b7 elderly fisherman", subj1_age="elderly", subj1_appearance="human \u00b7 elderly"),
-             dict(s1_style="in the style of a 1990s sitcom"), dict(s1_style="Noir Look"), dict(s1_style="a hand-drawn look"), dict(s1_style=" outlook ")]
+             dict(s1_style="in the style of a 1990s sitcom"), dict(s1_style="Noir Look"), dict(s1_style="a hand-drawn look"), dict(s1_style=" outlook "),
+             # Task 18: hand-edited task picks, switch, voice and layer
+             dict(task_1="banana", task_2="video editing"), dict(task_1="video editing", task_auto="yes"), dict(task_1=None, task_2=5, task_auto=False),
+             dict(audio1_role="reference", audio1_voice_of=2, audio1_layer="loud"), dict(audio1_role="reference", audio1_voice_of="x"),
+             dict(audio1_role="weak_reference", audio1_voice_of="7", audio1_layer="music score", nomus=True),
+             dict(audio1_role="reference", audio1_voice_of="2", s1_l1_who="2", s1_l1_text="Hello there.", subj2_accent="Scottish")]
     for n, vals in enumerate(cases):
         st = json.loads(json.dumps(REFX))
         st["vals"].update(vals)
@@ -4470,10 +4475,86 @@ def test_full_reference_edges_match_the_node(page, base):
             assert not [m for m in mine if "any shot" in m], mine
         if n == 19:
             assert defs[0] == "<Subject 1> is an elderly fisherman.", defs
-        if n >= 20:
+        if 20 <= n < 24:
             want = ["The target video is in the style of a 1990s sitcom.", "The target video uses a Noir Look.", "The target video uses a hand-drawn look.",
                     "The target video uses an outlook style."][n - 20]
             assert got["detailed_description"][0] == want, got["detailed_description"]
+        if 24 <= n < 27:  # a pick that is not one of the six takes the default; a switch that is not true or false, with picks: off
+            assert fr.evaluate("[v('task_auto'),v('task_1'),v('task_2')]") == [False, *[["reference generation", "video editing"], ["video editing", "(none)"],
+                                                                                        ["reference generation", "(none)"]][n - 24]]
+            assert got["summary"][0].startswith(["[reference generation + video editing] ", "[video editing] ", "[reference generation] "][n - 24]), got["summary"]
+        if n in (27, 28):  # a voice that is not a slot is nobody's; a layer that is not one of the list is not stated
+            assert fr.evaluate("[v('audio1_voice_of'),v('audio1_layer')]") == ["", "(not stated)"] and not mine, mine
+            assert defs[-1] == "<Audio 1> is the reference for the target audio's style and rhythm.", defs
+        if n == 29:
+            assert mine == ["<Audio 1> is the music score, but the clip has no score, so its sentence is not written.",
+                            "<Audio 1> is set as the voice of Subject 7, who has no identity, so it is written as a plain audio reference."], mine
+        if n == 30:
+            assert defs[-1] == "<Audio 1> is the voice-timbre reference for <Subject 2> (S1).", defs
+            assert "<Subject 2> (S1) says in the voice timbre referenced from <Audio 1> with a Scottish accent, <d>" in got["detailed_description"][1]
+
+
+def test_task_card_shows_reasons(page, base):
+    """Full reference: the Task card works the task types out from the references and says why each is there; switched off,
+    its two selects offer the guide's six. An old state keeps its picks. The audio rows: whose voice, and which layer."""
+    st = json.loads(json.dumps(REFX))
+    st["vals"].update(video1_role="editing source", s2_anchor="Picture 2", pic2_role="frame anchor", audio1_role="fully_copy")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=refs]").click()
+    why = lambda: card_text(fr, "#taskWhy")  # noqa: E731
+    summary = lambda: fr.evaluate("last.plain").split("summary:\n")[1].split("\n")[0]  # noqa: E731
+    assert fr.evaluate("v('task_auto')") is True and shown(fr, ["taskWhy", "f_task_1", "f_task_2"]) == ["taskWhy"]
+    assert why().split("\n") == ["video editing: <Video 1> is the source video being edited", "keyframe completion: [Shot 2] begins from <Picture 2>",
+                                  "reference generation: <Subject 2> is defined by <Picture 1>", "audio reuse: <Audio 1> is reused"], why()
+    assert summary().startswith("[video editing + keyframe completion + reference generation + audio reuse] The target video is an edited version of <Video 1>. ")
+    assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+    # the reasons follow the references
+    frame.locator("#video1_role").select_option("(unused)")
+    frame.locator("#audio1_role").select_option("weak_reference")
+    assert why().split("\n") == ["keyframe completion: [Shot 2] begins from <Picture 2>", "reference generation: <Subject 2> is defined by <Picture 1>",
+                                  "audio reference: <Audio 1> is referenced, not copied"], why()
+    # off: the picks, from all six, in the order picked
+    frame.locator("#taskCard .tg").click()
+    assert fr.evaluate("v('task_auto')") is False
+    assert shown(fr, ["taskWhy", "f_task_1", "f_task_2"]) == ["f_task_1", "f_task_2"]
+    six = ["video editing", "video continuation", "keyframe completion", "reference generation", "audio reuse", "audio reference"]
+    assert fr.evaluate("[...$('task_1').options].map(o=>o.value)") == six and fr.evaluate("[...$('task_2').options].map(o=>o.value)") == ["(none)"] + six
+    frame.locator("#task_1").select_option("audio reference")
+    frame.locator("#task_2").select_option("keyframe completion")
+    assert summary().startswith("[audio reference + keyframe completion] "), summary()
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["vals"]["task_auto"] is False and node_run(saved)[0] == fr.evaluate("last.plain")
+    # an old state: its picks, the switch off
+    old = json.loads(json.dumps(REFX))
+    del old["wording"]
+    old["vals"].update(task_1="video editing", task_2="(none)", video1_role="structure reference")
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert fr.evaluate("[v('task_auto'),v('task_1'),v('task_2')]") == [False, "video editing", "(none)"]
+    assert summary().startswith("[video editing] The target video shows <Subject 1> and <Subject 2>"), summary()
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save", 1)["state"]  # (a new page: the count starts again)
+    assert saved["vals"]["task_auto"] is False and node_run(saved)[0] == fr.evaluate("last.plain")
+    # the audio rows: the voice only for a reference role, named after the cast; the layer for any file in use
+    frame.locator("#tabs button[data-t=refs]").click()
+    fr.evaluate("setRefCount('audios',1);render()")
+    rows = ["f_audio1_voice_of", "f_audio1_layer"]
+    for role, want in (("fully_copy", ["f_audio1_layer"]), ("reference", rows), ("weak_reference", rows), ("partially_copy", ["f_audio1_layer"])):
+        frame.locator("#audio1_role").select_option(role)
+        assert shown(fr, rows) == want, (role, shown(fr, rows))
+    frame.locator("#audio1_role").select_option("reference")
+    assert fr.evaluate("[...$('audio1_voice_of').options].map(o=>[o.value,o.textContent])") == [["", "(nobody)"], ["1", "Woman"], ["2", "Man"], ["3", "Subject 3 (not set)"]]
+    assert fr.evaluate("[...$('audio1_layer').options].map(o=>o.value)") == ["(not stated)", "ambience and sound effects", "music score"]
+    fr.evaluate("$('s1_l1_who').value='1';$('s1_l1_text').value='Over here.';render()")
+    frame.locator("#audio1_voice_of").select_option("1")
+    frame.locator("#audio1_layer").select_option("ambience and sound effects")
+    plain = fr.evaluate("last.plain")
+    assert "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)." in plain and "<Subject 1> (S1) says in the voice timbre referenced from <Audio 1>, <d>" in plain, plain
+    assert "reference generation + audio reference" not in summary() and summary().endswith(" <Audio 1> is the voice-timbre reference for <Subject 1>."), summary()
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save", 2)["state"]
+    assert node_run(saved)[0] == plain
+    assert [saved["vals"][k] for k in ("audio1_voice_of", "audio1_layer")] == ["1", "ambience and sound effects"]
 
 
 LABELS_REF = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]

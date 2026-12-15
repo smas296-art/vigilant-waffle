@@ -71,8 +71,8 @@ def test_six_sections_layout():
     # nothing to define and nothing kept: N/A, as before
     empty = sections(run(st(subj1_identity=""))[0])
     assert empty["subject_definitions"] == ["N/A"] and empty["retention_analysis"] == ["N/A"], empty
-    # the summary keeps its words in this task
-    assert sections(out)["summary"] == ["[reference generation] A 10.1-second video in 1 shot(s) featuring <Subject 1>, in a cozy cafe."]
+    # the summary: the task types, then what the video shows (Task 18)
+    assert sections(out)["summary"] == ["[reference generation] The target video shows <Subject 1> in a cozy cafe. It runs 10.1 seconds as a single shot."]
     assert sections(out)["overall_soundscape"] == ["N/A"] and sections(out)["non_diegetic_music"] == ["N/A"], out
     # a soundscape and a score of several sentences stay one line each
     full = sections(run(st(silent=False, nomus=False, snd_ambient="steady rain", extra_soundscape="A door creaks. Footsteps fade.",
@@ -375,6 +375,239 @@ def test_no_word_twice_in_a_description():
                  pic1_role="subject definition"), "detailed_description")[1]
     assert "<Subject 1>, the elderly fisherman, walks" in got, got
     assert "elderly elderly" not in run(st("t2va", subj1_identity=fisher, subj1_age="elderly", s1_subj1_here=True))[0]
+
+
+# ---- Task 18: task types, the summary, audio bound to a speaker, audio layers ----
+def summary(s, **kw):
+    return sec(s, "summary", **kw)[0]
+
+
+def prefix(s):
+    return summary(s).split("] ")[0] + "]"
+
+
+SPEAK1 = dict(s1_l1_who="1", s1_l1_text="Hello.")  # the woman speaks
+PIC1 = dict(subj1_source="Picture 1", pic1_role="subject definition")
+
+
+def test_task_types_are_derived():
+    """The bracketed prefix follows what each reference is used for (guide section 3), in the guide's order."""
+    p = lambda **v: prefix(st(**v))  # noqa: E731
+    assert core.TASKS_V2 == ["video editing", "video continuation", "keyframe completion", "reference generation", "audio reuse", "audio reference"]
+    table = [
+        (dict(), "[reference generation]"),  # nothing referenced at all
+        (PIC1, "[reference generation]"),
+        (dict(pic1_role="style reference"), "[reference generation]"),
+        (dict(subj1_source="Picture 2", pic2_role="reference sheet (multi-panel)"), "[reference generation]"),
+        (dict(video1_role="structure reference"), "[reference generation]"),
+        (dict(subj1_source="Video 1", video1_role="structure reference"), "[reference generation]"),
+        (dict(s1_anchor="Picture 1", pic1_role="frame anchor"), "[keyframe completion]"),
+        (dict(video1_role="editing source"), "[video editing]"),
+        (dict(video1_role="continuation source"), "[video continuation]"),
+        (dict(audio1_role="fully_copy"), "[audio reuse]"),
+        (dict(audio1_role="partially_copy"), "[audio reuse]"),
+        (dict(audio1_role="reference"), "[audio reference]"),
+        (dict(audio1_role="weak_reference"), "[audio reference]"),
+        # the guide's examples (section 3 and the complete example of section 7)
+        (dict(video1_role="editing source", video1_soundtrack="fully_copy", **PIC1), "[video editing + reference generation + audio reuse]"),
+        (dict(video1_role="continuation source", s1_anchor="Picture 1", pic1_role="frame anchor"), "[video continuation + keyframe completion]"),
+        (dict(video1_role="editing source", video1_soundtrack="partially_copy"), "[video editing + audio reuse]"),
+        (dict(audio1_role="reference", audio1_voice_of="1", **PIC1, **SPEAK1), "[reference generation + audio reference]"),
+        # continuing a video whose audio only carries on in character (guide 3): audio reference
+        (dict(video1_role="continuation source", video1_soundtrack="reference"), "[video continuation + audio reference]"),
+        # a subject from the very video that is edited or continued, or from the picture a shot begins from, guides nothing more
+        (dict(subj1_source="Video 1", video1_role="editing source"), "[video editing]"),
+        (dict(subj1_source="Video 1", video1_role="continuation source"), "[video continuation]"),
+        (dict(subj1_source="Picture 1", pic1_role="frame anchor", s1_anchor="Picture 1"), "[keyframe completion]"),
+        # ... but a picture that no written shot begins from defines that subject
+        (dict(subj1_source="Picture 1", pic1_role="frame anchor"), "[reference generation]"),
+        # all six, in the guide's order
+        (dict(video1_role="editing source", video2_role="continuation source", s1_anchor="Picture 1", pic1_role="frame anchor",
+              pic2_role="style reference", audio1_role="fully_copy", audio2_role="reference"),
+         "[video editing + video continuation + keyframe completion + reference generation + audio reuse + audio reference]"),
+    ]
+    for vals, want in table:
+        assert p(**vals) == want, (vals, p(**vals), want)
+    # an anchor in a shot that is not written counts for nothing
+    assert prefix(st(shots=1, s2_anchor="Picture 1", pic1_role="frame anchor")) == "[reference generation]"
+    assert prefix(st(shots=2, s2_anchor="Picture 1", pic1_role="frame anchor")) == "[keyframe completion]"
+    # the reasons, for the editor's Task card: one per type, from the first reference that calls for it
+    kw = dict(st(video1_role="editing source", s1_anchor="Picture 2", pic2_role="frame anchor", audio1_role="fully_copy", **PIC1)["vals"])
+    got = core.task_types(kw, [1], 1)
+    assert got == [("video editing", "<Video 1> is the source video being edited"), ("keyframe completion", "[Shot 1] begins from <Picture 2>"),
+                   ("reference generation", "<Subject 1> is defined by <Picture 1>"), ("audio reuse", "<Audio 1> is reused")], got
+    assert core.task_types({}, [], 1) == [("reference generation", "nothing is used as a frame, a source video or an audio track")]
+
+
+def test_manual_task_types_when_auto_is_off():
+    p = lambda **v: prefix(st(task_auto=False, **v))  # noqa: E731
+    assert p(task_1="audio reuse", task_2="keyframe completion", **PIC1) == "[audio reuse + keyframe completion]"  # as picked, in the order picked
+    assert p(task_1="video editing", task_2="(none)") == "[video editing]"
+    assert p(task_1="audio reference", task_2="audio reference") == "[audio reference]"
+    # every one of the six can be picked; a value that is not one of them (a hand-edited state) is the default
+    for t in core.TASKS_V2:
+        assert p(task_1=t) == f"[{t}]"
+    assert p(task_1="banana", task_2="video editing") == "[reference generation + video editing]"
+    assert p(task_1=None, task_2=5) == "[reference generation]"
+    # switched on again: derived
+    assert prefix(st(task_auto=True, task_1="audio reuse", **PIC1)) == "[reference generation]"
+
+
+def test_old_state_keeps_its_task_picks():
+    """A state saved before Task 18 has task_1 and task_2 and no task_auto: it keeps its picks (the upgrade table)."""
+    old = st(task_1="video editing", task_2="audio reuse", **PIC1)
+    assert prefix(old) == "[video editing + audio reuse]"
+    assert prefix(st(task_2="audio reuse", **PIC1)) == "[reference generation + audio reuse]"  # (task_1 then takes its default)
+    assert prefix(st(**PIC1)) == "[reference generation]" and prefix(st(video1_role="editing source")) == "[video editing]"  # none of them: derived
+    up = ui.upgrade_vals
+    assert up({"task_1": "video editing"})["task_auto"] is False and up({"task_2": "(none)"})["task_auto"] is False
+    assert "task_auto" not in up({"s1_weather": "x"}) and up({"task_1": "x", "task_auto": True})["task_auto"] is True
+    assert up({"task_1": "video editing", "task_auto": "yes"})["task_auto"] is False  # (not true or false: as if missing)
+    # wording 1 keeps its prefix exactly
+    assert run(dict(old, wording=None))[0].split("\n")[1].startswith("summary: [video editing + audio reuse] A 10.1-second video")
+
+
+def test_summary_sentences():
+    two = st(subj2_identity=M, s1_time_of_day="at dusk", subj2_source="Picture 1", pic1_role="subject definition")
+    assert summary(two) == ("[reference generation] The target video shows <Subject 1> and <Subject 2> in a cozy cafe, at dusk. "
+                            "It runs 10.1 seconds as a single shot.")
+    assert summary(st(shots=3)) == "[reference generation] The target video shows <Subject 1> in a cozy cafe. It runs 10.1 seconds across 3 shots."
+    assert summary(st(subj1_identity="")) == "[reference generation] The target video shows the scene in a cozy cafe. It runs 10.1 seconds as a single shot."
+    assert summary(st(s1_setting="")) == "[reference generation] The target video shows <Subject 1>. It runs 10.1 seconds as a single shot."
+    assert summary(st(s1_setting="", s1_time_of_day="at dusk")).startswith("[reference generation] The target video shows <Subject 1>, at dusk. ")
+    # someone in no written shot is not shown; someone only heard neither
+    s = st(shots=2, subj2_identity=M, s1_subj2_here=False, s2_subj2_here=False, s1_subj1_here=True, s2_subj1_here=True,
+           s2_l1_who="2", s2_l1_text="Hi.", s2_l1_off=True)
+    assert "The target video shows <Subject 1> in a cozy cafe." in summary(s)
+    assert summary(st(s1_subj1_here=False)).startswith("[reference generation] The target video shows the scene in a cozy cafe.")
+    short = sections(run(st(shots=5), length=5)[0])["summary"][0]
+    assert short.endswith("It runs 0.2 seconds across 3 shots."), short
+    # one sentence per reference role, in the order of the labels
+    full = st(shots=3, subj2_identity=M, subj2_source="Picture 1", pic1_role="subject definition", pic2_role="style reference",
+              pic3_role="frame anchor", pic4_role="frame anchor", s1_anchor="Picture 3", s3_anchor="Picture 3", s2_anchor="Picture 4",
+              video1_role="continuation source", video2_role="structure reference", video1_soundtrack="partially_copy",
+              audio1_role="fully_copy", audio2_role="reference", audio3_role="weak_reference")
+    assert summary(full) == (
+        "[video continuation + keyframe completion + reference generation + audio reuse + audio reference] "
+        "The target video shows <Subject 1> and <Subject 2> in a cozy cafe. It runs 10.1 seconds across 3 shots. "
+        "<Subject 3> sets the visual style. [Shot 1] and [Shot 3] begin from <Picture 3>. [Shot 2] begins from <Picture 4>. "
+        "It continues from the end of <Video 1>. <Video 2> guides the camera movement and pacing. <Audio 1> is partly reused. "
+        "<Audio 2> is reused as the complete audio track. <Audio 3> guides the audio style. <Audio 4> is a loose audio reference."), summary(full)
+    # the summary brings in no label that has no definition line (guide 3)
+    import re
+    for s in (two, full, st(video1_role="editing source", audio1_role="reference", audio1_voice_of="1", **SPEAK1)):
+        got = sections(run(s)[0])
+        defined = {d.split(" is ")[0] for d in got["subject_definitions"]}
+        assert set(re.findall(r"<[A-Z][a-z]+ \d+>", got["summary"][0])) <= defined, (got["summary"], defined)
+
+
+def test_editing_summary_opens_with_the_guide_sentence():
+    s = st(video1_role="editing source", subj1_source="Video 1")
+    assert summary(s) == ("[video editing] The target video is an edited version of <Video 1>. The target video shows <Subject 1> in a cozy cafe. "
+                          "It runs 10.1 seconds as a single shot."), summary(s)
+    two = st(video1_role="editing source", video2_role="editing source")
+    assert summary(two).startswith("[video editing] The target video is an edited version of <Video 1> and <Video 2>. ")
+    assert "edited version" not in summary(st(video1_role="continuation source"))
+
+
+def test_audio_voice_binding():
+    """An audio file used for its voice (guide 2.4, 5.4): bound to a subject who speaks, it is that speaker's timbre reference."""
+    talk = dict(subj2_identity=M, subj2_voice="deep, steady", s1_subj1_here=True, s1_subj2_here=True, audio1_role="reference", audio1_voice_of="2",
+                s1_l1_who="1", s1_l1_text="Hello.", s1_l2_who="2", s1_l2_text="Thank you.", s1_l3_who="2", s1_l3_text="Bye.")
+    got = sections(run(st(**talk))[0])
+    assert got["subject_definitions"][-1] == "<Audio 1> is the voice-timbre reference for <Subject 2> (S2).", got["subject_definitions"]
+    assert got["retention_analysis"] == ["<Audio 1>: reference - its vocal timbre guides the dialogue delivery of <Subject 2> without copying the original signal."]
+    shot = got["detailed_description"][1]
+    assert "<Subject 2> (S2) says in the voice timbre referenced from <Audio 1>, <d>[English] Thank you.</d>" in shot, shot  # (not the dropdown's voice)
+    assert "deep, steady" not in shot and "<Subject 2> (S2) says, <d>[English] Bye.</d>" in shot, shot  # on the first line only
+    assert summary(st(**talk)).endswith(" <Audio 1> is the voice-timbre reference for <Subject 2>."), summary(st(**talk))
+    assert "(S" not in "\n".join(got["retention_analysis"]) and "(S" not in summary(st(**talk))
+    # the speaker number is the one the description gives: the man speaks first here
+    first = dict(talk, s1_l1_who="2", s1_l2_who="1")
+    assert sections(run(st(**first))[0])["subject_definitions"][-1] == "<Audio 1> is the voice-timbre reference for <Subject 2> (S1)."
+    # with an accent
+    acc = sections(run(st(**dict(talk, subj2_accent="British")))[0])["detailed_description"][1]
+    assert "<Subject 2> (S2) says in the voice timbre referenced from <Audio 1> with a British accent, <d>" in acc, acc
+    # a loose voice reference
+    weak = sections(run(st(**dict(talk, audio1_role="weak_reference")))[0])
+    assert weak["subject_definitions"][-1] == "<Audio 1> is a loose voice reference for <Subject 2> (S2)."
+    assert weak["retention_analysis"] == ["<Audio 1>: weak_reference - its voice is only a loose reference for the dialogue delivery of <Subject 2>."]
+    assert "<Subject 2> (S2) says in a voice loosely based on <Audio 1>, <d>" in weak["detailed_description"][1]
+    assert weak["summary"][0].endswith(" <Audio 1> is a loose voice reference for <Subject 2>.")
+    # an off-screen first line has no room for it: it waits for the first line on screen, as the voice does
+    off = sections(run(st(**dict(talk, s1_l2_off=True)))[0])["detailed_description"][1]
+    assert "<Subject 2> (S2) says in an off-screen voiceover, <d>[English] Thank you.</d>" in off and \
+        "<Subject 2> (S2) says in the voice timbre referenced from <Audio 1>, <d>[English] Bye.</d>" in off, off
+    # someone who never speaks: no (Sx), and a note
+    mute = st(**dict(talk, s1_l2_who="1", s1_l3_who="1"))
+    assert sections(run(mute)[0])["subject_definitions"][-1] == "<Audio 1> is the voice-timbre reference for <Subject 2>."
+    assert "<Audio 1> is the voice reference for Subject 2, who has no spoken line." in warns(mute), warns(mute)
+    # a slot with nobody in it: a plain audio reference, and a note
+    nobody = st(**dict(talk, audio1_voice_of="3"))
+    assert sections(run(nobody)[0])["subject_definitions"][-1] == "<Audio 1> is the reference for the target audio's style and rhythm."
+    assert "<Audio 1> is set as the voice of Subject 3, who has no identity, so it is written as a plain audio reference." in warns(nobody)
+    assert "referenced from" not in run(nobody)[0]
+    # a copy role has no voice binding; nor does a soundtrack; a value that is not a slot is nobody
+    for extra in (dict(audio1_role="fully_copy"), dict(audio1_voice_of=""), dict(audio1_voice_of="x"), dict(audio1_voice_of=2), dict(audio1_voice_of=None)):
+        out = run(st(**dict(talk, **extra)))
+        assert "voice-timbre" not in out[0] and "referenced from" not in out[0] and "voice of" not in out[6], (extra, out[0])
+    # two files for one voice: the line names the first
+    two = sections(run(st(**dict(talk, audio2_role="weak_reference", audio2_voice_of="2")))[0])
+    assert two["subject_definitions"][-2:] == ["<Audio 1> is the voice-timbre reference for <Subject 2> (S2).", "<Audio 2> is a loose voice reference for <Subject 2> (S2)."]
+    assert "in the voice timbre referenced from <Audio 1>," in two["detailed_description"][1]
+    # the label numbers as the node does: a soundtrack comes first
+    st_ = sections(run(st(**dict(talk, video1_role="structure reference", video1_soundtrack="reference")))[0])
+    assert st_["subject_definitions"][-1] == "<Audio 2> is the voice-timbre reference for <Subject 2> (S2)." and "referenced from <Audio 2>," in st_["detailed_description"][1]
+    # the base modes have no audio
+    assert run(st("t2va", **talk))[0] == run(st("t2va", **dict(talk, audio1_voice_of="")))[0]
+
+
+def test_audio_layer_sentences():
+    """An audio file can be one layer of the sound (guide 6): ambience and sound effects in overall_soundscape, the score in
+    non_diegetic_music, each saying whether it is copied or only referenced."""
+    snd = lambda **v: sec(st(silent=False, nomus=False, snd_ambient="steady rain", mus_instrumentation="solo piano", **v), "overall_soundscape")[0]  # noqa: E731
+    mus = lambda **v: sec(st(silent=False, nomus=False, snd_ambient="steady rain", mus_instrumentation="solo piano", **v), "non_diegetic_music")[0]  # noqa: E731
+    amb = "ambience and sound effects"
+    assert core.AUDIO_LAYERS == ["(not stated)", amb, "music score"]
+    assert snd() == "Steady rain." and mus() == "Solo piano."
+    assert snd(audio1_role="fully_copy", audio1_layer=amb) == "Steady rain. The copied ambience layer from <Audio 1> continues throughout the target video."
+    assert snd(audio1_role="partially_copy", audio1_layer=amb) == "Steady rain. The copied ambience layer from <Audio 1> continues throughout the target video."
+    assert snd(audio1_role="reference", audio1_layer=amb) == "Steady rain. The ambience and sound effects follow the texture of <Audio 1>."
+    assert snd(audio1_role="weak_reference", audio1_layer=amb) == "Steady rain. The ambience and sound effects follow the texture of <Audio 1>."
+    assert mus(audio1_role="fully_copy", audio1_layer="music score") == "Solo piano. <Audio 1> is directly reused as the complete audience-only score."
+    assert mus(audio1_role="reference", audio1_layer="music score") == "Solo piano. The score follows the style of <Audio 1>."
+    assert snd(audio1_role="fully_copy", audio1_layer="music score") == "Steady rain." and mus(audio1_role="fully_copy", audio1_layer=amb) == "Solo piano."
+    for x in ("(not stated)", "banana", None):
+        assert snd(audio1_role="fully_copy", audio1_layer=x) == "Steady rain." and mus(audio1_role="fully_copy", audio1_layer=x) == "Solo piano."
+    assert snd(audio1_layer=amb) == "Steady rain."  # an unused slot
+    # numbered as the node numbers: a soundtrack first; two files, each its sentence, in label order
+    assert snd(video1_role="editing source", video1_soundtrack="reference", audio1_role="fully_copy", audio1_layer=amb).endswith(" from <Audio 2> continues throughout the target video.")
+    two = snd(audio1_role="reference", audio1_layer=amb, audio2_role="fully_copy", audio2_layer=amb)
+    assert two == ("Steady rain. The ambience and sound effects follow the texture of <Audio 1>. "
+                   "The copied ambience layer from <Audio 2> continues throughout the target video."), two
+    # nothing else in the field: the layer's sentence alone
+    bare = dict(silent=False, nomus=False, snd_ambient="", snd_action_sfx="", snd_human_nonverbal="",
+                mus_instrumentation="", mus_tempo="", mus_rhythm="", mus_dynamics="")
+    assert sec(st(**bare), "overall_soundscape") == ["N/A"] and sec(st(**bare), "non_diegetic_music") == ["N/A"]
+    assert sec(st(audio1_role="fully_copy", audio1_layer=amb, **bare), "overall_soundscape") == ["The copied ambience layer from <Audio 1> continues throughout the target video."]
+    assert sec(st(audio1_role="fully_copy", audio1_layer="music score", **bare), "non_diegetic_music") == ["<Audio 1> is directly reused as the complete audience-only score."]
+    # a silent clip, or no score: not written, with a note
+    s = st(silent=True, nomus=True, audio1_role="fully_copy", audio1_layer=amb, audio2_role="reference", audio2_layer="music score")
+    assert sec(s, "overall_soundscape") == ["N/A"] and sec(s, "non_diegetic_music") == ["N/A"]
+    w = warns(s)
+    assert "<Audio 1> is the ambience layer, but the clip is set to silent, so its sentence is not written." in w, w
+    assert "<Audio 2> is the music score, but the clip has no score, so its sentence is not written." in w, w
+    # the sentence counts toward the four of overall_soundscape
+    four = dict(silent=False, nomus=True, snd_ambient="steady rain", snd_action_sfx="a door creaks", snd_human_nonverbal="a soft sigh",
+                extra_soundscape="A dog barks.")
+    assert sec(st(**four), "overall_soundscape") == ["Steady rain. A door creaks. A soft sigh. A dog barks."]
+    try:
+        run(st(audio1_role="fully_copy", audio1_layer=amb, **four))
+        raise AssertionError("five sentences must stop the run")
+    except ValueError as e:
+        assert "at most 4 sentences" in str(e)
+    # the base modes have no audio files
+    assert run(st("t2va", silent=False, audio1_role="fully_copy", audio1_layer=amb))[0] == run(st("t2va", silent=False))[0]
 
 
 WORDING_1 = ("subject_definitions: <Subject 1>: the woman shown in <Picture 1>. <Subject 2>: a man. <Subject 3>: the visual style shown in <Picture 2>.\n"

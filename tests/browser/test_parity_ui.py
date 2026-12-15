@@ -30,6 +30,7 @@ SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(co
 NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
                      r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <|has the retention marker )"
                      r"|^Shot \d opens on <Picture \d>, but that picture's role isn't \"frame anchor\"\.$"
+                     r"|^<Audio \d> is (the voice reference for|set as the voice of|the ambience layer|the music score)"
                      r"|^\"[^\"]+\" (is for (two|three)( or more)? people, but \d appear together, so it is not written\.$|isn't written)")
 CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
 # hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
@@ -135,7 +136,7 @@ def cast_case(t):
     vals.update(extras_who="", extras_doing=CAST_OPTS["extras_doing"][t % 4], extras_pic=False)
     if t % 3 == 2:
         vals.update(extras_who=CAST_OPTS["extras"][t % 6], extras_pic=t % 6 == 5)
-    vals.update(relation=RELS[t % len(RELS)], formation=FORMS[(t // 3) % len(FORMS)])
+    vals.update(relation=RELS[t % len(RELS)], formation=FORMS[(t // 3) % len(FORMS)], silent=False)
     if mode != "ref2va":
         same = [x for x in range(N) if mode_of(x) == mode]
         m, which = same.index(t) % 6, core.MODES.index(mode)
@@ -201,6 +202,18 @@ def cast_case(t):
             ref_ids = [WM, MN, CH]
             vals.update(subj1_source="Picture 1", subj2_source="Video 1", subj3_source="(none)", subj2_position="on the left" if q % 12 == 10 else "(none)",
                         pic1_role="subject definition")
+        # the task types worked out, or picked by hand in every fifth case (any two of the six, the same one twice now and then);
+        # each audio file's voice (nobody, someone who speaks or not, a slot with no identity) and its layer of the sound, in turn
+        vals.update(task_auto=q % 5 != 4, task_1=core.TASKS_V2[q % 6], task_2=(["(none)"] + core.TASKS_V2)[(q // 2) % 7])
+        for k in (1, 2, 3):
+            vals[f"audio{k}_voice_of"] = (["2", "", "3", "1", "3"] if k == 1 else ["", "", "1", "", "3"])[(q + k) % 5]
+            vals[f"audio{k}_layer"] = core.AUDIO_LAYERS[(q + 2 * k) % 3]
+        first = ["1", "2", "1,2", "3", "1,2,3", "2,3"][(t >> 1) % 6] if t % 2 == 0 else "1"  # who speaks shot 1's first line (setup_js)
+        if (q % 3 == 0 or q % 6 == 5) and "," not in first:  # ... whose voice that line is then written in
+            vals["audio1_voice_of"] = first
+        if q % 4 == 1 and t % 12 != 9:  # a second audio file that is only referenced: nobody's voice, or the third person's
+            vals.update(audio2_role=["reference", "weak_reference"][q // 4 % 2], audio2_voice_of=["", "", "3"][q // 4 % 3])
+        vals["silent"] = q % 7 == 4  # (a layer of a silent clip is not written)
     return {"ids": ids, "ref_ids": ref_ids, "nostyle": nostyle, "vals": vals}
 
 
@@ -245,7 +258,8 @@ def ref_features(sect, vals, slots, written, warns):
     assert [re.match(r"<[A-Za-z]+ \d>", x).group(0) for x in ret if x != "N/A"] == kept, (ret, kept)
     assert all(re.match(r"<(Subject|Picture|Video) \d> \([^)]+\): (fully_preserved|partially_preserved|attribute_transfer|weak_reference) - .+\.$", x)
                or re.match(r"<Audio \d>: (fully_copy|partially_copy|reference|weak_reference) - .+\.$", x) for x in ret if x != "N/A"), ret
-    assert "(S" not in "\n".join(ret + defs)  # speaker numbers belong to the description (Task 18 adds them to an audio definition)
+    # speaker numbers belong to the description, and to the definition of an audio file that is someone's voice (guide 2.4)
+    assert "(S" not in "\n".join(ret) and all("(S" not in d or re.match(r"<Audio \d> is (the voice-timbre|a loose voice) reference for <Subject \d> \(S\d\)\.$", d) for d in defs), defs
     spoke = {j: [i for i in range(1, written + 1) if any(j in ids for _, ids, _ in core.shot_lines(vals, i, slots))] for j in slots}
     for j in from_ref:  # the shot note is where the person is ticked in, of the shots that are written; or where they are heard
         note = ("appears in " + ", ".join(f"[Shot {i}]" for i in here[j]) if here[j] else
@@ -300,6 +314,38 @@ def ref_features(sect, vals, slots, written, warns):
     out["ref: a soundtrack and an audio file"] = bool(audio["soundtrack"]) and bool(audio["audio"])
     for mk in core.RETENTION:
         out["ref: a subject kept as " + mk] = has(rf"^<Subject \d> \((appears in|not in any)[^)]*\): {mk} - ", ret)
+    # the summary (Task 18): the task types, then sentences; it names no label that has no definition line
+    summ = sect["summary"][0]
+    types = summ[1:summ.index("] ")].split(" + ")
+    assert set(re.findall(r"<[A-Z][a-z]+ \d>", summ)) <= {x.split(" is ")[0] for x in defs}, (summ, defs)
+    assert len(set(types)) == len(types) and set(types) <= set(core.TASKS_V2), types
+    if vals["task_auto"]:  # in the guide's order, each there exactly when a reference calls for it
+        roles = [vals[f"video{k}_soundtrack"] for k in audio["soundtrack"]] + [vals[f"audio{a}_role"] for a in audio["audio"]]
+        assert types == sorted(types, key=core.TASKS_V2.index), types
+        assert ("video editing" in types) == ("editing source" in [vals[f"video{k}_role"] for k in videos]), types
+        assert ("video continuation" in types) == ("continuation source" in [vals[f"video{k}_role"] for k in videos]), types
+        assert ("keyframe completion" in types) == bool(anchors), types
+        assert ("audio reuse" in types) == any(r in core.COPY_ROLES for r in roles) and ("audio reference" in types) == any(r not in core.COPY_ROLES for r in roles), types
+        assert types == [t for t, _ in core.task_types(vals, slots, written)], types
+    else:  # the two picks, in the order picked
+        assert types == list(dict.fromkeys(x for x in (vals["task_1"], vals["task_2"]) if x in core.TASKS_V2)), (types, vals["task_1"], vals["task_2"])
+    assert ("The target video is an edited version of <Video " in summ) == ("editing source" in [vals[f"video{k}_role"] for k in videos]), summ
+    assert re.search(r"It runs \d+\.\d seconds (as a single shot|across \d shots)\.", summ) and ((" as a single shot." in summ) == (written == 1)), summ
+    for t in core.TASKS_V2:
+        out["ref: task type " + t] = t in types
+    out.update({"ref: task types worked out": vals["task_auto"] and len(types) >= 2, "ref: task types picked by hand": not vals["task_auto"],
+                "ref: the edited-version sentence": "is an edited version of <Video" in summ,
+                "ref: an audio file bound to a speaker": has(r"^<Audio \d> is the voice-timbre reference for <Subject \d> \(S\d\)\.$", defs)
+                and has(r"^<Audio \d>: reference - its vocal timbre guides the dialogue delivery of <Subject \d> ", ret),
+                "ref: a loose voice reference": has(r"^<Audio \d> is a loose voice reference for <Subject \d>", defs),
+                "ref: a line in the referenced voice timbre": has(r"<Subject \d> \(S\d\) [a-z ]+ in the voice timbre referenced from <Audio \d>( with an? [A-Za-z ]+ accent)?, <d>", shots),
+                "ref: a line in a voice loosely based on an audio file": has(r"<Subject \d> \(S\d\) [a-z ]+ in a voice loosely based on <Audio \d>", shots),
+                "ref: a voice for someone with no line": any(w.endswith("who has no spoken line.") for w in warns),
+                "ref: a voice set for a slot with no identity": any(w.endswith("so it is written as a plain audio reference.") for w in warns),
+                "ref: an ambience layer": "<Audio " in sect["overall_soundscape"][0],
+                "ref: a score layer": "<Audio " in sect["non_diegetic_music"][0],
+                "ref: a layer that is not written": any(w.endswith("so its sentence is not written.") for w in warns),
+                "ref: a summary sentence for an audio label": bool(re.search(r"<Audio \d> (is reused as|is partly|guides the audio|is a loose audio|is the voice-timbre|is a loose voice)", summ))})
     out.update({
         "ref: mixed retention markers": len({vals[f"subj{j}_retention"] for j in from_ref}) >= 2,
         "ref: a subject in two or more shots": has(r"^<Subject \d> \(appears in \[Shot \d\], \[Shot \d\]", ret),
@@ -616,6 +662,40 @@ def test_ref_functions_match_the_node(page, base):
     fr.evaluate("$('matchType').checked=true")
 
 
+def test_task_types_and_audio_match_the_node(page, base):
+    """Task 18, function by function: the task types and their reasons, the voices bound to speakers and the layers of the
+    sound, on random reference setups, against h3_core's of the same name."""
+    import random
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    rnd = random.Random(18)
+    assert fr.evaluate("[TASKS_V2,AUDIO_LAYERS,AUDIO_SUMMARY,VOICE_REF]") == [core.TASKS_V2, core.AUDIO_LAYERS, core.AUDIO_SUMMARY, {k: list(x) for k, x in core.VOICE_REF.items()}]
+    assert fr.evaluate("LAYER_LINES") == {f"{a}|{str(b).lower()}": x for (a, b), x in core.LAYER_LINES.items()}
+    pools = {"pic{}_role": (range(1, 10), core.PIC_ROLES), "video{}_role": ((1, 2, 3), core.VIDEO_ROLES), "video{}_soundtrack": ((1, 2, 3), core.SOUNDTRACK),
+             "audio{}_role": ((1, 2, 3), core.AUDIO_ROLES), "audio{}_voice_of": ((1, 2, 3), ["", "1", "2", "3"]), "audio{}_layer": ((1, 2, 3), core.AUDIO_LAYERS),
+             "s{}_anchor": (range(1, 6), core.PICS[:5]), "subj{}_source": ((1, 2, 3), core.SOURCES)}
+    seen, kinds = set(), set()
+    for q in range(80):
+        vals = {k.format(n): (pool[0] if rnd.random() < 0.5 else rnd.choice(pool)) for k, (ns, pool) in pools.items() for n in ns}
+        vals.update({f"subj{j}_identity": rnd.choice(["", WM, MN]) for j in (1, 2, 3)})
+        fr.evaluate("""vals=>{for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}""", vals)
+        kw = fr.evaluate("getState().vals")
+        assert {k: kw[k] for k in vals} == vals
+        slots = [j for j in (1, 2, 3) if kw[f"subj{j}_identity"]]
+        for n in (1, 2, 5):
+            got = fr.evaluate("([s,n])=>taskTypes(s,n)", [slots, n])
+            assert got == [list(x) for x in core.task_types(kw, slots, n)], (q, n, kw, got)
+            seen |= {t for t, _ in got}
+            kinds |= {why.split("> ")[-1].split(" <")[0] if "<" in why else why for _, why in got}
+        assert fr.evaluate("s=>timbres(s)", slots) == {str(j): x for j, x in core.timbres(kw, slots).items()}, q
+        for silent, nomus in ((False, False), (True, False), (False, True)):
+            got = fr.evaluate("([a,b])=>{const W=[];return[audioLayers(a,b,W),W.map(w=>w[1])]}", [silent, nomus])
+            notes = []
+            want = core.audio_layers(kw, silent, nomus, notes)
+            assert got == [[list(want[0]), list(want[1])], [m for _, m in notes]], (q, silent, nomus, got, want, notes)
+    assert seen == set(core.TASKS_V2), seen
+    assert len(kinds) >= 10, kinds
+
+
 def test_preview_equals_queued_prompt(page, base):
     frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
     bad, seen, graphed = 0, {}, 0
@@ -717,6 +797,7 @@ def test_preview_equals_queued_prompt(page, base):
         L = LOOKS.get(lk)
         assert vals["look"] == lk and vals["lookDice"] is True, (t, vals["look"])
         music = "non_diegetic_music: " + sect["non_diegetic_music"][0] if sect else next(x for x in preview.split("\n") if x.startswith("non_diegetic_music: "))
+        music = re.sub(r" (The score follows the style of <Audio \d>|<Audio \d> is directly reused as the complete audience-only score)\.", "", music)  # (an audio file's layer)
         if look_led(t):
             assert vals["s1_style"] == (AS_PIC if pic else L["style"][0]), (t, vals["s1_style"])
             for i in range(1, 6):

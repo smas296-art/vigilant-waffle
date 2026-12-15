@@ -1065,7 +1065,9 @@ const VID=["(unused)","editing source","continuation source","structure referenc
 const SOUNDTRACK=["(none)","fully_copy","partially_copy","reference","weak_reference"];
 /* Several people in one clip (h3_core: POSITIONS, TARGETS, FRAME_PICS). */
 const POSITIONS=["(none)","on the left","on the right","in the center","in the foreground","in the background"],TARGETS=["(auto)","Subject 1","Subject 2","Subject 3"],FRAME_PICS={i2va:[1],l2va:[1],fl2va:[1,2]};
-const TASKS=["reference generation","video editing","video continuation","audio reuse"];
+/* the guide's six task types (ref-en.txt section 3), in the order the summary prints them; which layer of the sound an audio file is (guide 6) */
+const TASKS_V2=["video editing","video continuation","keyframe completion","reference generation","audio reuse","audio reference"];
+const AUDIO_LAYERS=["(not stated)","ambience and sound effects","music score"];
 const SRC=PICS.concat(upto(NV,k=>"Video "+k));
 const LENS=[[124,"5s"],[243,"10s"],[362,"15s"],[481,"20s"]];
 const MODES=[["t2va","Text only"],["i2va","First frame"],["fl2va","First + last"],["l2va","Last frame"],["ref2va","Full reference"]];
@@ -1338,13 +1340,14 @@ function shotLines(i,slots,W=[]){const out=[];
 function speakerNumbers(shots,slots){const nums={};let n=0;for(const i of range(shots))for(const l of shotLines(i,slots))for(const j of l.ids)if(!nums[j])nums[j]=++n;return nums}
 /* h3_core.line_sentence: one spoken line in the guide's format; names and nums ascend by speaker number */
 /* h3_core.voice_phrase: how a speaker sounds, on their first line; either part may be missing */
-const voicePhrase=(voice,accent,ref)=>{const acc=accent?art(accent+" accent"):"",vc=voice?art(voice+" voice"):"";  // "an elderly, gravelly voice"
+const voicePhrase=(voice,accent,ref,timbre="")=>{const acc=accent?art(accent+" accent"):"",vc=voice?art(voice+" voice"):"";  // "an elderly, gravelly voice"
+  if(timbre)return timbre+(acc?` with ${acc}`:"");  // an audio file bound to the speaker takes the voice's place (Full reference)
   if(ref)return[vc?`in ${vc}`:"",acc?`with ${acc}`:""].filter(Boolean).join(" ");
   return vc?`with ${vc}`+(acc?` and ${acc}`:""):acc?`with ${acc}`:""};
-function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
+function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent="",timbre=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
   if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"}, ${tag}`;
     if(off&&lips)t+=" while their lips remain completely closed.";return cap(t)}
-  const nm=names[0],vp=voicePhrase(voice,accent,ref);
+  const nm=names[0],vp=voicePhrase(voice,accent,ref,timbre);
   if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(vp?" "+vp:"")}, ${tag}`;
   else t=`${nm}${vp?" "+vp:""} ${sx} ${off?"says in an off-screen voiceover":verb}: ${tag}`;
   if(off&&lips)t+=` while ${nm}'s lips remain completely closed.`;return cap(t)}
@@ -1607,6 +1610,51 @@ const REF_LOOSE={attribute_transfer:"taking selected attributes from {src}",weak
 const retentionOf=j=>{const m=v(`subj${j}_retention`);return RET.includes(m)?m:"fully_preserved"};
 const AUDIO_LINES={fully_copy:"{a} is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of {a} are reused within the target audio track.",
   reference:"{a} guides the style and rhythm of the target audio.",weak_reference:"{a} is only a loose reference for the target audio."};
+/* what the summary says of each audio label, by its role (a soundtrack's or an audio file's) */
+const AUDIO_SUMMARY={fully_copy:"{a} is reused as the complete audio track.",partially_copy:"{a} is partly reused.",
+  reference:"{a} guides the audio style.",weak_reference:"{a} is a loose audio reference."};
+/* an audio file bound to a speaker (guide 2.4, 4.2, 5.4), by its role: [definition, retention line, summary, the phrase of their first line] */
+const VOICE_REF={reference:["{a} is the voice-timbre reference for {s}{sx}.","{a}: reference - its vocal timbre guides the dialogue delivery of {s} without copying the original signal.",
+    "{a} is the voice-timbre reference for {s}.","in the voice timbre referenced from {a}"],
+  weak_reference:["{a} is a loose voice reference for {s}{sx}.","{a}: weak_reference - its voice is only a loose reference for the dialogue delivery of {s}.",
+    "{a} is a loose voice reference for {s}.","in a voice loosely based on {a}"]};
+/* an audio file as one layer of the sound (guide 6): [layer, copied] -> the sentence added to that field */
+const LAYER_LINES={"ambience and sound effects|true":"The copied ambience layer from {a} continues throughout the target video.",
+  "ambience and sound effects|false":"The ambience and sound effects follow the texture of {a}.",
+  "music score|true":"{a} is directly reused as the complete audience-only score.","music score|false":"The score follows the style of {a}."};
+/* h3_core.voice_of: the subject slot audio file a is the voice of; 0 for none, or when its role is not a reference role */
+const voiceOf=a=>{const x=v(`audio${a}_voice_of`);return has(VOICE_REF,v(`audio${a}_role`))&&/^[1-9]$/.test(x)?+x:0};
+/* h3_core.timbres: {subject slot: the phrase of their first line} for each speaker an audio file is bound to (the lowest label wins) */
+function timbres(slots){const out={},L=refLabels();
+  for(const[a,j]of Object.entries(L.au)){const who=voiceOf(a);if(slots.includes(who)&&!has(out,who))out[who]=subst(VOICE_REF[v(`audio${a}_role`)][3],{a:`<Audio ${j}>`})}
+  return out}
+/* h3_core.task_types: the task types (guide section 3) -> [[type, why]] in TASKS_V2 order; why: the first reference that calls for it.
+   A picture is keyframe completion when a written shot begins from it; a subject from that picture, or from the video being edited or
+   continued, adds nothing more. Nothing referenced at all: reference generation. */
+function taskTypes(slots,n){const found={},add=(t,why)=>{if(!has(found,t))found[t]=why},L=refLabels(),lab={};slots.forEach((j,k)=>lab[j]=k+1);
+  const vrole=k=>v(`video${k}_role`);
+  for(const k of range(NV)){if(vrole(k)==="editing source")add("video editing",`<Video ${k}> is the source video being edited`);
+    else if(vrole(k)==="continuation source")add("video continuation",`<Video ${k}> is the source video being continued`)}
+  const anchors=new Set();
+  for(const i of range(n)){const a=v(`s${i}_anchor`);if(a.startsWith("Picture")){anchors.add(+a.split(" ")[1]);add("keyframe completion",`[Shot ${i}] begins from <${a}>`)}}
+  for(const j of slots){const src=v(`subj${j}_source`);if(!(src.startsWith("Picture")||src.startsWith("Video")))continue;const m=+src.split(" ")[1];
+    if(src.startsWith("Picture")?anchors.has(m):["editing source","continuation source"].includes(vrole(m)))continue;
+    add("reference generation",`<Subject ${lab[j]}> is defined by <${src}>`)}
+  for(const p of range(NP)){const r=v(`pic${p}_role`);if(r==="style reference")add("reference generation",`<Picture ${p}> sets the visual style`);
+    else if(r.startsWith("reference sheet"))add("reference generation",`<Picture ${p}> is a reference sheet`)}
+  for(const k of range(NV))if(vrole(k)==="structure reference")add("reference generation",`<Video ${k}> guides the camera movement and pacing`);
+  const roles=Object.entries(L.st).map(([k,j])=>[j,v(`video${k}_soundtrack`)]).concat(Object.entries(L.au).map(([a,j])=>[j,v(`audio${a}_role`)]));
+  for(const[j,r]of roles){if(COPY_ROLES.includes(r))add("audio reuse",`<Audio ${j}> is reused`);else add("audio reference",`<Audio ${j}> is referenced, not copied`)}
+  const out=TASKS_V2.filter(t=>has(found,t)).map(t=>[t,found[t]]);
+  return out.length?out:[["reference generation","nothing is used as a frame, a source video or an audio track"]]}
+/* h3_core.audio_layers: the sentences an audio file adds as a layer of the sound -> [soundscape, music]. A layer of a silent clip, or a
+   score in a clip with none, is not written, with a note. */
+function audioLayers(silent,nomus,W){const snd=[],mus=[];
+  for(const[a,j]of Object.entries(refLabels().au)){const layer=v(`audio${a}_layer`),l=`<Audio ${j}>`;if(!AUDIO_LAYERS.slice(1).includes(layer))continue;
+    if(layer===AUDIO_LAYERS[1]&&silent)W.push(["audio",`${l} is the ambience layer, but the clip is set to silent, so its sentence is not written.`]);
+    else if(layer===AUDIO_LAYERS[2]&&nomus)W.push(["audio",`${l} is the music score, but the clip has no score, so its sentence is not written.`]);
+    else(layer===AUDIO_LAYERS[1]?snd:mus).push(subst(LAYER_LINES[layer+"|"+COPY_ROLES.includes(v(`audio${a}_role`))],{a:l}))}
+  return[snd,mus]}
 const explain=(marker,label,src)=>({fully_preserved:`${label} keeps the look defined by ${src} exactly as it appears.`,
   partially_preserved:`${label} keeps its identity and key features from ${src}, while other details may change.`,
   attribute_transfer:`selected attributes from ${src} are transferred onto ${label}.`,weak_reference:`${src} is only a loose reference for ${label}.`})[marker];
@@ -2186,8 +2234,10 @@ function build(){
     h("div",{class:"hint",id:"vidTrim",hidden:true}));vc.id="vidCard";
   const ac=card("Audio files",[],h("div",{class:"hint",id:"audNone",style:"margin-top:0"},"No audio files plugged in. Raise Audio files above to add one (Load Audio)."),
     ...range(NA).map(a=>h("div",{class:"rrow",id:"audRow"+a},h("div",{class:"rh"},h("b",{id:"audLab"+a}),h("span",{class:"sock"},`ref_audio_${a-1}`)),
-      h("div",{class:"grid"},sel(`audio${a}_role`,AUD,"retention")))));ac.id="audCard";
-  const tk=card("Task type",[],h("div",{class:"grid"},sel("task_1",TASKS,"task"),sel("task_2",["(none)"].concat(TASKS),"combined with")),h("div",{class:"hint"},"Becomes the bracketed prefix of the summary line."));tk.id="taskCard";
+      h("div",{class:"grid"},sel(`audio${a}_role`,AUD,"retention"),voiceSel(a),sel(`audio${a}_layer`,AUDIO_LAYERS,"layer of the sound")))));ac.id="audCard";
+  const tk=card("Task type",[],tog("task_auto","Work the task types out from the references",true),h("div",{class:"hint",id:"taskWhy",style:"white-space:pre-line"}),
+    h("div",{class:"grid",id:"taskPick"},sel("task_1",TASKS_V2,"task",{def:"reference generation"}),sel("task_2",["(none)"].concat(TASKS_V2),"combined with")),
+    h("div",{class:"hint"},"Becomes the bracketed prefix of the summary line."));tk.id="taskCard";
   pr.append(cc,pg,vc,ac,tk,h("div",{class:"hint",id:"refFoot"},"Previews stay in this browser. In ComfyUI, wire the real images into the model nodes; this builder only writes the labels."));
   /* cast & stage: a strip of cards, one per subject in use (paintCast), and one editor, for the card that is selected. Each field
      is the select it always was, with the same id, under a row of chips: the saved state, the dice, presets and undo read the
@@ -2290,6 +2340,9 @@ function use768(){$("shape").value="1:1";$("tier").value="native";render();toast
 const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
 let seenShots=1;  // the most shots in use since the state was loaded (setState); not saved
 let lineN={};  // rows shown per shot; counted from the lines on load like the reference counts, not saved
+/* an audio file's voice: "" (nobody) or a subject slot; named in render(), as a line's speaker is */
+function voiceSel(a){const f=sel(`audio${a}_voice_of`,[""].concat(range(cfg.subjects.max_subjects).map(String)),"voice of");
+  f.querySelectorAll("option").forEach(o=>o.dataset.who="1");return f}
 function lineRow(i,k){const p=`s${i}_l${k}_`,who=sel(p+"who",[""].concat(whoValues(cfg.subjects.max_subjects)),"speaker");
   who.querySelectorAll("option").forEach(o=>o.dataset.who="1");  // named in render(); a value from elsewhere keeps its own label
   const text=txt(p+"text",`line ${k}, word for word`,true);text.classList.add("lt");
@@ -2426,7 +2479,7 @@ function compose(frames=real().frames){
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Cast & stage tab."]);
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
-  const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots);let lastc=0,style1="";
+  const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots),timbre=ref?timbres(slots):{};let lastc=0,style1="";
   const marks=[],mark=(t,j)=>{marks.push([t,j]);return t};  // each mention of a subject, for the colours of the preview; changes no text
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     short=j=>short2(j,slots),fresh=new Set();  // fresh: named by a picture's group sentence, their own first sentence still to come
@@ -2492,18 +2545,20 @@ function compose(frames=real().frames){
     for(const{k,ids:raw,text}of shotLines(i,slots,W)){
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
-      let voice="",accent="";
-      if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent")}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
-      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent))}
+      let voice="",accent="",tb="";
+      if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent");tb=timbre[ids[0]]||""}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
+      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
   if(!grouped)for(const[kind,x]of groupWords())if(x)W.push(["subjects",stage.notes[kind]=unwrittenNote(kind,x,0,ref)]);  // never left out without a word
-  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
+  const[laySnd,layMus]=ref?audioLayers(v("silent"),v("nomus"),W):[[],[]];  // an audio file's layer (Full reference)
+  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());ss.push(...laySnd);if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
   checkText("Extra soundscape",v("exsnd"),W,"audio");
-  let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
-  const blocks=[];let plain,desc=shots.join(" ");
+  let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A";
+    if(layMus.length)mus=(mus==="N/A"?[]:[mus]).concat(layMus).join(" ")}
+  const blocks=[];let plain,desc=shots.join(" "),tasks=[];
   if(!ref){
     const hv=cfg.headers_v2,hd=(hv&&typeof hv==="object"&&!Array.isArray(hv)?hv:HEADERS_V2)[mode];  // an older options file has no headers_v2
     if(mode!=="t2va"&&hd)blocks.push({k:"alignment line",t:subst(hd,{last_shot:n,end_time:dur.toFixed(2)}),raw:true});
@@ -2513,7 +2568,7 @@ function compose(frames=real().frames){
     /* h3_core.ref_sections: MiniMax's layout (ref-en.txt): each label on its own line, its content below it, a blank line between
        sections; one definition and one retention line per label. The order of both: the cast, the style pictures, the frame
        pictures, the videos, the audio (as the reference node numbers it). */
-    const defs=[],ret=[],role=p=>v(`pic${p}_role`),styles=[],audio=[];
+    const defs=[],ret=[],role=p=>v(`pic${p}_role`),styles=[],audio=[],sums=[];  // sums: the summary's sentences of each role
     const said={};for(const i of range(n))said[i]=shotLines(i,slots);
     for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),here=range(n).filter(i=>v(`s${i}_subj${j}_here`)),
         spoke=range(n).filter(i=>said[i].some(x=>x.ids.includes(j))),  // heard, if not seen
@@ -2525,28 +2580,41 @@ function compose(frames=real().frames){
         if(isPic?role(num)==="(unused)":!inUse(`video${num}_role`))W.push(["refs",`${l} comes from <${src}>, but that ${isPic?"picture":"video"}'s role is still "unused".`])}
       if(!here.length&&!spoke.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
     for(const p of range(NP))if(role(p)==="style reference"){const l=`<Subject ${slots.length+styles.length+1}>`;styles.push(l);
-      defs.push(`${l} is the visual style shown in <Picture ${p}>.`);ret.push(`${l} (visual style): attribute_transfer - ${explain("attribute_transfer",l,`<Picture ${p}>`)}`)}
+      defs.push(`${l} is the visual style shown in <Picture ${p}>.`);sums.push(`${l} sets the visual style.`);ret.push(`${l} (visual style): attribute_transfer - ${explain("attribute_transfer",l,`<Picture ${p}>`)}`)}
     for(const p of range(NP)){const opens=range(n).filter(i=>v(`s${i}_anchor`)===`Picture ${p}`).map(i=>`[Shot ${i}]`);  // a picture that a shot begins from gets a line of its own (guide 2.2)
-      if(opens.length){defs.push(`<Picture ${p}> is the first frame of ${listing(opens)}.`);
+      if(opens.length){defs.push(`<Picture ${p}> is the first frame of ${listing(opens)}.`);sums.push(`${listing(opens)} ${opens.length===1?"begins":"begin"} from <Picture ${p}>.`);
         ret.push(`<Picture ${p}> (${opens.map(x=>x+" first frame").join(", ")}): fully_preserved - `+(opens.length===1?"the shot opens on this frame.":"each of these shots opens on this frame."))}}
     const L=refLabels();
     for(const k of range(NV)){const r=v(`video${k}_role`),st=v(`video${k}_soundtrack`);
       if(r==="(unused)"){if(st!=="(none)")W.push(["refs",`<Video ${k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored.`]);continue}
       const[isA,note,mk]=has(REF_VIDEO,r)?REF_VIDEO[r]:[`the ${r} for the target video`,r,"partially_preserved"];  // (migrate() makes a role that is not one of the three "(unused)")
       defs.push(`<Video ${k}> is ${isA}.`);ret.push(`<Video ${k}> (${note}): ${mk} - serves as the ${r} for the target video.`);
+      sums.push({"continuation source":`It continues from the end of <Video ${k}>.`,"structure reference":`<Video ${k}> guides the camera movement and pacing.`}[r]||"");
       if(L.st[k]){const a=`<Audio ${L.st[k]}>`;
         audio.push([`${a} is the synchronized audio track of <Video ${k}> and is ${COPY_ROLES.includes(st)?"reused in":"referenced for"} the target video.`,
-          `${a}: ${st} - `+subst(AUDIO_LINES[st],{a:`${a} (the soundtrack of <Video ${k}>)`})])}}
-    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);audio.push([`<Audio ${j}> is ${REF_AUDIO[r]}.`,`<Audio ${j}>: ${r} - `+subst(AUDIO_LINES[r],{a:`<Audio ${j}>`})])}
-    for(const[d,r]of audio){defs.push(d);ret.push(r)}
+          `${a}: ${st} - `+subst(AUDIO_LINES[st],{a:`${a} (the soundtrack of <Video ${k}>)`}),subst(AUDIO_SUMMARY[st],{a})])}}
+    for(const[n_,j]of Object.entries(L.au)){const r=v(`audio${n_}_role`),a=`<Audio ${j}>`,who=voiceOf(n_);
+      if(slots.includes(who)){const x={a,s:`<Subject ${lab[who]}>`,sx:nums[who]?` (S${nums[who]})`:""};  // bound to a speaker (guide 2.4): (Sn) only for someone who speaks
+        audio.push(VOICE_REF[r].slice(0,3).map(t=>subst(t,x)));
+        if(!nums[who])W.push(["refs",`${a} is the voice reference for Subject ${who}, who has no spoken line.`]);continue}
+      if(who)W.push(["refs",`${a} is set as the voice of Subject ${who}, who has no identity, so it is written as a plain audio reference.`]);
+      audio.push([`${a} is ${REF_AUDIO[r]}.`,`${a}: ${r} - `+subst(AUDIO_LINES[r],{a}),subst(AUDIO_SUMMARY[r],{a})])}
+    for(const[d,r,x]of audio){defs.push(d);ret.push(r);sums.push(x)}
     for(const g of gapNotes())W.push(["refs",g]);
-    const tasks=[...new Set([v("task_1"),v("task_2")].filter(x=>x&&!x.startsWith("(")))];
-    const e1=[v("s1_setting")===AS_PIC?"":v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");
+    /* the summary: the task types (derived, guide 3; off: the two picks, in the order picked), what the video shows, how long it runs,
+       then a sentence per reference role in label order. It names no label that has no definition line. */
+    tasks=taskTypes(slots,n);
+    const picks=v("task_auto")?tasks.map(x=>x[0]):[...new Set([v("task_1"),v("task_2")].filter(x=>TASKS_V2.includes(x)))];
+    const place1=v("s1_setting")===AS_PIC?"":v("s1_setting"),tod1=v("s1_time_of_day"),shown=slots.filter(j=>range(n).some(i=>v(`s${i}_subj${j}_here`))).map(j=>`<Subject ${lab[j]}>`),
+      edited=range(NV).filter(k=>v(`video${k}_role`)==="editing source").map(k=>`<Video ${k}>`);
+    const summ=[`[${(picks.length?picks:[TASKS_V2[3]]).join(" + ")}]`,edited.length?`The target video is an edited version of ${listing(edited)}.`:"",
+      `The target video shows ${listing(shown)||"the scene"}`+(place1?" "+place1:"")+(tod1?", "+tod1:"")+".",
+      `It runs ${dur.toFixed(1)} seconds `+(n===1?"as a single shot.":`across ${n} shots.`),...sums].filter(Boolean).join(" ");
     desc=[styleOpening(style1,styles),...shots].filter(Boolean).join("\n");
-    blocks.push({k:"subject_definitions",t:defs.join("\n")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join("\n")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
+    blocks.push({k:"subject_definitions",t:defs.join("\n")||"N/A"},{k:"summary",t:summ},{k:"retention_analysis",t:ret.join("\n")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+":\n"+b.t).join("\n\n");
   }
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage};
+  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage,tasks};
 }
 
 /* ---------- painting ---------- */
@@ -2604,13 +2672,15 @@ function render(){
   $("picGrid").hidden=!ref&&!u.length;$("refFoot").hidden=!ref&&!u.length;
   for(const k of range(NV)){$("vidRow"+k).hidden=k>refs.videos;const st=v(`video${k}_soundtrack`);
     $("vidSock"+k).textContent=`ref_video_${k-1} \u00b7 `+(!inUse(`video${k}_role`)?"unused":L.st[k]?`ref_video_audio_${k-1} \u2192 <Audio ${L.st[k]}>`:st==="(none)"?`leave ref_video_audio_${k-1} empty`:"")}
-  for(const a of range(NA)){$("audRow"+a).hidden=a>refs.audios;$("audLab"+a).textContent=`<Audio ${L.au[a]||L.next(a)}>`}
+  for(const a of range(NA)){$("audRow"+a).hidden=a>refs.audios;$("audLab"+a).textContent=`<Audio ${L.au[a]||L.next(a)}>`;
+    $(`f_audio${a}_voice_of`).hidden=!has(VOICE_REF,v(`audio${a}_role`));$(`f_audio${a}_layer`).hidden=!inUse(`audio${a}_role`)}  // a voice for a reference role only
   $("vidNone").hidden=refs.videos>0;$("audNone").hidden=refs.audios>0;
   $("vidTrim").hidden=refs.videos<1;$("vidTrim").textContent=`ComfyUI uses only the first ${rdur.toFixed(2)} s of each reference video (the clip length), cut down to 17k+5 frames.`;
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=composePlaced();last=r;paintOutput(r);
+  $("taskPick").hidden=!!v("task_auto");$("taskWhy").hidden=!v("task_auto");$("taskWhy").textContent=r.ref?r.tasks.map(([t,why])=>`${t}: ${why}`).join("\n"):"";
   paintCast(r);paintStage(r);paintExtras();paintDice();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */
@@ -2797,6 +2867,9 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
     if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
   for(const k of["shape","tier","draft","refsize","look"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
   if("lookDice" in vals&&typeof vals.lookDice!=="boolean")delete vals.lookDice;  // h3_core: the switch is on unless it is false
+  /* the task picks of a state saved before the task types were derived: kept, the switch off (a switch that is not true or false: as if missing) */
+  if("task_auto" in vals&&typeof vals.task_auto!=="boolean")delete vals.task_auto;
+  if(!("task_auto" in vals)&&("task_1" in s.vals||"task_2" in s.vals))vals.task_auto=false;
   const own=(s.ui&&+s.ui.len)||ui.len;
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
@@ -2806,16 +2879,18 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   return{...s,vals}}
 /* h3_ui.choice_ok: false for a reference field whose value is not one it can hold (a hand-edited state): a subject's source, a
    picture's, video's or audio slot's role, a soundtrack or a frame anchor that is not one of its list, a retention marker that is
-   not text. migrate() drops it, so it takes the default ("(none)" or "(unused)"), as in the node. */
-function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor))$/.exec(k);
+   not text; a task pick that is not one of the six, an audio file's layer that is not one of its list, a voice that is not "" or a
+   slot number. migrate() drops it, so it takes the default ("(none)", "(unused)", "(not stated)" or ""), as in the node. */
+function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor)|audio[0-9]+_(layer|voice_of)|(task_1|task_2))$/.exec(k);
   if(!m)return true;if(typeof x!=="string")return false;
-  const list=m[2]?{pic:PIC_ROLES,video:VID,audio:AUD}[m[2]]:{source:SRC,retention:null,soundtrack:SOUNDTRACK,anchor:PICS}[m[1]||m[3]||m[4]];
+  const kind=m[1]||m[3]||m[4]||m[5]||m[6];if(kind==="voice_of")return/^[1-9]?$/.test(x);
+  const list=m[2]?{pic:PIC_ROLES,video:VID,audio:AUD}[m[2]]:{source:SRC,retention:null,soundtrack:SOUNDTRACK,anchor:PICS,layer:AUDIO_LAYERS,task_1:TASKS_V2,task_2:["(none)"].concat(TASKS_V2)}[kind];
   return!list||list.includes(x)}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
-    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$/.test(k))stale.set(k,x)}  // a line's speaker and verb are not options-file values; the line's own note covers them
+    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
     e.value=x};
   /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */
   for(const[k,x]of Object.entries(FRESH))if(!(k in s.vals))set(k,x);

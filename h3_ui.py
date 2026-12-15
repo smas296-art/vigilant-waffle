@@ -87,9 +87,13 @@ TYPED_RE = re.compile(r"^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_
 # reference fields that hold one of a fixed list (the classic node's own): a hand-edited value that is not one of the list is
 # dropped, so it takes the default ("(none)" or "(unused)"), as the editor's migrate() does. A retention marker that is not
 # text too; one that is text but not one of the four is read as fully_preserved, with a note (h3_core.retention_of).
-CHOICES = {"source": core.SOURCES, "retention": None, "role": None, "soundtrack": core.SOUNDTRACK, "anchor": core.PICS}
-CHOICE_RE = re.compile(r"^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor))$")
+# So are the task picks, an audio file's layer, and the subject an audio file is the voice of ("" or a slot number).
+CHOICES = {"source": core.SOURCES, "retention": None, "role": None, "soundtrack": core.SOUNDTRACK, "anchor": core.PICS,
+           "layer": core.AUDIO_LAYERS, "task_1": core.TASKS_V2, "task_2": ["(none)"] + core.TASKS_V2}
+CHOICE_RE = re.compile(r"^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor)"
+                       r"|audio[0-9]+_(layer|voice_of)|(task_1|task_2))$")
 ROLES = {"pic": core.PIC_ROLES, "video": core.VIDEO_ROLES, "audio": core.AUDIO_ROLES}
+VOICE_OF_RE = re.compile(r"[1-9]?")
 
 
 def choice_ok(k, x):
@@ -99,7 +103,9 @@ def choice_ok(k, x):
         return True
     if not isinstance(x, str):
         return False
-    kind = m.group(1) or m.group(3) or m.group(4)
+    kind = m.group(1) or m.group(3) or m.group(4) or m.group(5) or m.group(6)
+    if kind == "voice_of":
+        return bool(VOICE_OF_RE.fullmatch(x))
     allowed = ROLES[m.group(2)] if m.group(2) else CHOICES[kind]
     return allowed is None or x in allowed
 
@@ -147,7 +153,9 @@ def upgrade_vals(vals, ui=None, ms=None):
     subject's position, the relation, the formation or an extras field that is not text (the voiceover switch and extras_pic: not true or false)
     is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save.
     So is a subject's source, a picture's, video's or audio slot's role, a soundtrack or a frame anchor that is not one of its
-    list, and a retention marker that is not text (choice_ok)."""
+    list, and a retention marker that is not text (choice_ok); so are the task picks, an audio file's layer and voice.
+      task_1, task_2 and no task_auto (a state saved before the task types were derived) -> task_auto false: it keeps its
+      picks. A task_auto that is not true or false is read as missing."""
     out = dict(vals)
     if "aspect" in vals and "shape" not in vals:
         a = vals["aspect"]
@@ -177,6 +185,10 @@ def upgrade_vals(vals, ui=None, ms=None):
             ids = core.speaker_ids(x, ms)
             x = ",".join(str(j) for j in sorted(ids)) if ids else ""
         out[new] = x
+    if not isinstance(out.get("task_auto", False), bool):
+        del out["task_auto"]
+    if "task_auto" not in out and ("task_1" in vals or "task_2" in vals):
+        out["task_auto"] = False
     for k in list(out):
         m = TYPED_RE.match(k) if isinstance(k, str) else None
         if (m and not isinstance(out[k], bool if m.group(1) == "off" or m.group(2) == "pic" else str)) or not choice_ok(k, out[k]):

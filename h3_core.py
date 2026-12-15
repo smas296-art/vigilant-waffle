@@ -37,7 +37,10 @@ PIC_ROLES = ["(unused)", "frame anchor", "subject definition", "style reference"
 RETENTION = ["fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference"]
 AUDIO_ROLES = ["(unused)", "fully_copy", "partially_copy", "reference", "weak_reference"]
 VIDEO_ROLES = ["(unused)", "editing source", "continuation source", "structure reference"]
-TASKS = ["reference generation", "video editing", "video continuation", "audio reuse"]
+TASKS = ["reference generation", "video editing", "video continuation", "audio reuse"]  # the classic node's (wording 1)
+# wording 2: the guide's six task types (ref-en.txt section 3), in the order the summary prints them
+TASKS_V2 = ["video editing", "video continuation", "keyframe completion", "reference generation", "audio reuse", "audio reference"]
+AUDIO_LAYERS = ["(not stated)", "ambience and sound effects", "music score"]  # which layer of the sound an audio file is (guide 6)
 SOURCES = PICS + [f"Video {k}" for k in range(1, MAX_VIDEOS + 1)]
 SOUNDTRACK = ["(none)", "fully_copy", "partially_copy", "reference", "weak_reference"]
 AUDIO_LINES = {
@@ -390,10 +393,13 @@ def speaker_numbers(kw, shots, slots, check=True):
     return nums
 
 
-def voice_phrase(voice, accent, ref=False):
+def voice_phrase(voice, accent, ref=False, timbre=""):
     """How a speaker sounds, on their first line: "with a deep, steady voice and a British accent"; Full reference:
-    "in a deep, steady voice with a British accent". Either part may be missing; '' with neither."""
+    "in a deep, steady voice with a British accent". Either part may be missing; '' with neither. timbre (Full reference):
+    an audio file bound to the speaker, which takes the voice's place: "in the voice timbre referenced from <Audio 1>"."""
     acc = art(accent + " accent") if accent else ""
+    if timbre:
+        return timbre + (f" with {acc}" if acc else "")
     vc = art(voice + " voice") if voice else ""  # "an elderly, gravelly voice"
     if ref:
         return " ".join(x for x in (f"in {vc}" if vc else "", f"with {acc}" if acc else "") if x)
@@ -402,10 +408,10 @@ def voice_phrase(voice, accent, ref=False):
     return f"with {acc}" if acc else ""
 
 
-def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, accent=""):
+def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, accent="", timbre=""):
     """One spoken line in the guide's format. names and nums: the speakers' names and (S) numbers, ascending by
     number. off: an off-screen voiceover (the guide's exact phrase; the verb is not used). lips: every speaker is
-    in the shot, so their closed lips are stated. voice and accent: only for one speaker."""
+    in the shot, so their closed lips are stated. voice, accent and timbre: only for one speaker."""
     sx = "(" + ",".join(f"S{n}" for n in nums) + ")"
     if len(names) > 1:
         who = ", ".join(names[:-1]) + " and " + names[-1]
@@ -414,7 +420,7 @@ def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, 
         if off and lips:
             t += " while their lips remain completely closed."
         return cap(t)
-    nm, vp = names[0], voice_phrase(voice, accent, ref)
+    nm, vp = names[0], voice_phrase(voice, accent, ref, timbre)
     if ref:
         act = "says in an off-screen voiceover" if off else verb + (" " + vp if vp else "")
         t = f"{nm} {sx} {act}, {tag}"
@@ -558,6 +564,109 @@ REF_AUDIO = {  # audio role -> the rest of the definition line of an audio file
 COPY_ROLES = ("fully_copy", "partially_copy")  # the audio signal itself is reused
 # what the source gives someone whose look is not kept from it, by retention marker (the rest of the definition line)
 REF_LOOSE = {"attribute_transfer": "taking selected attributes from {src}", "weak_reference": "loosely based on {src}"}
+# what the summary says of each audio label, by its role (a soundtrack's or an audio file's)
+AUDIO_SUMMARY = {"fully_copy": "{a} is reused as the complete audio track.", "partially_copy": "{a} is partly reused.",
+                 "reference": "{a} guides the audio style.", "weak_reference": "{a} is a loose audio reference."}
+# an audio file bound to a speaker (guide 2.4, 4.2, 5.4), by its role: (definition, retention line, summary, the phrase of
+# their first line). The guide's own words for "reference"; "weak_reference" is said the same way, more loosely.
+VOICE_REF = {
+    "reference": ("{a} is the voice-timbre reference for {s}{sx}.",
+                  "{a}: reference - its vocal timbre guides the dialogue delivery of {s} without copying the original signal.",
+                  "{a} is the voice-timbre reference for {s}.", "in the voice timbre referenced from {a}"),
+    "weak_reference": ("{a} is a loose voice reference for {s}{sx}.",
+                       "{a}: weak_reference - its voice is only a loose reference for the dialogue delivery of {s}.",
+                       "{a} is a loose voice reference for {s}.", "in a voice loosely based on {a}"),
+}
+# an audio file as one layer of the sound (guide 6), by layer and by whether it is copied: the sentence added to that field
+LAYER_LINES = {
+    ("ambience and sound effects", True): "The copied ambience layer from {a} continues throughout the target video.",
+    ("ambience and sound effects", False): "The ambience and sound effects follow the texture of {a}.",
+    ("music score", True): "{a} is directly reused as the complete audience-only score.",
+    ("music score", False): "The score follows the style of {a}.",
+}
+VOICE_OF_RE = re.compile(r"[1-9]")  # audio{a}_voice_of: a subject slot ("" for nobody)
+
+
+def voice_of(kw, a):
+    """The subject slot audio file `a` is the voice of: 0 for none, or when its role is not a reference role (a copied
+    signal is no one's voice)."""
+    x = kw.get(f"audio{a}_voice_of", "")
+    if kw.get(f"audio{a}_role") not in VOICE_REF or not isinstance(x, str) or not VOICE_OF_RE.fullmatch(x):
+        return 0
+    return int(x)
+
+
+def timbres(kw, slots):
+    """{subject slot: the phrase of their first line} for each speaker an audio file is bound to (the lowest label wins)."""
+    out = {}
+    for a, j in ref_labels(kw)["audio"].items():
+        who = voice_of(kw, a)
+        if who in slots and who not in out:
+            out[who] = subst(VOICE_REF[kw[f"audio{a}_role"]][3], {"a": f"<Audio {j}>"})
+    return out
+
+
+def task_types(kw, slots, shot_count):
+    """Wording 2: the task types (guide section 3) -> [(type, why)], in TASKS_V2 order; why: the first reference that calls
+    for it (the editor's Task card shows it). A picture is keyframe completion when a written shot begins from it; a subject
+    from that picture, or from the video being edited or continued, adds nothing more. Nothing referenced at all:
+    reference generation."""
+    found, labels = {}, ref_labels(kw)
+    label_of = {j: n for n, j in enumerate(slots, 1)}
+    vrole = {k: kw.get(f"video{k}_role", "(unused)") for k in range(1, MAX_VIDEOS + 1)}
+    for k, r in vrole.items():
+        if r == "editing source":
+            found.setdefault("video editing", f"<Video {k}> is the source video being edited")
+        elif r == "continuation source":
+            found.setdefault("video continuation", f"<Video {k}> is the source video being continued")
+    anchors = set()
+    for i in range(1, shot_count + 1):
+        a = kw.get(f"s{i}_anchor", "(none)")
+        if isinstance(a, str) and a.startswith("Picture"):
+            anchors.add(int(a.split()[1]))
+            found.setdefault("keyframe completion", f"[Shot {i}] begins from <{a}>")
+    for j in slots:
+        src = kw.get(f"subj{j}_source", "(none)")
+        if not isinstance(src, str) or not src.startswith(("Picture", "Video")):
+            continue
+        n = int(src.split()[1])
+        if (n in anchors) if src.startswith("Picture") else vrole[n] in ("editing source", "continuation source"):
+            continue
+        found.setdefault("reference generation", f"<Subject {label_of[j]}> is defined by <{src}>")
+    for pn in range(1, MAX_PICS + 1):
+        r = kw.get(f"pic{pn}_role", "(unused)")
+        if r == "style reference":
+            found.setdefault("reference generation", f"<Picture {pn}> sets the visual style")
+        elif isinstance(r, str) and r.startswith("reference sheet"):
+            found.setdefault("reference generation", f"<Picture {pn}> is a reference sheet")
+    for k, r in vrole.items():
+        if r == "structure reference":
+            found.setdefault("reference generation", f"<Video {k}> guides the camera movement and pacing")
+    roles = [(j, kw.get(f"video{k}_soundtrack")) for k, j in labels["soundtrack"].items()]
+    roles += [(j, kw.get(f"audio{a}_role")) for a, j in labels["audio"].items()]
+    for j, r in roles:
+        if r in COPY_ROLES:
+            found.setdefault("audio reuse", f"<Audio {j}> is reused")
+        else:
+            found.setdefault("audio reference", f"<Audio {j}> is referenced, not copied")
+    return [(t, found[t]) for t in TASKS_V2 if t in found] or [("reference generation", "nothing is used as a frame, a source video or an audio track")]
+
+
+def audio_layers(kw, silent, nomus, notes):
+    """Wording 2, Full reference: the sentences an audio file adds as a layer of the sound -> (soundscape, music). A layer of a
+    silent clip, or a score in a clip with none, is not written, with a note."""
+    snd, mus = [], []
+    for a, j in ref_labels(kw)["audio"].items():
+        layer, lab = kw.get(f"audio{a}_layer"), f"<Audio {j}>"
+        if layer not in AUDIO_LAYERS[1:]:
+            continue
+        if layer == AUDIO_LAYERS[1] and silent:
+            notes.append((False, f"{lab} is the ambience layer, but the clip is set to silent, so its sentence is not written."))
+        elif layer == AUDIO_LAYERS[2] and nomus:
+            notes.append((False, f"{lab} is the music score, but the clip has no score, so its sentence is not written."))
+        else:
+            (snd if layer == AUDIO_LAYERS[1] else mus).append(subst(LAYER_LINES[layer, kw[f"audio{a}_role"] in COPY_ROLES], {"a": lab}))
+    return snd, mus
 
 
 def retention_of(kw, j):
@@ -1395,6 +1504,7 @@ class H3PromptBuilder:
         grouped = False  # the clip's first group sentence is written: it carries the relation and the formation
         checking = level != CHECKS[2]
         nums = speaker_numbers(kw, shot_count, slots, checking) if W >= 2 else {}
+        timbre = timbres(kw, slots) if W >= 2 and ref else {}  # Full reference: audio files bound to a speaker
         for i in range(1, shot_count + 1):
             p = f"s{i}_"
             g = lambda k: kw.get(p + k, "")
@@ -1500,17 +1610,18 @@ class H3PromptBuilder:
                             if j not in present:
                                 notes.append((False, f"Shot {i}, line {k}: Subject {j} speaks but isn't in this shot. "
                                                      "Tick them in, or make the line an off-screen voiceover."))
-                    voice = accent = ""
+                    voice = accent = tb = ""
                     if len(ids) == 1 and not (ref and off):  # that sentence has no place for a voice, so it waits
                         if ids[0] not in voiced:  # the voice and the accent go on a speaker's first line only
                             voice = kw.get(f"subj{ids[0]}_voice", "(none)")
                             voice = "" if voice in ("(none)", "") or not isinstance(voice, str) else voice
                             accent = cast_val(kw, ids[0], "accent")
+                            tb = timbre.get(ids[0], "")
                         voiced.add(ids[0])
                     parts.append(line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
                                                [nums[j] for j in ids], verb, off,
                                                subst(c["dialogue_format"], {"lang": lang, "line": text}),
-                                               voice, ref, all(j in present for j in ids), accent))
+                                               voice, ref, all(j in present for j in ids), accent, tb))
             else:  # wording 1: one line per shot, the slot number printed
                 line = kw.get(f"s{i}_dialogue_line", "").strip()
                 spk = g("speaker")
@@ -1557,6 +1668,7 @@ class H3PromptBuilder:
             notes += [(False, unwritten_note(kind, x, 0, ref)) for kind, x in group_words(kw) if x]
 
         # ---- audio ----
+        lay_snd, lay_mus = audio_layers(kw, kw.get("silent_clip"), kw.get("no_music"), notes if checking else []) if ref and W >= 2 else ([], [])
         if kw.get("silent_clip"):
             snd = "N/A"
         else:
@@ -1564,6 +1676,7 @@ class H3PromptBuilder:
             ex = kw.get("extra_soundscape", "").strip()
             if ex:
                 sentences.append(ex)
+            sentences += lay_snd  # (an audio file's layer: wording 2 only)
             if len(sentences) > 4:
                 raise ValueError("overall_soundscape allows at most 4 sentences")
             snd = " ".join(sentences) or "N/A"
@@ -1573,6 +1686,8 @@ class H3PromptBuilder:
             bits = [kw.get("mus_" + k, "") for k in c["music"]]
             bits = [b for b in bits if b]
             mus = (cap(bits[0]) + (", " + ", ".join(bits[1:]) if len(bits) > 1 else "") + ".") if bits else "N/A"
+            if lay_mus:
+                mus = " ".join(([] if mus == "N/A" else [mus]) + lay_mus)
 
         def finish(text):
             if level == CHECKS[2]:
@@ -1601,7 +1716,7 @@ class H3PromptBuilder:
             return finish("\n\n".join(blocks))
 
         if W >= 2:
-            return finish(self.ref_sections(kw, slots, shot_count, shots, style1, secs(dur, "0.1"), snd, mus, notes, checking))
+            return finish(self.ref_sections(kw, slots, shot_count, shots, style1, secs(dur, "0.1"), snd, mus, notes, checking, nums))
 
         # ref2va: six sections
         defs, ret = [], []
@@ -1678,12 +1793,15 @@ class H3PromptBuilder:
         return finish("\n".join(out))
 
     @staticmethod
-    def ref_sections(kw, slots, shot_count, shots, style, seconds, snd, mus, notes, checking):
+    def ref_sections(kw, slots, shot_count, shots, style, seconds, snd, mus, notes, checking, nums=None):
         """Wording 2: the six sections of Full reference in MiniMax's layout (ref-en.txt): each label on its own line, its
         content below it, a blank line between sections; one definition and one retention line per label. The order of
         both: the cast, the style pictures, the frame pictures, the videos, the audio (as the reference node numbers it).
-        shots: the text of each written shot; style: shot 1's style in words. The editor's refSections() is the same."""
-        defs, ret = [], []
+        shots: the text of each written shot; style: shot 1's style in words; nums: the speaker numbers. The summary: the
+        task types, what the video shows, how long it runs, then a sentence per reference role in label order; it names no
+        label that has no definition line (guide 3). The editor's compose() is the same."""
+        nums = nums or {}
+        defs, ret, said = [], [], []  # said: the summary's sentences of each role
         pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, MAX_PICS + 1)}
         label_of = {j: n for n, j in enumerate(slots, 1)}
         lines = {i: shot_lines(kw, i, slots, checking) for i in range(1, shot_count + 1)}
@@ -1711,15 +1829,17 @@ class H3PromptBuilder:
                 lab = f"<Subject {len(slots) + len(styles) + 1}>"
                 styles.append(lab)
                 defs.append(f"{lab} is the visual style shown in <Picture {pn}>.")
+                said.append(f"{lab} sets the visual style.")
                 ret.append(f"{lab} (visual style): attribute_transfer - {explain('attribute_transfer', lab, f'<Picture {pn}>')}")
         for pn in range(1, MAX_PICS + 1):  # a picture that a shot begins from gets a line of its own (guide 2.2)
             opens = [f"[Shot {i}]" for i in range(1, shot_count + 1) if kw.get(f"s{i}_anchor", "(none)") == f"Picture {pn}"]
             if opens:
                 defs.append(f"<Picture {pn}> is the first frame of {listing(opens)}.")
+                said.append(f"{listing(opens)} {'begins' if len(opens) == 1 else 'begin'} from <Picture {pn}>.")
                 ret.append(f"<Picture {pn}> ({', '.join(x + ' first frame' for x in opens)}): fully_preserved - "
                            + ("the shot opens on this frame." if len(opens) == 1 else "each of these shots opens on this frame."))
         labels = ref_labels(kw)
-        audio = []  # (its number, definition, retention)
+        audio = []  # (definition, retention, summary)
         for k in range(1, MAX_VIDEOS + 1):
             role, st = kw.get(f"video{k}_role", "(unused)"), kw.get(f"video{k}_soundtrack", "(none)")
             if role == "(unused)":
@@ -1730,23 +1850,41 @@ class H3PromptBuilder:
             is_a, note, mk = REF_VIDEO.get(role) or (f"the {role} for the target video", role, "partially_preserved")
             defs.append(f"<Video {k}> is {is_a}.")
             ret.append(f"<Video {k}> ({note}): {mk} - serves as the {role} for the target video.")
+            said.append({"continuation source": f"It continues from the end of <Video {k}>.",
+                         "structure reference": f"<Video {k}> guides the camera movement and pacing."}.get(role, ""))
             if k in labels["soundtrack"]:
                 a = f"<Audio {labels['soundtrack'][k]}>"
                 audio.append((f"{a} is the synchronized audio track of <Video {k}> and is "
                               f"{'reused in' if st in COPY_ROLES else 'referenced for'} the target video.",
-                              f"{a}: {st} - " + subst(AUDIO_LINES[st], {"a": f"{a} (the soundtrack of <Video {k}>)"})))
+                              f"{a}: {st} - " + subst(AUDIO_LINES[st], {"a": f"{a} (the soundtrack of <Video {k}>)"}),
+                              subst(AUDIO_SUMMARY[st], {"a": a})))
         for n, j in labels["audio"].items():
-            r = kw[f"audio{n}_role"]
-            audio.append((f"<Audio {j}> is {REF_AUDIO[r]}.", f"<Audio {j}>: {r} - " + subst(AUDIO_LINES[r], {"a": f"<Audio {j}>"})))
-        defs += [d for d, _ in audio]
-        ret += [r for _, r in audio]
+            r, a, who = kw[f"audio{n}_role"], f"<Audio {j}>", voice_of(kw, n)
+            if who in slots:  # bound to a speaker (guide 2.4): (Sn) only for someone who speaks; never in the retention line
+                v = {"a": a, "s": f"<Subject {label_of[who]}>", "sx": f" (S{nums[who]})" if who in nums else ""}
+                audio.append(tuple(subst(x, v) for x in VOICE_REF[r][:3]))
+                if who not in nums and checking:
+                    notes.append((False, f"{a} is the voice reference for Subject {who}, who has no spoken line."))
+                continue
+            if who and checking:
+                notes.append((False, f"{a} is set as the voice of Subject {who}, who has no identity, so it is written as a plain audio reference."))
+            audio.append((f"{a} is {REF_AUDIO[r]}.", f"{a}: {r} - " + subst(AUDIO_LINES[r], {"a": a}), subst(AUDIO_SUMMARY[r], {"a": a})))
+        defs += [d for d, _, _ in audio]
+        ret += [r for _, r, _ in audio]
+        said += [x for _, _, x in audio]
         if checking:
             notes += [(True, g) for g in gap_notes(kw)]
-        tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if t and not t.startswith("(")))
-        place1 = kw.get("s1_setting", "")
-        env1 = ", ".join(x for x in ["" if place1 == AS_PIC else place1, kw.get("s1_time_of_day", "")] if x)
-        labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
-        summ = f"[{' + '.join(tasks)}] A {seconds}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
+        if kw.get("task_auto", True) is not False:  # derived (guide 3); off: the two picks, in the order picked
+            tasks = [t for t, _ in task_types(kw, slots, shot_count)]
+        else:
+            tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if isinstance(t, str) and t in TASKS_V2)) or [TASKS_V2[3]]
+        place1, tod1 = kw.get("s1_setting", ""), kw.get("s1_time_of_day", "")
+        place1 = "" if place1 == AS_PIC or not isinstance(place1, str) else place1
+        shown = [f"<Subject {label_of[j]}>" for j in slots if any(kw.get(f"s{i}_subj{j}_here") for i in range(1, shot_count + 1))]
+        edited = [f"<Video {k}>" for k in range(1, MAX_VIDEOS + 1) if kw.get(f"video{k}_role") == "editing source"]
+        summ = " ".join([f"[{' + '.join(tasks)}]"] + ([f"The target video is an edited version of {listing(edited)}."] if edited else []) + [
+            f"The target video shows {listing(shown) or 'the scene'}" + (f" {place1}" if place1 else "") + (f", {tod1}" if tod1 and isinstance(tod1, str) else "") + ".",
+            f"It runs {seconds} seconds " + ("as a single shot." if shot_count == 1 else f"across {shot_count} shots.")] + [x for x in said if x])
         desc = [x for x in [style_opening(style, styles)] + shots if x]
         words = len(" ".join(desc).split())
         if words < 350 and checking:

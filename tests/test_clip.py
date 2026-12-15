@@ -323,7 +323,7 @@ def test_cuts_scale_with_wired_length():
     assert out[0].split("\n\n")[1].endswith('reading "END" is clearly visible. The final frame matches <Picture 1>.'), out[0]
     assert SHORT.format(5, 3) in notes(out) and not [n for n in notes(out) if "Shot 4" in n or "Shot 5" in n], out[6]
     out = run(st(vals, shots=5, mode="ref2va"), length=1)
-    assert "video in 3 shot(s)" in out[0] and "[Shot 4]" not in out[0], out[0]
+    assert "It runs 0.2 seconds across 3 shots." in out[0] and "[Shot 4]" not in out[0], out[0]
     try:
         run(st(vals, shots=5), level=1, length=1)  # shots are lost, so strict stops
     except ValueError as e:
@@ -434,7 +434,7 @@ def test_five_shots_run():
     for mode in ("i2va", "fl2va", "l2va", "ref2va"):
         out = run(st(shots=5, mode=mode))
         assert "[Shot 5]" in out[0] and ("(from [Shot 5])" in out[0] or "(from Shot 5)" in out[0] or mode in ("i2va", "ref2va")), out[0]
-    assert "video in 5 shot(s)" in run(st(shots=5, mode="ref2va"))[0]
+    assert "It runs 5.2 seconds across 5 shots." in run(st(shots=5, mode="ref2va"))[0]
 
 
 def test_wording_1_still_limits_to_max_shots():
