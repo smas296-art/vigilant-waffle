@@ -1636,14 +1636,18 @@ function detachPerson(j){const all=range(cfg.subjects.max_subjects);let solo=0,j
 /* Add hands out the lowest slot with no card, clean: a slot with no card can still be named by a line in a shot out of sight. */
 function addPerson(){const cards=castSlots(),j=range(cfg.subjects.max_subjects).find(x=>!cards.includes(x));if(!j)return;
   commit();detachPerson(j);resetPerson(j);castOpen.add(j);ui.person=j;paintLocks();render();castFocus("castPick"+j)}
-function clearPerson(j){commit();const n=linesOf(j).length;resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);
-  toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:""),"reset",n?4200:0)}
-function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j),was=groupWords().filter(([kind,x])=>x&&last&&last.stage&&!last.stage.notes[kind]);
+/* A relation or a formation the smaller cast can no longer carry is kept and marked, and the toast says so: writtenWords() before
+   the change, lostWords(was) after it. */
+const writtenWords=()=>groupWords().filter(([kind,x])=>x&&last&&last.stage&&!last.stage.notes[kind]);
+const lostWords=was=>was.filter(([kind])=>last.stage.notes[kind]).map(p=>` \u00b7 "${p[1]}" is no longer written`).join("");
+function clearPerson(j){commit();const n=linesOf(j).length,was=writtenWords();resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);const lost=lostWords(was);
+  toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:"")+lost,"reset",n||lost?4200:0)}
+function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j),was=writtenWords();
   resetPerson(j);castOpen.delete(j);const left=castSlots();ui.person=left.filter(x=>x>j)[0]||left[left.length-1]||1;paintLocks();render();castFocus("castPick"+ui.person);
-  const lost=was.filter(([kind])=>last.stage.notes[kind]).map(p=>p[1]);  // a relation or a formation the smaller cast cannot carry: kept, marked, and said here
+  const lost=lostWords(was);
   toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:"")
     +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:"")
-    +lost.map(x=>` \u00b7 "${x}" is no longer written`).join(""),"trash",solo||joint||aimed||lost.length?5200:0)}
+    +lost,"trash",solo||joint||aimed||lost?5200:0)}
 /* A select as a row of chips: one button per option on offer; the pressed one is the value. Pressing it again takes the value off
    where the field has a "none". The click goes through the select's own change handler, like a pick in the dropdown did. */
 function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(new Event("change"));
@@ -1711,7 +1715,7 @@ function paintExtras(){const fp=FRAME_PICS[ui.mode]||[],pic=fp.length>0&&v("extr
    placed: where they are is the picture's to say, and a guess would contradict it.
    A position the user set by hand is in `own` and is never written by a formation; every other position always holds what
    places() gives (or "(none)"), which depends on the formation, the group and the hand-set positions only, not on the order of
-   the clicks. `placed` remembers what each position held after the last look, so a value that changed since (a chip, the stage,
+   the clicks. The group is the one the editor's own length gives (render()), not a length wired in the graph. `placed` remembers what each position held after the last look, so a value that changed since (a chip, the stage,
    a field set from outside) is known to be the user's. The node never reads any of this: it gets the positions. */
 const POS_RE=/^subj([0-9]+)_position$/,posId=j=>`subj${j}_position`;
 const AT={L:"on the left",C:"in the center",R:"on the right",F:"in the foreground",B:"in the background",N:"(none)"};
@@ -1735,11 +1739,11 @@ function syncPlaces(G){const ids=range(cfg.subjects.max_subjects).map(posId).fil
   for(const id of ids){const e=$(id);if(!own.has(id)&&e.value!==want(P,id)){e.value=want(P,id);moved=true}placed[id]=e.value}
   return moved}
 /* a position picked by hand (chip, stage, keyboard): the user's, unless it is the very place the formation gives */
-function ownPlace(j){const id=posId(j),x=v(id);if(x===(places(last&&last.stage,id)[j]||FRESH[id])){own.delete(id);if(placed)placed[id]=x}else own.add(id)}
+function ownPlace(j){const id=posId(j),x=v(id);if(x===(places(last&&last.place,id)[j]||FRESH[id])){own.delete(id);if(placed)placed[id]=x}else own.add(id)}
 function setPlace(j,x,focus){const s=$(posId(j));if(!s||!strip(v(`subj${j}_identity`)))return;ui.person=j;
   if(s.value===x)render();else{s.value=x;s.dispatchEvent(new Event("change"))}
   if(focus){const t=$("stTok"+j);if(t)t.focus()}}
-function followFormation(){commit();for(const j of(last&&last.stage?last.stage.members:[]))own.delete(posId(j));render();toast("Places follow the formation again","reset")}
+function followFormation(){commit();for(const j of(last&&last.place?last.place.members:[]))own.delete(posId(j));render();toast("Places follow the formation again","reset")}
 const zoneAt=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.closest?e.closest("#stage [data-pos]"):null};
 /* a token under the pointer: a press without a move picks the person; a move drags, and letting go over a zone places them */
 function tokDown(e,j){if(e.button)return;const t=e.currentTarget,x0=e.clientX,y0=e.clientY;let moved=false,hov=null;
@@ -1788,7 +1792,7 @@ function paintStage(r){const card=$("stageCard");if(!card)return;
   /* relation and formation: what the group can carry is on offer; one that is picked stays in sight, marked when it is not written */
   for(const kind of["relation","formation"]){const why=S.notes[kind];
     $("f_"+kind).hidden=!paintChips(kind,{keep:x=>x.selected||(S.n>0&&groupFits(kind,x.value,S.n)),flag:x=>x.selected&&!!why,why})}
-  const list=placeList(S,trim(v("formation"))),byHand=list?S.members.filter(j=>own.has(posId(j))):[];
+  const G=r.place||S,list=placeList(G,trim(v("formation"))),byHand=list?G.members.filter(j=>own.has(posId(j))):[];  // G: who the formation places
   for(const j of range(ms)){const f=$(`f_subj${j}_position`),on=byHand.includes(j);f.classList.toggle("own",on);f.title=on?"Set by hand: the formation leaves this place alone. \u201cFollow the formation\u201d on the stage hands it back.":""}
   $("stageFollow").hidden=!byHand.length;
   const names=S.members.map(j=>short2(j,slots));
@@ -2298,8 +2302,11 @@ function render(){
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
-  let r=compose();if(syncPlaces(r.stage))r=compose();  // a formation places people once it is known who first appears together
-  last=r;paintOutput(r);
+  /* A formation places people once it is known who first appears together: by the editor's own length (`place`), so that a length
+     wired in the graph, which can leave a shot out, changes the preview and no saved field. */
+  let r=compose();const place=r.frames===ui.len?r.stage:compose(ui.len).stage;
+  if(syncPlaces(place))r=compose();
+  r.place=place;last=r;paintOutput(r);
   paintCast(r);paintStage(r);paintExtras();paintDice();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */

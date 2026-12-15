@@ -4063,6 +4063,14 @@ def test_unwritable_chip_is_marked_not_hidden(page, base):
     assert '"standing in a line" is no longer written' in toast and "old friends" not in toast, toast
     assert marked("formation") == ["standing in a line"] and "as old friends" in fr.evaluate("last.plain")
     cchip(frame, "formation", "standing in a line").click()
+    # ... and so does clearing someone
+    frame.locator("#castClr2").click()
+    toast = fr.evaluate("$('toast').textContent")
+    assert "cleared" in toast and '"old friends" is no longer written' in toast, toast
+    assert marked("relation") == ["old friends"] and fr.evaluate("v('relation')") == "old friends"
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert "as old friends" in fr.evaluate("last.plain") and marked("relation") == []
     # nobody first appears together: the man comes in in shot 2
     fr.evaluate("$('s1_subj2_here').checked=false;render()")
     plain = fr.evaluate("last.plain")
@@ -4182,6 +4190,27 @@ def test_relation_goes_into_the_first_group_only(page, base):
     cchip(frame, "relation", "an aunt and nephew").click()
     assert "appear together as an aunt and nephew, in a circle." in fr.evaluate("last.plain")
     assert fr.evaluate("last.plain") == node_with(lambda c: c["cast"].update(mine["cast"]), fr.evaluate("stateForSave()"))[0]
+
+
+def test_wired_length_moves_nobody(page, base):
+    """Facts about the graph are not settings: a formation places people by the editor's own shots, so a wired length that
+    leaves a shot out changes the preview and not one saved field."""
+    st = cast("t2va", **NOWHERE)
+    st["ui"]["shots"] = 4  # the man and the child first appear together in shot 4
+    st["vals"].update({f"s{i}_subj{j}_here": False for i in (1, 2, 3) for j in (2, 3)}, s1_subj1_action="", s2_subj2_action="")
+    frame, fr = open_stage(page, base, st)
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == ["(none)", "on the left", "on the right"] and fr.evaluate(PLACE_IDS) == []
+    assert "[Shot 4]" in fr.evaluate("last.plain") and "appear together, side by side: a man in a formal black suit, on the left of the frame; and a child, on the right of the frame." in fr.evaluate("last.plain")
+    saved = fr.evaluate("JSON.stringify(stateForSave())")
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"length": gsrc("Frames", 5)})))  # 5 frames: room for three shots only
+    plain = fr.evaluate("last.plain")
+    assert "[Shot 4]" not in plain and "side by side" not in plain and fr.evaluate("last.frames") == 5
+    assert fr.evaluate(POS3) == ["(none)", "on the left", "on the right"] and fr.evaluate("JSON.stringify(stateForSave())") == saved
+    assert '"side by side" isn\'t written because nobody first appears together with someone else.' in fr.evaluate("last.W.map(w=>w[1])")
+    assert plain == node_run(json.loads(saved), length=5)[0]
+    fr.evaluate("setGraph(null)")
+    assert fr.evaluate("JSON.stringify(stateForSave())") == saved and "side by side: a man" in fr.evaluate("last.plain")
 
 
 def test_stage_backdrop(page, base):
