@@ -189,6 +189,14 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .srcc span{display:block}
 .srcc.warn{border-color:var(--warn)}.srcc.warn .srcn{color:var(--warn)}
 .srce{grid-column:1/-1}
+.wrow{display:flex;gap:10px;align-items:baseline;font-size:12.5px;line-height:1.45;padding:3px 0;color:var(--mut);overflow-wrap:anywhere}
+.wrow b{font:600 12px var(--mono);color:var(--fg);flex:0 0 250px;max-width:50%}
+.wrow.on span{color:var(--fg)}
+.wprob{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;line-height:1.5;border:1px solid var(--warn);border-radius:12px;padding:9px 12px;margin-top:8px;overflow-wrap:anywhere}
+.wprob.info{border-color:var(--bd);border-style:dashed;color:var(--mut)}
+.wprob span{flex:1;min-width:0}
+.wprob .chip{flex:none;white-space:nowrap}
+.wprob .chip:disabled{opacity:.5;cursor:default}
 .looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
 .lk{text-align:left;border:1px solid var(--bd);background:var(--panel);border-radius:12px;padding:9px 11px;cursor:pointer;min-width:0;transition:border-color .18s,box-shadow .18s,transform .1s}
 .lk:hover{border-color:var(--acc3)}.lk:active{transform:scale(.98)}
@@ -1321,7 +1329,11 @@ function build(){
   const srcCell=(id,label)=>h("div",{class:"srcc",id},h("label",{},label),h("b",{id:id+"V"}),h("span",{id:id+"From"}),h("span",{class:"srcn",id:id+"Note"}));
   const srcStrip=EMBED?h("div",{class:"src",id:"srcStrip",hidden:true},srcCell("srcLen","Length"),srcCell("srcSize","Frame size"),srcCell("srcRef","Reference pictures"),
     h("div",{class:"srcc srce",id:"srcErr",hidden:true},"Couldn't read the workflow around this node, so the preview uses this node's own length and size.")):null;
-  mkp("clip").append(note("modeNote"),srcStrip,lookCard,
+  /* The sockets between this node and the MiniMax H3 node, what is wrong with them, and fixes (inside ComfyUI only; paintWire). */
+  const wireCard=EMBED?card("Wiring",[],h("div",{id:"wireRows"}),h("div",{class:"hint",id:"wireErr",hidden:true},"Couldn't read the workflow around this node, so its connections can't be checked here."),
+    h("div",{class:"hint",id:"wireOk",hidden:true},"Nothing to fix: the MiniMax H3 node gets what this node writes for."),h("div",{id:"wireProbs"}),h("div",{class:"hint",id:"wireMsg",role:"status"})):null;
+  if(wireCard){wireCard.id="wireCard";wireCard.hidden=true}
+  mkp("clip").append(note("modeNote"),srcStrip,wireCard,lookCard,
     card("Length",[],h("div",{class:"lenrow",id:"lenSeg"}),
       h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom")ui.len=snapLen(+v("customLen")||124);render()}})),
       h("div",{class:"hint",id:"lenInfo"}),
@@ -1703,7 +1715,7 @@ function render(){
     act?h("button",{type:"button",class:"chip",id:act.id,style:"margin-top:6px",onclick:act.run},act.label):null]).filter(Boolean));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
   $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(R.on("width")||R.on("height")?" This node's width/height input is connected, so that side of the size comes from there.":"");
-  paintSrc(r,R);
+  paintSrc(r,R);paintWire();
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${r.frames} frames`;
   paintShotTabs();drawTimeline();snapshot();
@@ -1743,6 +1755,115 @@ function paintSrc(r,R){
         :other?`the setting comes from ${srcName(x)}; its value is only known when the workflow runs`:`the setting on ${srcName(H)} could not be read`)
         +(mine?", set on this node":set?`, set on ${srcName(H)}`:"")+".",
       [draft?"At a draft size that leaves little of each picture.":"",`${plural(live.length,"picture")} plugged in.`,...dead].filter(Boolean).join(" "),draft)}
+}
+/* ---------- the wiring card: this node's outputs and the MiniMax H3 node's inputs ----------
+   wiringProblems() works out, from the graph facts and the editor's own settings, what does not fit; each problem is
+   {id, text, level:"warn"|"info", fix:null|{id, label, links:[{from:[node id, output], to:[node id, input]}]}}. A fix only ever
+   plugs one of this node's outputs into the H3 node's free input of the matching name; the add-on checks every request again
+   before it touches the graph (js/h3_builder.js applyFix) and never replaces a link. Nothing here changes anything by itself:
+   a request is sent from a click on a fix button and from nowhere else. */
+const MODE_LABEL=Object.fromEntries(MODES);
+const H3_FOR=m=>m==="ref2va"?"MiniMaxH3ReferenceToVideo":"MiniMaxH3ImageToVideo",H3_TITLE={MiniMaxH3ReferenceToVideo:"MiniMax H3 Reference to Video",MiniMaxH3ImageToVideo:"MiniMax H3 Image to Video"};
+/* The H3 node the card is about: the kind the mode needs if the graph has one, else the first one found. */
+const wiringH3=()=>GRAPH&&GRAPH.ok?GRAPH.h3.find(n=>n.type===H3_FOR(ui.mode))||GRAPH.h3[0]||null:null;
+/* How an H3 input stands to this node's output `out`: "nosock" (the node has no such socket), "empty", "mine", "off" (its
+   source is bypassed or muted, or the link leads nowhere: a link is there, nothing arrives) or "other". */
+function plugOf(H,k,out){if(!has(H.inputs,k))return"nosock";const s=H.inputs[k];if(!s)return"empty";if(s.bypassed||s.muted||s.missing)return"off";
+  return s.id!=null&&s.id===GRAPH.builder.id&&s.output===out?"mine":"other"}
+const offWhy=s=>s.missing?"through a link that leads nowhere":`from ${srcName(s)}, which is ${offWord(s)}`;
+const sameSrc=(a,b)=>!!a&&!!b&&a.id!=null&&a.id===b.id&&a.output===b.output;
+function wiringProblems(){
+  const P=[];if(!GRAPH||!GRAPH.ok)return P;
+  const R=real(),wh=last.wh,mode=ui.mode,ref=mode==="ref2va",B=GRAPH.builder,H=wiringH3(),want=H3_FOR(mode);
+  const add=(id,text,fix,level)=>P.push({id,text,level:level||"warn",fix:fix||null});
+  if(!H){add("no_h3",`No MiniMax H3 node found in this workflow. Add ${H3_TITLE[want]} and connect this node's prompt, length_frames, width and height outputs to it.`);return P}
+  const hn=srcName(H),canFix=B.id!=null&&H.id!=null,L=(o,i)=>({from:[B.id,o],to:[H.id,i]}),fix=(id,label,links)=>canFix?{id,label,links}:null;
+  if(H.type!==want)add("wrong_h3",`${MODE_LABEL[mode]||mode} needs the ${H3_TITLE[want]} node, but this workflow has ${hn}.`);
+  if(H.mode===2||H.mode===4)add("h3_off",`${hn} is ${H.mode===2?"muted":"bypassed"}, so it makes nothing when the workflow runs.`);
+  /* prompt */
+  {const st=plugOf(H,"prompt","prompt"),s=H.inputs.prompt;
+    if(st==="empty")add("prompt",`${hn} doesn't get its prompt from this node: its prompt input is not connected, so what you write here is not used.`,fix("prompt","Connect prompt",[L("prompt","prompt")]));
+    else if(st==="nosock")add("prompt",`${hn} doesn't get its prompt from this node, and it shows no prompt socket to connect. Drag this node's prompt output onto its prompt field by hand.`);
+    else if(st==="off")add("prompt_other",`The prompt of ${hn} comes ${offWhy(s)}, so no prompt arrives. Connect this node's prompt output there by hand.`);
+    else if(st==="other")add("prompt_other",`The prompt of ${hn} comes from ${srcName(s)}, not from this node, so what you write here is not used. Replace that link by hand if this is the prompt you want.`)}
+  /* length */
+  {const st=plugOf(H,"length","length_frames"),s=H.inputs.length,n=H.widgets.length,cuts=ui.shots>1?" and places its cuts":"",mineLen=`${R.frames} frames`;
+    if(st==="empty"||st==="nosock")add("length",`${hn} uses its own length${n!=null?` (${n} frames)`:""}, while this node writes${cuts} for ${mineLen}.`
+      +(n!=null&&R.known&&align(n)===R.frames?" They agree now, but will drift apart when one of them changes.":"")
+      +(st==="nosock"?" It shows no length socket to connect: drag this node's length_frames output onto its length field by hand.":""),st==="empty"?fix("length","Connect length_frames",[L("length_frames","length")]):null);
+    else if(st==="off")add("length_other",`The length of ${hn} comes ${offWhy(s)}, so no length arrives there. This node writes${cuts} for ${mineLen}.`);
+    else if(st==="other"&&!sameSrc(s,R.on("length")&&R.on("length").src)){
+      const known=s.value!=null&&R.known;
+      if(!(known&&align(s.value)===R.frames))add("length_other",`The length of ${hn} comes from ${srcName(s)}`+(known?` (${align(s.value)} frames)`:"")+`, not from this node, which writes${cuts} for ${mineLen}. `
+        +(known?"The two differ, so the times in the prompt won't fit the clip. ":"Its value is only known when the workflow runs, so it can't be checked here. ")
+        +"To be sure they agree, plug the same frame count into this node's length input (or the same seconds into its seconds input), or replace that link with this node's length_frames.",null,known?"warn":"info")}}
+  /* a seconds value in a frames input */
+  {const a=R.on("length"),s=H.inputs.length;
+    if(a&&a.src&&a.src.unit==="seconds")add("seconds_into_frames",`${srcName(a.src)} gives seconds, but it is plugged into this node's length input, which counts frames. Plug it into this node's seconds input instead.`);
+    if(plugOf(H,"length","length_frames")==="other"&&s.unit==="seconds")add("seconds_into_frames",`${srcName(s)} gives seconds, but it is plugged into the length input of ${hn}, which counts frames. Plug it into this node's seconds input instead, and connect this node's length_frames to that length input.`)}
+  /* frame size: a fix only for sockets that are free, and only when no side comes from another node */
+  {const side=["width","height"].map((k,i)=>{const st=plugOf(H,k,k),s=H.inputs[k];return{k,i,st,s,val:st==="mine"?wh[i]:st==="other"?(s.value!=null?socketSide(s.value):null):st==="off"?null:H.widgets[k]}});
+    const others=side.filter(x=>x.st==="other"||x.st==="off"),free=side.filter(x=>x.st==="empty"||x.st==="nosock"),differs=side.some(x=>x.val!=null&&x.val!==wh[x.i]);
+    const theirs=`${side[0].val!=null?side[0].val:"?"}×${side[1].val!=null?side[1].val:"?"}`,ours=`${wh[0]}×${wh[1]}`;
+    if(!others.length){
+      if(free.length&&differs){const nosock=free.some(x=>x.st==="nosock"),names=free.map(x=>x.k).join(" and ");
+        add("size",`${hn} is set to ${theirs}, but this node's size is ${ours}`+"."
+          +(nosock?` It shows no ${free.filter(x=>x.st==="nosock").map(x=>x.k).join(" or ")} socket to connect: set ${ours} on ${hn} itself.`:""),
+          nosock?null:fix("size",`Connect ${names}`,free.map(x=>L(x.k,x.k))))}}
+    else{const odd=others.filter(x=>x.st==="off"||!sameSrc(x.s,R.on(x.k)&&R.on(x.k).src));
+      const unknown=odd.some(x=>x.st==="other"&&x.val==null),dead=odd.filter(x=>x.st==="off");
+      if(odd.length&&(dead.length||unknown||differs))add("size_other",
+        (dead.length?dead.map(x=>`The ${x.k} of ${hn} comes ${offWhy(x.s)}, so nothing arrives there. `).join(""):"")
+        +(odd.some(x=>x.st==="other")?`The ${odd.filter(x=>x.st==="other").map(x=>x.k).join(" and ")} of ${hn} ${odd.filter(x=>x.st==="other").length>1?"come":"comes"} from ${[...new Set(odd.filter(x=>x.st==="other").map(x=>srcName(x.s)))].join(" and ")}, not from this node, whose size is ${ours}. `
+          +(differs?`That gives ${theirs}. `:unknown?"The value is only known when the workflow runs, so it can't be checked here. ":"")
+          +"Plug the same node into this node's width and height inputs so both use one size.":"")
+        +(free.length?` A fix is not offered while a side comes from another node.`:""),null,dead.length||differs?"warn":"info")}}
+  /* reference pictures: ref_image_size, and what is plugged into ref_image_N */
+  if(ref&&H.type===want){
+    const st=plugOf(H,"ref_image_size","ref_image_size"),w=H.widgets.ref_image_size,mineSet=v("refsize")==="max"?"max":"match",theirs=w==="match"||w==="max"?w:null;
+    const eff=st==="mine"?mineSet:st==="other"?null:theirs;
+    if((st==="empty"||st==="nosock")&&theirs&&theirs!==mineSet)add("refsize",`${hn} has ref_image_size set to "${theirs}", but this node is set to "${mineSet}".`
+      +(st==="nosock"?` It shows no ref_image_size socket to connect, so set ref_image_size to "${mineSet}" on ${hn} itself.`:" Connected, the H3 node uses this node's setting."),
+      st==="empty"?fix("refsize","Connect ref_image_size",[L("ref_image_size","ref_image_size")]):null);
+    if(eff==="match"&&shapeNow()!=="custom"&&v("tier")==="draft"){const sq=snap32(Math.sqrt(wh[0]*wh[1]));
+      add("refsize_draft",`With "match", ComfyUI shrinks every reference picture to the clip's pixel count before the model sees it: about ${sq}×${sq} at this draft size, which leaves little of a face. `
+        +(st==="mine"?`Choose "Keep up to 2048 px (max)" under Video size to keep the pictures large; that is slower.`:`Set ref_image_size to "max" on ${hn} to keep the pictures large; that is slower.`))}
+    const pics=Object.keys(H.inputs).filter(k=>/^ref_image_\d+$/.test(k)).sort((a,b)=>a.slice(10)-b.slice(10)),dead=pics.filter(k=>H.inputs[k]&&(H.inputs[k].bypassed||H.inputs[k].muted)),
+      live=pics.filter(k=>H.inputs[k]&&!H.inputs[k].bypassed&&!H.inputs[k].muted).length;
+    if(dead.length)add("ref_off",dead.map(k=>`${k}: ${srcName(H.inputs[k])} is ${offWord(H.inputs[k])}, so no picture arrives there.`).join(" ")+" The pictures after it move up, so <Picture N> in the prompt may name a different picture than you expect.");
+    if(live!==refs.pics)add("ref_count",`${plural(live,"picture")} ${live===1?"arrives":"arrive"} at ${hn}, but the References tab describes ${refs.pics}. Plug in one picture for each, in the same order (ref_image_0 is <Picture 1>).`)}
+  /* frame pictures */
+  if(!ref&&H.type===want){const need=Object.values(FRAMES[mode]||{});
+    for(const k of["first_frame","last_frame"]){const s=has(H.inputs,k)?H.inputs[k]:null,off=s&&(s.bypassed||s.muted);
+      if(need.includes(k)){
+        if(!s||s.missing)add("frame_missing",`${MODE_LABEL[mode]||mode} needs a picture on the ${k} input of ${hn}, and nothing is connected there.`);
+        else if(off)add("frame_off",`${k}: ${srcName(s)} is ${offWord(s)}, so no picture arrives there, though ${MODE_LABEL[mode]||mode} needs one.`)}
+      else if(s&&!off&&!s.missing)add("frame_unused",`A picture is connected to the ${k} input of ${hn}, but ${MODE_LABEL[mode]||mode} doesn't describe one there. The model will still use it: pick a mode that names it, or unplug it.`)}}
+  return P}
+let FIX_WAIT=null,FIX_MSG="",FIX_PATIENCE=5000;  // the fix asked for and not yet answered; what the add-on said about the last one
+/* Ask the add-on for a fix. Called from the click on a fix button, and from nowhere else. */
+function askFix(f){if(!EMBED||FIX_WAIT||!f)return;FIX_WAIT=f.id;FIX_MSG="";paintWire();
+  clearTimeout(askFix.t);askFix.t=setTimeout(()=>{if(FIX_WAIT!==f.id)return;FIX_WAIT=null;FIX_MSG="ComfyUI didn't answer, so it isn't known whether the fix was applied. Close the editor and open it again to see the connections as they are.";paintWire()},FIX_PATIENCE);
+  parent.postMessage({type:"h3pb:fix",id:f.id,links:f.links.map(l=>({from:[...l.from],to:[...l.to]}))},"*")}
+/* The add-on's answer: whether it was done, why not, and the graph as it now is. An answer nobody asked for is ignored. */
+function fixAnswered(m){if(!FIX_WAIT||m.id!==FIX_WAIT)return;FIX_WAIT=null;clearTimeout(askFix.t);
+  FIX_MSG=m.ok===true?"Connected. The workflow changed straight away (this is not part of Save): once this editor is closed, Ctrl+Z in ComfyUI takes it back in one step."
+    :"Couldn't apply that fix: "+(typeof m.reason==="string"&&m.reason?m.reason.slice(0,200):"ComfyUI didn't say why.")+" Nothing was changed.";
+  const g=cleanGraph(m.graph);if(g&&g.ok)setGraph(m.graph);else paintWire()}
+function paintWire(){
+  const box=$("wireCard");if(!box)return;
+  box.hidden=!GRAPH;if(!GRAPH)return;
+  const bad=!GRAPH.ok,H=wiringH3();$("wireErr").hidden=!bad;$("wireMsg").textContent=FIX_MSG;
+  const rows=[];
+  if(H){const w=H.widgets,own={length:w.length!=null?`${w.length} frames`:"",width:w.width!=null?String(w.width):"",height:w.height!=null?String(w.height):"",ref_image_size:w.ref_image_size};
+    for(const[o,k]of[["prompt","prompt"],["length_frames","length"],["width","width"],["height","height"]].concat(H.type==="MiniMaxH3ReferenceToVideo"?[["ref_image_size","ref_image_size"]]:[])){
+      const st=plugOf(H,k,o),s=H.inputs[k];
+      rows.push(h("div",{class:"wrow"+(st==="mine"?" on":"")},h("b",{},`${o} → ${k}`),h("span",{},st==="mine"?"connected":st==="other"?`comes from ${srcName(s)}`:st==="off"?`comes ${offWhy(s)}`
+        :(st==="nosock"?"no socket on the H3 node":"not connected")+(own[k]?` (set to ${own[k]} on the H3 node)`:""))))}}
+  $("wireRows").replaceChildren(...rows);
+  const P=wiringProblems();$("wireOk").hidden=bad||P.length>0;
+  $("wireProbs").replaceChildren(...P.map(p=>h("div",{class:"wprob"+(p.level==="info"?" info":""),data:{id:p.id}},h("span",{},p.text),
+    p.fix?h("button",{type:"button",class:"chip",id:"wfix_"+p.fix.id,disabled:!!FIX_WAIT,onclick:()=>askFix(p.fix)},p.fix.label):null)));
 }
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{})}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
@@ -1971,6 +2092,7 @@ if(EMBED){
   addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
     if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
       for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings)}
+    else if(m.type==="h3pb:fixed"&&started)fixAnswered(m);
     else if(m.type==="h3pb:requestClose")requestClose()});
   parent.postMessage({type:"h3pb:ready"},"*");
 }else start(null);

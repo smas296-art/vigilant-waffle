@@ -55,6 +55,77 @@ class FakeNode {
     this.onConfigure?.(info);
   }
   widget(name) { return this.widgets.find(w => w.name === name); }
+  // LGraphNode.findInputSlot / findOutputSlot: the slot with exactly this name, or -1
+  findInputSlot(name) { return this.inputs.findIndex(s => s.name == name); }
+  findOutputSlot(name) { return this.outputs.findIndex(s => s.name == name); }
+  // LGraphNode.connect -> connectivitySystem.connect + connectSlots (frontend 1.62). The link, or null / undefined when it is refused.
+  // Like the real one it REPLACES a link the target input already has. window.__failConnectAt = n refuses the n-th call on the page.
+  connect(slot, target, targetSlot) {
+    window.__connects = (window.__connects || 0) + 1;
+    if (window.__failConnectAt === window.__connects) return null;
+    const graph = this.graph;
+    if (!graph) return null;
+    const o = typeof slot === "string" ? this.findOutputSlot(slot) : slot;
+    if (o === -1 || o >= this.outputs.length) return null;
+    const b = target && typeof target === "object" ? target : graph.getNodeById(target);
+    if (!b || b === this) return null;
+    let i = typeof targetSlot === "string" ? b.findInputSlot(targetSlot) : typeof targetSlot === "number" ? targetSlot : 0;
+    if (i === -1) return null;
+    if (b.onBeforeConnectInput) { const asked = b.onBeforeConnectInput(i, targetSlot); i = typeof asked === "number" ? asked : null; }
+    if (i === null || i >= b.inputs.length) return null;
+    const input = b.inputs[i], output = this.outputs[o];
+    if (!output) return null;
+    if (!validConnection(output.type, input.type)) return null;
+    if (b.onConnectInput?.(i, output.type, output, this, o) === false) return null;
+    if (this.onConnectOutput?.(o, input.type, input, b, i) === false) return null;
+    const replaced = input.link != null ? graph.links.get(input.link) : null;
+    if (replaced) {
+      graph.beforeChange();
+      graph.links.delete(replaced.id);
+      const from = graph.getNodeById(replaced.origin_id), out = from?.outputs[replaced.origin_slot];
+      if (out?.links) out.links = out.links.filter(x => x !== replaced.id);
+      b.onConnectionsChange?.(1, i, false, replaced, input);
+      from?.onConnectionsChange?.(2, replaced.origin_slot, false, replaced, out);
+    }
+    const l = { id: ++graph.lastLinkId, origin_id: this.id, origin_slot: o, target_id: b.id, target_slot: i, type: input.type || output.type };
+    graph.links.set(l.id, l);
+    (output.links ??= []).push(l.id);
+    input.link = l.id;
+    graph.incrementVersion();
+    this.onConnectionsChange?.(2, o, true, l, output);
+    b.onConnectionsChange?.(1, i, true, l, input);
+    graph.afterChange();
+    return l;
+  }
+  // LGraphNode.disconnectInput -> connectivitySystem.disconnectInput: true unless the slot does not exist
+  disconnectInput(slot) {
+    window.__disconnects = (window.__disconnects || 0) + 1;
+    const i = typeof slot === "string" ? this.findInputSlot(slot) : slot;
+    if (i === -1 || i >= this.inputs.length) return false;
+    const input = this.inputs[i], graph = this.graph, l = input.link != null ? graph.links.get(input.link) : null;
+    if (l) {
+      const from = graph.getNodeById(l.origin_id);
+      if (!from) return false;
+      const out = from.outputs[l.origin_slot];
+      if (!out) return false;
+      graph.links.delete(l.id);
+      out.links = (out.links || []).filter(x => x !== l.id);
+      input.link = null;
+      graph.incrementVersion();
+      this.onConnectionsChange?.(1, i, false, l, input);
+      from.onConnectionsChange?.(2, l.origin_slot, false, l, out);
+    }
+    return true;
+  }
+}
+// LiteGraph.isValidConnection
+function validConnection(a, b) {
+  if (a == "" || a === "*") a = 0;
+  if (b == "" || b === "*") b = 0;
+  if (!a || !b || a == b) return true;
+  a = String(a).toLowerCase(); b = String(b).toLowerCase();
+  if (!a.includes(",") && !b.includes(",")) return a == b;
+  return a.split(",").some(x => b.split(",").some(y => validConnection(x, y)));
 }
 const slots = list => list.map(([name, type, extra]) => ({ name, type, link: null, ...(extra || {}) }));
 const outs = list => list.map(([name, type]) => ({ name, type, links: null }));

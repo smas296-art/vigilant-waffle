@@ -466,6 +466,324 @@ def test_broken_graph_still_opens(page, base):
 
 
 
+# ---------- Task 11: the wiring card and its one-click fixes ----------
+TRACKER = "__app.extensionManager.workflow.activeWorkflow.changeTracker"
+LINKS = "JSON.stringify(__app.graph.serialize().links)"
+DRAFT = dict(NEW, ui=dict(NEW["ui"], mode="ref2va"), vals=dict(NEW["vals"], tier="draft", pic1_role="subject definition"))  # 736x416
+CARD = "(()=>{const e=$('wireCard');return !e||e.hidden?'':e.innerText})()"
+PROBLEMS = "[...document.querySelectorAll('#wireProbs .wprob')].map(e=>e.dataset.id)"
+
+
+def fix_workflow(page, base, unplug, state=DRAFT, extra=""):
+    """The model workflow with some of the H3 node's inputs unplugged, and the undo history starting from there."""
+    workflow(page, base, state)
+    page.evaluate("for(const k of %s)w.h3.disconnectInput(k); %s; %s.reset(); window.__fixes=[]; window.__connects=0; window.__disconnects=0;"
+                  "addEventListener('message',e=>{if(e.data&&e.data.type==='h3pb:fix')__fixes.push(e.data)})" % (json.dumps(unplug), extra, TRACKER))
+    return page.evaluate(LINKS)
+
+
+def link_into(page, name):
+    """[origin node, origin output name] of what is plugged into the H3 node's input, or None."""
+    return page.evaluate("""(()=>{const i=w.h3.inputs.find(s=>s.name===%s),l=i.link==null?null:__app.graph.getLink(i.link);
+      return l?[l.origin_id,__app.graph.getNodeById(l.origin_id).outputs[l.origin_slot].name]:null})()""" % json.dumps(name))
+
+
+def wait_fixed(fr, n=1):
+    fr.wait_for_function(f"window.__replies&&__replies.length>={n}")
+    return fr.evaluate("__replies[__replies.length-1]")
+
+
+def listen(fr):
+    fr.evaluate("window.__replies=[]; addEventListener('message',e=>{if(e.data&&e.data.type==='h3pb:fixed')__replies.push(e.data)})")
+
+
+def test_fix_connects_prompt(page, base):
+    before = fix_workflow(page, base, ["prompt"])
+    fr = open_editor(page)
+    listen(fr)
+    assert "prompt" in fr.evaluate(PROBLEMS), fr.evaluate(CARD)
+    assert "prompt input is not connected" in fr.evaluate(CARD), fr.evaluate(CARD)
+    preview = fr.evaluate("last.plain")
+    fr.click("#wfix_prompt")
+    reply = wait_fixed(fr)
+    assert reply["ok"] is True and reply["id"] == "prompt", reply
+    nid = page.evaluate("n.id")
+    assert link_into(page, "prompt") == [nid, "prompt"]
+    assert len(json.loads(page.evaluate(LINKS))) == len(json.loads(before)) + 1
+    # the card has the new facts: the problem is gone, the row says connected, and it says the workflow was changed
+    fr.wait_for_function("GRAPH.h3[0].inputs.prompt&&GRAPH.h3[0].inputs.prompt.id===GRAPH.builder.id")
+    assert "prompt" not in fr.evaluate(PROBLEMS) and fr.evaluate("!$('wfix_prompt')")
+    assert "prompt → prompt connected" in fr.evaluate(CARD).replace("\n", " "), fr.evaluate(CARD)
+    assert "Ctrl+Z" in fr.evaluate("$('wireMsg').textContent"), fr.evaluate("$('wireMsg').textContent")
+    # one message, one group, one undo step; what the editor shows is still what the node writes
+    assert page.evaluate(f"[__fixes.length,{TRACKER}.befores,{TRACKER}.changeCount,{TRACKER}.undoQueue.length,__connects]") == [1, 1, 0, 1, 1]
+    assert fr.evaluate("last.plain") == preview
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    state = json.loads(page.evaluate("n.widget('builder_state').value"))
+    assert node_out(state)[0] == preview
+
+
+def test_fix_is_one_undo_step(page, base):
+    # a link the user made just before, which ComfyUI has not yet put in its undo history: it must not be swept into the fix's step
+    fix_workflow(page, base, ["width", "height"])
+    page.evaluate("link(w.seconds,'FLOAT',n,'seconds')")
+    before = page.evaluate(LINKS)
+    fr = open_editor(page)
+    listen(fr)
+    assert "size" in fr.evaluate(PROBLEMS), fr.evaluate(CARD)
+    assert "1344×768" in fr.evaluate(CARD) and "736×416" in fr.evaluate(CARD), fr.evaluate(CARD)
+    assert fr.evaluate("$('wfix_size').textContent") == "Connect width and height"
+    # an extension that has ComfyUI look at the graph on every new link: without one group around the fix, that is a step per link
+    page.evaluate(f"void (w.h3.onConnectionsChange=()=>{{{TRACKER}.captureCanvasState()}})")
+    fr.click("#wfix_size")
+    assert wait_fixed(fr)["ok"] is True
+    nid = page.evaluate("n.id")
+    assert [link_into(page, "width"), link_into(page, "height")] == [[nid, "width"], [nid, "height"]]
+    # the user's earlier link is one step, the fix (two links) is one step
+    assert page.evaluate(f"[{TRACKER}.undoQueue.length,{TRACKER}.befores,{TRACKER}.changeCount,__connects]") == [2, 1, 0, 2]
+    assert page.evaluate(f"{TRACKER}.undo()") is True
+    assert page.evaluate(LINKS) == before  # exactly as it was: both links gone, nothing else touched
+    assert [link_into(page, "width"), link_into(page, "height")] == [None, None]
+    assert page.evaluate(f"{TRACKER}.undoQueue.length") == 1
+    fr.wait_for_function("!$('wfix_size')")
+    assert "size" not in fr.evaluate(PROBLEMS)
+
+
+def test_fix_is_all_or_nothing(page, base):
+    for fail, made in (("window.__failConnectAt=2", 1), ("window.__failConnectAt=1", 0),
+                       ("w.h3.onConnectInput=(i)=>w.h3.inputs[i].name!=='height'", 1),
+                       ("const c=n.connect;n.connect=function(o,t,i){if(t.inputs[i].name==='height')throw new Error('boom');return c.apply(this,arguments)}", 1),
+                       # the link is made, but connect says it failed: it is taken back too
+                       ("const c=n.connect;n.connect=function(o,t,i){c.apply(this,arguments);return t.inputs[i].name==='height'?null:{}}", 2)):
+        before = fix_workflow(page, base, ["width", "height"])
+        fr = open_editor(page)
+        listen(fr)
+        page.evaluate("(()=>{" + fail + "})()")
+        fr.click("#wfix_size")
+        reply = wait_fixed(fr)
+        assert reply["ok"] is False and reply["reason"], (fail, reply)
+        assert page.evaluate(LINKS) == before, fail  # no link remains, the first one included
+        assert [link_into(page, "width"), link_into(page, "height")] == [None, None], fail
+        assert page.evaluate("__disconnects") == made, (fail, page.evaluate("__disconnects"))
+        # the undo history has no step for it, and the group was closed, or ComfyUI would record nothing from here on
+        assert page.evaluate(f"[{TRACKER}.undoQueue.length,{TRACKER}.changeCount]") == [0, 0], fail
+        msg = fr.evaluate("$('wireMsg').textContent")
+        assert "Couldn't apply that fix" in msg and "Nothing was changed" in msg, msg
+        assert "size" in fr.evaluate(PROBLEMS) and fr.evaluate("!!$('wfix_size')&&!$('wfix_size').disabled"), fail
+        # the group really was closed: a later change is recorded as usual
+        page.evaluate(f"link(w.seconds,'FLOAT',n,'seconds'); {TRACKER}.captureCanvasState()")
+        assert page.evaluate(f"{TRACKER}.undoQueue.length") == 1, fail
+
+
+def test_fix_never_replaces_a_user_link(page, base):
+    # the editor read the graph with both sockets empty; then the user plugged a node of their own into one of them
+    fix_workflow(page, base, ["width", "height"])
+    fr = open_editor(page)
+    listen(fr)
+    assert fr.evaluate("!!$('wfix_size')")
+    page.evaluate(f"window.mine=link(w.size,'width',w.h3,'width'); {TRACKER}.captureCanvasState()")
+    before = page.evaluate(LINKS)
+    fr.click("#wfix_size")
+    reply = wait_fixed(fr)
+    assert reply["ok"] is False and "never replaces" in reply["reason"], reply
+    assert page.evaluate(LINKS) == before
+    assert link_into(page, "width") == [page.evaluate("w.size.id"), "width"] and link_into(page, "height") is None  # neither, not just one
+    assert page.evaluate("[w.h3.inputs.find(s=>s.name==='width').link===mine.id,__connects,__disconnects]") == [True, 0, 0]
+    assert page.evaluate(f"[{TRACKER}.undoQueue.length,{TRACKER}.befores]") == [1, 0]
+    # with the new facts the card no longer offers it: a size fix is only for sockets that are all free
+    fr.wait_for_function("!$('wfix_size')")
+    assert "Couldn't apply that fix" in fr.evaluate("$('wireMsg').textContent")
+    # the same for each single-link fix, asked for directly
+    for name, fix in (("prompt", "prompt"), ("length", "length"), ("ref_image_size", "refsize")):
+        out = "length_frames" if name == "length" else name
+        fix_workflow(page, base, ["prompt", "length", "ref_image_size"],
+                     extra=f"w.other=make.intConst(5,'Mine'); w.other.outputs[0].type='*'; window.mine=link(w.other,0,w.h3,'{name}')")
+        before = page.evaluate(LINKS)
+        fr = open_editor(page)
+        listen(fr)
+        assert fr.evaluate(f"!$('wfix_{fix}')"), name
+        fr.evaluate(f"parent.postMessage({{type:'h3pb:fix',id:'{fix}',links:[{{from:[GRAPH.builder.id,'{out}'],to:[GRAPH.h3[0].id,'{name}']}}]}},'*')")
+        reply = wait_fixed(fr)
+        assert reply["ok"] is False and "never replaces" in reply["reason"], (name, reply)
+        assert page.evaluate(LINKS) == before and page.evaluate("[__connects,__disconnects]") == [0, 0], name
+
+
+def forged(fr, page, msg):
+    """Post `msg` (a JS expression) from the editor's own window, as a compromised editor could, and return the add-on's answer."""
+    n = fr.evaluate("__replies.length")
+    fr.evaluate(f"(()=>{{const B=GRAPH.builder.id,H=GRAPH.h3[0].id;parent.postMessage({msg},'*')}})()")
+    fr.wait_for_function(f"__replies.length>{n}", timeout=3000)
+    return fr.evaluate("__replies[__replies.length-1]")
+
+
+FORGED = [
+    # a seconds value into the H3 node's frames input: this node's duration_s output, a seconds node, by name and by slot number
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'duration_s'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,2],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[%(sec)d,'FLOAT'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[%(sec)d,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']},{from:[B,'duration_s'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']},{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[H,'width']},{from:[B,'width'],to:[H,'width']}]}",
+    # pairs that are not on the list, in any fix
+    "{type:'h3pb:fix',id:'size',links:[{from:[B,'length_frames'],to:[H,'width']}]}",
+    "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[H,'height']}]}",
+    "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'prompt',links:[{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'prompt',links:[{from:[B,'warnings'],to:[H,'prompt']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,12]}]}",
+    # targets that are not an H3 node: a maths node, this node itself, a node that is not there
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[%(frames)d,'values.a']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[B,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[4242,'length']}]}",
+    "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[H,'width']},{from:[B,'height'],to:[%(size)d,'height']}]}",
+    # fix ids and shapes nobody offers
+    "{type:'h3pb:fix',id:'bogus',links:[{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'constructor',links:[{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'__proto__',links:[{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:['length'],links:[{from:[B,'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length'}",
+    "{type:'h3pb:fix',id:'length',links:[]}",
+    "{type:'h3pb:fix',id:'length',links:'length_frames>length'}",
+    "{type:'h3pb:fix',id:'length',links:[null]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:'B.length_frames',to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames',0],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[B,{}],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:[{from:[String(B),'length_frames'],to:[H,'length']}]}",
+    "{type:'h3pb:fix',id:'length',links:Array(50).fill({from:[B,'length_frames'],to:[H,'length']})}",
+]
+
+
+def test_fix_never_wires_seconds_into_frames(page, base):
+    before = fix_workflow(page, base, ["length", "width", "height"])
+    ids = page.evaluate("({sec:w.seconds.id,frames:w.frames.id,size:w.size.id})")
+    fr = open_editor(page)
+    listen(fr)
+    for msg in FORGED:
+        reply = forged(fr, page, msg % ids)
+        assert reply["ok"] is False and isinstance(reply["reason"], str) and reply["reason"], (msg, reply)
+        assert page.evaluate(LINKS) == before, msg
+        assert page.evaluate(f"[__connects,__disconnects,{TRACKER}.befores,{TRACKER}.undoQueue.length]") == [0, 0, 0, 0], msg
+    # a graph whose sockets are mislabelled does not get round it either: a second output called length_frames, or a seconds
+    # output that was given that name, is not the one this node declares
+    page.evaluate("n.outputs[2].name='length_frames'")
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is False and page.evaluate(LINKS) == before, reply
+    page.evaluate("n.outputs[2].name='duration_s'; n.outputs[1].type='FLOAT'")
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is False and page.evaluate(LINKS) == before, reply
+    # ... nor when the input would take anything, or the mislabelled output even has the right type
+    page.evaluate("w.h3.inputs.find(s=>s.name==='length').type='*'")
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is False and page.evaluate(LINKS) == before, reply
+    page.evaluate("w.h3.inputs.find(s=>s.name==='length').type='INT'; n.outputs[1].type='INT'; n.outputs[2].name='length_frames'; n.outputs[2].type='INT'")
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is False and page.evaluate(LINKS) == before, reply
+    page.evaluate("n.outputs[2].name='duration_s'; n.outputs[2].type='FLOAT'")
+    # the one pair that is allowed, asked for the same way, is made: frames into frames
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is True, reply
+    assert link_into(page, "length") == [page.evaluate("n.id"), "length_frames"]
+    assert page.evaluate("(()=>{const l=__app.graph.getLink(w.h3.inputs.find(s=>s.name==='length').link);return [l.origin_slot,n.outputs[l.origin_slot].type]})()") == [1, "INT"]
+
+
+def test_fix_checks_the_graph_again(page, base):
+    # what the editor saw may be out of date by the time of the click: the add-on looks again and leaves an odd graph alone
+    for what, change, word in (
+            ("the H3 node was deleted", "__app.graph._nodes.splice(__app.graph._nodes.indexOf(w.h3),1); delete __app.graph._nodes_by_id[w.h3.id]; w.h3.graph=null", "no longer"),
+            ("the H3 node became another kind of node", "w.h3.type=w.h3.comfyClass='KSampler'", ""),
+            ("the socket is gone", "w.h3.inputs=w.h3.inputs.filter(s=>s.name!=='height')", "socket"),
+            ("the socket takes something else now", "w.h3.inputs.find(s=>s.name==='height').type='IMAGE'", "kind of value"),
+            ("this node left the graph", "n.graph=null", "no longer"),
+            ("this node is not the one the graph has under that id", "__app.graph._nodes_by_id[n.id]=make.intConst(1)", "no longer"),
+            ("another extension redirects connections", "w.h3.onBeforeConnectInput=()=>3", "redirects"),
+            ("the graph throws", "__app.graph.getNodeById=()=>{throw new Error('boom')}", "")):
+        before = fix_workflow(page, base, ["width", "height"])
+        fr = open_editor(page)
+        listen(fr)
+        page.evaluate("(()=>{" + change + "})()")
+        fr.click("#wfix_size")
+        reply = wait_fixed(fr)
+        assert reply["ok"] is False and word in reply["reason"], (what, reply)
+        assert page.evaluate("[__connects,__disconnects]") == [0, 0], what
+        assert page.evaluate(f"[{TRACKER}.befores,{TRACKER}.changeCount]") == [0, 0], what
+        assert "Couldn't apply that fix" in fr.evaluate("$('wireMsg').textContent"), what
+        # the editor still works
+        assert fr.evaluate("last.plain.length") > 0, what
+        fr.click("#bSave")
+        page.wait_for_function("!document.getElementById('h3pb-overlay')")
+        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 2, what
+        if "graph" not in what:
+            assert page.evaluate(LINKS) == before, what
+
+
+def test_no_fix_without_a_click(page, base):
+    # a workflow with everything wrong at once: every fix is on offer, and none may be taken unasked
+    before = fix_workflow(page, base, ["prompt", "length", "width", "height"], dict(DRAFT, vals=dict(DRAFT["vals"], refsize="max")))
+    for _ in range(2):
+        fr = open_editor(page)
+        assert fr.evaluate("['wfix_prompt','wfix_length','wfix_size','wfix_refsize'].map(id=>!!$(id))") == [True] * 4, fr.evaluate(CARD)
+        # looking around, editing, redrawing, new facts: none of it is a click on a fix
+        for tab in ("shots", "refs", "clip"):
+            fr.click(f"#tabs button[data-t={tab}]")
+        fr.evaluate("$('s1_weather').value='in heavy rain';render();setGraph(JSON.parse(JSON.stringify(GRAPH)));render()")
+        fr.focus("#wfix_size")
+        fr.hover("#wfix_size")
+        page.wait_for_timeout(250)
+        assert page.evaluate(LINKS) == before
+        fr.click("#bSave")
+        page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    fr = open_editor(page)
+    close_editor(page, fr)
+    assert page.evaluate(LINKS) == before
+    assert page.evaluate(f"[__fixes.length,__connects,__disconnects,{TRACKER}.befores,__app.graph.beforeChanges||0]") == [0, 0, 0, 0, 0]
+    # the two saves are the only things in the undo history (the second changed nothing)
+    assert page.evaluate(f"{TRACKER}.undoQueue.length") == 1
+
+
+def test_forged_fix_from_other_window_ignored(page, base):
+    before = fix_workflow(page, base, ["prompt"])
+    fr = open_editor(page)
+    listen(fr)
+    msg = "{type:'h3pb:fix',id:'prompt',links:[{from:[%d,'prompt'],to:[%d,'prompt']}]}" % (page.evaluate("n.id"), page.evaluate("w.h3.id"))
+    # from ComfyUI's own window, and from another frame on the page (any other extension, an advert, a preview)
+    page.evaluate(f"window.postMessage({msg},'*')")
+    doc = "<script>parent.postMessage(%s,'*');parent.postMessage({type:'h3pb:fixed',id:'prompt',ok:true},'*')</" % msg + "script>"
+    page.evaluate("doc=>new Promise(done=>{const f=document.createElement('iframe');f.srcdoc=doc;f.onload=()=>setTimeout(done,150);document.body.append(f)})", doc)
+    page.wait_for_timeout(150)
+    assert page.evaluate(LINKS) == before and link_into(page, "prompt") is None
+    assert page.evaluate(f"[__connects,{TRACKER}.befores]") == [0, 0] and fr.evaluate("__replies.length") == 0
+    # the editor, for its part, takes "fixed" answers only from ComfyUI's window and only for a fix it asked for
+    fr.evaluate("""(()=>{const g=JSON.parse(JSON.stringify(GRAPH));g.h3=[];window.postMessage({type:'h3pb:fixed',id:'prompt',ok:true,graph:g},'*')})()""")
+    page.evaluate("""(()=>{const f=document.querySelector('#h3pb-overlay iframe');f.contentWindow.postMessage({type:'h3pb:fixed',id:'prompt',ok:true,graph:{ok:true,builder:{id:1},h3:[]}},'*')})()""")
+    page.wait_for_timeout(150)
+    assert fr.evaluate("GRAPH.h3.length") == 1 and fr.evaluate("$('wireMsg').textContent") == ""
+    # the very same request from the editor's window is carried out
+    fr.evaluate(f"parent.postMessage({msg},'*')")
+    assert wait_fixed(fr)["ok"] is True
+    assert link_into(page, "prompt") == [page.evaluate("n.id"), "prompt"]
+
+
+def test_wiring_card_text_is_plain(page, base):
+    workflow(page, base, DRAFT)
+    page.evaluate(f"""for(const k of ['prompt','length','width','height'])w.h3.disconnectInput(k);
+      for(const x of [w.seconds,w.size,w.h3,w.pic1,w.pic2,w.frames])x.title={json.dumps(EVIL)};
+      link(w.frames,'INT',w.h3,'length'); link(w.size,'width',w.h3,'width'); link(w.pic1,'IMAGE',w.h3,'prompt')""")
+    fr = open_editor(page)
+    listen(fr)
+    text = fr.evaluate(CARD)
+    assert text.count(EVIL) >= 5, text
+    assert fr.evaluate("document.querySelectorAll('#wireCard img, #wireCard script').length") == 0
+    # an answer from the add-on is shown as text too
+    fr.evaluate("parent.postMessage({type:'h3pb:fix',id:'bogus',links:[]},'*')")
+    wait_fixed(fr)
+    page.wait_for_timeout(100)
+    assert page.evaluate("window.pwned") is None and fr.evaluate("window.pwned") is None
+    assert fr.evaluate("document.querySelectorAll('img').length") == 0
+
+
+
 
 if __name__ == "__main__":
     n, errors = 0, []

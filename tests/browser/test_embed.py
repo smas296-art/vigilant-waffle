@@ -2783,7 +2783,7 @@ def test_standalone_has_no_source_strip(page, base):
     assert fr.evaluate("[!!$('srcStrip'),$('srcStrip').hidden,GRAPH]") == [True, True, None] and fr.evaluate(STRIP) == ""
     # with a graph it is the first thing on the Clip tab, above the look card
     frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of()})
-    assert fr.evaluate("[$('srcStrip').hidden,$('srcStrip').nextElementSibling.id,$('srcStrip').getClientRects().length>0]") == [False, "lookCard", True]
+    assert fr.evaluate("[$('srcStrip').hidden,$('srcStrip').nextElementSibling.id,$('wireCard').nextElementSibling.id,$('srcStrip').getClientRects().length>0]") == [False, "wireCard", "lookCard", True]
     text = fr.evaluate(STRIP)
     assert "243 frames · 10.13 s from this node" in text and "1344×768 from this node" in text and "No MiniMax H3 node found in this workflow." in text, text
 
@@ -2962,6 +2962,233 @@ def test_odd_graph_in_init_is_harmless(page, base):
     # titles are cut to 120 characters on the way in, so a huge one cannot swamp the page
     frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of({"length": gsrc("x" * 100000)})})
     assert len(fr.evaluate("GRAPH.builder.inputs.length.title")) == 120 and len(fr.evaluate(STRIP)) < 1000
+
+
+
+# ---------- Task 11: the wiring card ----------
+def mine(output):
+    return {"id": 1, "title": "MiniMax H3 Prompt Builder", "type": "H3PromptBuilderUI", "output": output, "bypassed": False, "muted": False,
+            "missing": False, "value": None, "unit": None, "preview": None}
+
+
+WIRED_UP = {"prompt": mine("prompt"), "length": mine("length_frames"), "width": mine("width"), "height": mine("height")}
+
+
+def h3_all(setting="match", **inputs):
+    """A reference node that takes everything from this node and has one picture plugged in."""
+    return h3_ref(setting, **{**WIRED_UP, "ref_image_size": mine("ref_image_size"), "ref_image_0": gsrc("Load Image"), **inputs})
+
+
+def h3_img(**inputs):
+    return {"id": 3, "title": "MiniMax H3 Image to Video", "type": "MiniMaxH3ImageToVideo", "mode": 0,
+            "inputs": {**WIRED_UP, "first_frame": None, "last_frame": None, **inputs}, "widgets": {"width": 1344, "height": 768, "length": 124}}
+
+
+def without(node, *keys):
+    return dict(node, inputs={k: v for k, v in node["inputs"].items() if k not in keys})
+
+
+REF2 = dict(REF, wording=2)                                                          # ref2va, 124 frames, 1344x768, one picture
+REF_DRAFT = dict(REF2, vals=dict(REF["vals"], tier="draft"))                         # 736x416
+REF_MAX = dict(REF2, vals=dict(REF["vals"], refsize="max"))
+DRAFT_MAX = dict(REF2, vals=dict(REF["vals"], tier="draft", refsize="max"))
+T2V = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 2}, "vals": {"s1_weather": "in thick fog"}, "vary": []}
+I2V, FL2V = dict(T2V, ui=dict(T2V["ui"], mode="i2va")), dict(T2V, ui=dict(T2V["ui"], mode="fl2va"))
+PIC = gsrc("Load Image", type="LoadImage", output="IMAGE")
+SECS = gsrc("Float (Duration)", 5, id=8, type="PrimitiveFloat", output="FLOAT", unit="seconds")
+# (what the graph is like, saved state, graph, problem ids in order of the card, {fix id: links it asks for})
+RULES = [
+    ("everything comes from this node", REF2, graph_of(h3=[h3_all()]), [], {}),
+    ("no H3 node", REF2, graph_of(), ["no_h3"], {}),
+    ("the mode needs the other H3 node", REF2, graph_of(h3=[h3_img()]), ["wrong_h3"], {}),
+    ("... and the other way round", T2V, graph_of(h3=[h3_all()]), ["wrong_h3"], {}),
+    ("both kinds in the graph: the one the mode needs is used", I2V, graph_of(h3=[h3_all(prompt=None), h3_img(first_frame=PIC)]), [], {}),
+    ("the H3 node is bypassed", REF2, graph_of(h3=[dict(h3_all(), mode=4)]), ["h3_off"], {}),
+    ("the H3 node is muted", REF2, graph_of(h3=[dict(h3_all(), mode=2)]), ["h3_off"], {}),
+    # prompt
+    ("prompt not connected", REF2, graph_of(h3=[h3_all(prompt=None)]), ["prompt"], {"prompt": [[[1, "prompt"], [2, "prompt"]]]}),
+    ("prompt from another node", REF2, graph_of(h3=[h3_all(prompt=gsrc("Text"))]), ["prompt_other"], {}),
+    ("prompt from a bypassed node: the link is there, so no fix", REF2, graph_of(h3=[h3_all(prompt=gsrc("Text", bypassed=True))]), ["prompt_other"], {}),
+    ("prompt from a link that leads nowhere", REF2, graph_of(h3=[h3_all(prompt=gsrc("", missing=True, id=None))]), ["prompt_other"], {}),
+    ("the H3 node has no prompt socket", REF2, graph_of(h3=[without(h3_all(), "prompt")]), ["prompt"], {}),
+    ("another builder's prompt is not this node's", REF2, graph_of(h3=[h3_all(prompt=dict(mine("prompt"), id=99))]), ["prompt_other"], {}),
+    # length
+    ("length not connected", REF2, graph_of(h3=[h3_all(length=None)]), ["length"], {"length": [[[1, "length_frames"], [2, "length"]]]}),
+    ("no length socket", REF2, graph_of(h3=[without(h3_all(), "length")]), ["length"], {}),
+    ("length from the node that also feeds this node's length", REF2,
+     graph_of({"length": gsrc("Frames")}, [h3_all(length=gsrc("Frames"))]), [], {}),
+    ("length from a node this one knows nothing of", REF2, graph_of(h3=[h3_all(length=gsrc("Math Expression", id=9))]), ["length_other"], {}),
+    ("length from a constant that gives the same frames", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 124))]), [], {}),
+    ("... the same after rounding up to 17k+5", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 120))]), [], {}),
+    ("length from a constant that gives other frames", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 243))]), ["length_other"], {}),
+    ("this node's duration_s is not its length_frames", REF2, graph_of(h3=[h3_all(length=mine("duration_s"))]), ["length_other"], {}),
+    ("length from a bypassed node", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 124, bypassed=True))]), ["length_other"], {}),
+    # seconds into frames
+    ("seconds into the H3 node's length", REF2, graph_of(h3=[h3_all(length=SECS)]), ["length_other", "seconds_into_frames"], {}),
+    ("seconds into this node's length input", REF2, graph_of({"length": SECS}, [h3_all()]), ["seconds_into_frames"], {}),
+    ("seconds into this node's seconds input is right", REF2, graph_of({"seconds": SECS}, [h3_all()]), [], {}),
+    # size
+    ("size not connected but the same", REF2, graph_of(h3=[h3_all(width=None, height=None)]), [], {}),
+    ("size not connected and different", DRAFT_MAX, graph_of(h3=[h3_all("max", width=None, height=None)]), ["size"],
+     {"size": [[[1, "width"], [2, "width"]], [[1, "height"], [2, "height"]]]}),
+    ("one side connected to this node, the other free and different: only the free one", DRAFT_MAX, graph_of(h3=[h3_all("max", height=None)]), ["size"],
+     {"size": [[[1, "height"], [2, "height"]]]}),
+    ("one side from another node: no fix, even for the free side", DRAFT_MAX, graph_of(h3=[h3_all("max", width=gsrc("Sizes"), height=None)]), ["size_other"], {}),
+    ("no width socket", DRAFT_MAX, graph_of(h3=[without(h3_all("max", height=None), "width")]), ["size"], {}),
+    ("size from the node that also feeds this node's size", REF2,
+     graph_of({"width": gsrc("Sizes", output="width"), "height": gsrc("Sizes", output="height")},
+              [h3_all(width=gsrc("Sizes", output="width"), height=gsrc("Sizes", output="height"))]), [], {}),
+    ("size from constants that give this node's size", REF2, graph_of(h3=[h3_all(width=gsrc("W", 1344), height=gsrc("H", 768))]), [], {}),
+    ("size from constants that give another size", REF2, graph_of(h3=[h3_all(width=gsrc("W", 1024), height=gsrc("H", 768))]), ["size_other"], {}),
+    ("size from a node that works it out later", REF2, graph_of(h3=[h3_all(width=gsrc("Sizes"), height=gsrc("Sizes"))]), ["size_other"], {}),
+    # reference picture size
+    ("ref_image_size free, the two settings differ", REF_MAX, graph_of(h3=[h3_all("match", ref_image_size=None)]), ["refsize"],
+     {"refsize": [[[1, "ref_image_size"], [2, "ref_image_size"]]]}),
+    ("... and the H3 node has no socket for it: told what to pick, no fix", REF_MAX, graph_of(h3=[without(h3_all("match"), "ref_image_size")]), ["refsize"], {}),
+    ("ref_image_size free, the two settings agree", REF2, graph_of(h3=[h3_all("match", ref_image_size=None)]), [], {}),
+    ("ref_image_size from another node", REF_MAX, graph_of(h3=[h3_all("match", ref_image_size=gsrc("Chooser"))]), [], {}),
+    ("match at a draft size, set on this node", REF_DRAFT, graph_of(h3=[h3_all("max")]), ["refsize_draft"], {}),
+    ("match at a draft size, set on the H3 node", REF_DRAFT, graph_of(h3=[h3_all("match", ref_image_size=None)]), ["refsize_draft"], {}),
+    ("max at a draft size", DRAFT_MAX, graph_of(h3=[h3_all("match")]), [], {}),
+    # frame pictures
+    ("the first frame is not connected", I2V, graph_of(h3=[h3_img()]), ["frame_missing"], {}),
+    ("the first frame's loader is bypassed", I2V, graph_of(h3=[h3_img(first_frame=dict(PIC, bypassed=True))]), ["frame_off"], {}),
+    ("the first frame's loader is muted", I2V, graph_of(h3=[h3_img(first_frame=dict(PIC, muted=True))]), ["frame_off"], {}),
+    ("first and last frame, one missing", FL2V, graph_of(h3=[h3_img(first_frame=PIC)]), ["frame_missing"], {}),
+    ("first and last frame, both there", FL2V, graph_of(h3=[h3_img(first_frame=PIC, last_frame=PIC)]), [], {}),
+    ("a last frame the mode does not describe", I2V, graph_of(h3=[h3_img(first_frame=PIC, last_frame=PIC)]), ["frame_unused"], {}),
+    ("a picture connected in Text only", T2V, graph_of(h3=[h3_img(first_frame=PIC)]), ["frame_unused"], {}),
+    ("Text only with no pictures", T2V, graph_of(h3=[h3_img()]), [], {}),
+    # reference pictures
+    ("more pictures plugged in than described", REF2, graph_of(h3=[h3_all(ref_image_1=PIC)]), ["ref_count"], {}),
+    ("no picture plugged in", REF2, graph_of(h3=[h3_all(ref_image_0=None)]), ["ref_count"], {}),
+    ("a bypassed loader between the pictures", REF2, graph_of(h3=[h3_all(ref_image_1=dict(PIC, bypassed=True))]), ["ref_off"], {}),
+    ("the only loader is muted", REF2, graph_of(h3=[h3_all(ref_image_0=dict(PIC, muted=True))]), ["ref_off", "ref_count"], {}),
+    # several at once, in the card's order
+    ("nothing connected, draft size", REF_DRAFT, graph_of(h3=[h3_ref("match", ref_image_0=PIC)]), ["prompt", "length", "size", "refsize_draft"],
+     {"prompt": [[[1, "prompt"], [2, "prompt"]]], "length": [[[1, "length_frames"], [2, "length"]]],
+      "size": [[[1, "width"], [2, "width"]], [[1, "height"], [2, "height"]]]}),
+]
+
+
+def test_standalone_has_no_wiring_card(page, base):
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("[!!$('wireCard'),$('panels').textContent.includes('Wiring'),wiringProblems()]") == [False, False, []]
+    # a graph handed to the page on its own changes nothing, and asks nobody for anything
+    page.evaluate("window.sent=[];const pm=window.postMessage.bind(window);window.postMessage=(m,...a)=>{sent.push(m);return pm(m,...a)}")
+    page.evaluate("postMessage({type:'h3pb:init',state:{},graph:%s},'*');postMessage({type:'h3pb:fixed',id:'prompt',ok:true,graph:%s},'*')"
+                  % (json.dumps(graph_of(h3=[h3_ref()])), json.dumps(graph_of(h3=[h3_ref()]))))
+    page.wait_for_timeout(100)
+    assert page.evaluate("[GRAPH,!!$('wireCard'),sent.filter(m=>m&&m.type==='h3pb:fix').length]") == [None, False, 0]
+    # inside ComfyUI with an older add-on (no graph): the card stays hidden; a graph that could not be read: it says so and offers nothing
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
+    assert fr.evaluate("[!!$('wireCard'),$('wireCard').hidden]") == [True, True]
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": {"ok": False}})
+    assert fr.evaluate("[$('wireCard').hidden,wiringProblems().length,document.querySelectorAll('#wireCard button').length]") == [False, 0, 0]
+    assert "Couldn't read the workflow around this node" in fr.evaluate("$('wireCard').innerText")
+
+
+def test_problem_rules(page, base):
+    seen = set()
+    for what, state, graph, ids, fixes in RULES:
+        frame, fr = open_embedded(page, base, {"state": state, "embeddings": [], "graph": graph})
+        got = fr.evaluate("wiringProblems().map(p=>[p.id,p.fix?p.fix.id:null,p.fix?p.fix.links.map(l=>[l.from,l.to]):null,p.text,p.fix?p.fix.label:null])")
+        assert [g[0] for g in got] == ids, (what, [(g[0], g[3]) for g in got])
+        assert {g[1]: g[2] for g in got if g[1]} == fixes, (what, got)
+        # the card shows exactly these: one line each, a button for each fix and for nothing else
+        shown = fr.evaluate("[...document.querySelectorAll('#wireProbs .wprob')].map(e=>[e.dataset.id,e.querySelector('span').textContent,[...e.querySelectorAll('button')].map(b=>[b.id,b.textContent])])")
+        assert [x[0] for x in shown] == ids and [x[1] for x in shown] == [g[3] for g in got], (what, shown)
+        assert [b for x in shown for b in x[2]] == [["wfix_" + g[1], g[4]] for g in got if g[1]], (what, shown)
+        assert all(len(g[3]) > 20 for g in got), (what, got)
+        assert fr.evaluate("$('wireOk').hidden") is bool(ids), what
+        # a fix only ever asks for this node's output into the H3 node's input of the allowed name
+        for g in got:
+            for f, t in g[2] or []:
+                assert (f[1], t[1]) in {("prompt", "prompt"), ("length_frames", "length"), ("width", "width"), ("height", "height"),
+                                        ("ref_image_size", "ref_image_size")} and f[0] == 1, (what, g)
+        seen.update(ids)
+    assert seen == {"no_h3", "wrong_h3", "h3_off", "prompt", "prompt_other", "length", "length_other", "seconds_into_frames", "size", "size_other",
+                    "refsize", "refsize_draft", "frame_missing", "frame_off", "frame_unused", "ref_count", "ref_off"}, seen
+    # the rows: each of this node's outputs and where its partner on the H3 node gets its value
+    frame, fr = open_embedded(page, base, {"state": REF_DRAFT, "embeddings": [], "graph": graph_of(
+        h3=[h3_all("match", prompt=None, length=gsrc("Math Expression"), width=gsrc("Sizes", bypassed=True), ref_image_size=None)])})
+    rows = fr.evaluate("[...document.querySelectorAll('#wireRows .wrow')].map(e=>e.innerText.replace(/\\s+/g,' ').trim())")
+    assert rows == ["prompt → prompt not connected", "length_frames → length comes from 'Math Expression'",
+                    "width → width comes from 'Sizes', which is bypassed", "height → height connected",
+                    "ref_image_size → ref_image_size not connected (set to match on the H3 node)"], rows
+    # what the user picks in the editor changes the problems at once (here: leaving the draft size)
+    assert "refsize_draft" in fr.evaluate("wiringProblems().map(p=>p.id)")
+    fr.evaluate("$('tier').value='native';render()")
+    assert "refsize_draft" not in fr.evaluate(PROBS)
+    # the no-socket case says which value to pick on the H3 node
+    frame, fr = open_embedded(page, base, {"state": REF_MAX, "embeddings": [], "graph": graph_of(h3=[without(h3_all("match"), "ref_image_size")])})
+    text = fr.evaluate("wiringProblems()[0].text")
+    assert 'set ref_image_size to "max" on \'MiniMax H3 Reference to Video\'' in text, text
+    # an image mode has no ref_image_size row
+    frame, fr = open_embedded(page, base, {"state": I2V, "embeddings": [], "graph": graph_of(h3=[h3_img(first_frame=PIC)])})
+    assert fr.evaluate("document.querySelectorAll('#wireRows .wrow').length") == 4
+
+
+PROBS = "[...document.querySelectorAll('#wireProbs .wprob')].map(e=>e.dataset.id)"
+
+
+def test_fix_is_asked_only_by_a_click(page, base):
+    g = graph_of(h3=[h3_all(prompt=None, length=None)])
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": g})
+    asked = lambda: page.evaluate("window.msgs.filter(m=>m.type==='h3pb:fix')")  # noqa: E731
+    assert fr.evaluate(PROBS) == ["prompt", "length"]
+    # drawing, new facts, moving about, undo: nothing is asked of ComfyUI
+    fr.evaluate("render();setGraph(%s);undo&&undo();render()" % json.dumps(g))
+    for tab in ("refs", "clip"):
+        frame.locator(f"#tabs button[data-t={tab}]").click()
+    frame.locator("#wfix_prompt").hover()
+    page.wait_for_timeout(100)
+    assert asked() == []
+    frame.locator("#wfix_prompt").click()
+    assert wait_msg(page, "h3pb:fix") == {"type": "h3pb:fix", "id": "prompt", "links": [{"from": [1, "prompt"], "to": [2, "prompt"]}]}
+    # while that is out, no second request can be sent, and redrawing does not send it again
+    assert fr.evaluate("[...document.querySelectorAll('#wireProbs button')].every(b=>b.disabled)")
+    fr.evaluate("render();$('wfix_length').click();$('wfix_prompt').click();askFix(wiringProblems()[1].fix)")
+    page.wait_for_timeout(100)
+    assert len(asked()) == 1
+    # an answer that does not come from ComfyUI's window (here: from the page itself) is not an answer
+    fr.evaluate("window.postMessage(%s,'*')" % json.dumps({"type": "h3pb:fixed", "id": "prompt", "ok": True, "graph": graph_of()}))
+    page.wait_for_timeout(100)
+    assert fr.evaluate("GRAPH.h3.length") == 1 and fr.evaluate("$('wireMsg').textContent") == "" and fr.evaluate("$('wfix_prompt').disabled")
+    # an answer for some other fix is not the one awaited
+    done = graph_of(h3=[h3_all(length=None)])
+    page.evaluate("send(%s)" % json.dumps({"type": "h3pb:fixed", "id": "size", "ok": True, "graph": graph_of()}))
+    page.wait_for_timeout(100)
+    assert fr.evaluate("GRAPH.h3.length") == 1 and fr.evaluate("$('wireMsg').textContent") == ""
+    # the answer brings new facts: the preview and the card follow them, the saved state is untouched
+    loaded = fr.evaluate("JSON.stringify(stateForSave())")
+    page.evaluate("send(%s)" % json.dumps({"type": "h3pb:fixed", "id": "prompt", "ok": True, "graph": done}))
+    fr.wait_for_function("$('wireMsg').textContent!==''")
+    assert fr.evaluate(PROBS) == ["length"] and fr.evaluate("!$('wfix_length').disabled")
+    assert fr.evaluate("JSON.stringify(stateForSave())") == loaded
+    assert "Ctrl+Z" in fr.evaluate("$('wireMsg').textContent")
+    # a second answer nobody is waiting for changes nothing
+    page.evaluate("send(%s)" % json.dumps({"type": "h3pb:fixed", "id": "prompt", "ok": True, "graph": graph_of()}))
+    page.wait_for_timeout(100)
+    assert fr.evaluate(PROBS) == ["length"]
+    # a refusal: the reason is shown as text, and an answer with no usable graph keeps the facts there were
+    frame.locator("#wfix_length").click()
+    wait_msg(page, "h3pb:fix", 2)
+    page.evaluate("send(%s)" % json.dumps({"type": "h3pb:fixed", "id": "length", "ok": False, "reason": HOSTILE}))
+    fr.wait_for_function("$('wireMsg').textContent.includes('Nothing was changed')")
+    assert HOSTILE in fr.evaluate("$('wireMsg').textContent") and fr.evaluate("document.querySelectorAll('img').length") == 0
+    assert fr.evaluate(PROBS) == ["length"] and fr.evaluate("GRAPH.ok") is True
+    # an add-on that never answers (an older one): the buttons come back, and the card says what is not known
+    fr.evaluate("FIX_PATIENCE=150")
+    frame.locator("#wfix_length").click()
+    wait_msg(page, "h3pb:fix", 3)
+    fr.wait_for_function("$('wireMsg').textContent.includes(\"didn't answer\")&&!$('wfix_length').disabled")
+    assert len(asked()) == 3
+    # the keyboard reaches a fix like any button
+    frame.locator("#wfix_length").focus()
+    page.keyboard.press("Enter")
+    wait_msg(page, "h3pb:fix", 4)
 
 
 

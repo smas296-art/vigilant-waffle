@@ -311,6 +311,122 @@ function markWorkflowChanged() {
   }
 }
 
+// ---------- one-click wiring fixes: the only place this add-on changes the graph ----------
+// The editor (an iframe) asks with {type:"h3pb:fix", id, links:[{from:[nodeId, outputName], to:[nodeId, inputName]}]} when the
+// user clicks a fix on its Wiring card. That message is not trusted: everything is checked here, against the graph as it is
+// at this moment. A fix may only plug one of THIS node's outputs into the like-named free input of a MiniMax H3 node, by the
+// pairs below. So no seconds value can reach a frames input (duration_s and other nodes' outputs are not on the list), and a
+// link the user made is never replaced (LGraphNode.connect would replace it without asking).
+const FIXES = {
+  prompt: [["prompt", "prompt"]],
+  length: [["length_frames", "length"]],
+  size: [["width", "width"], ["height", "height"]],
+  refsize: [["ref_image_size", "ref_image_size"]],
+};
+const OUTPUT_TYPE = { prompt: "STRING", length_frames: "INT", width: "INT", height: "INT", ref_image_size: "COMBO" }; // h3_ui.RETURN_TYPES
+const NO = {
+  unknown: "the request isn't one this add-on offers.",
+  self: "this node is no longer in the workflow.",
+  target: "the MiniMax H3 node is no longer in the workflow.",
+  socket: "a socket it needs is no longer there.",
+  taken: "the input already has a connection, and a fix never replaces one.",
+  type: "the two sockets don't take the same kind of value.",
+  redirect: "another extension redirects connections on that node, so it is safer to connect it by hand.",
+  api: "this version of ComfyUI doesn't offer the calls it needs.",
+  refused: "ComfyUI refused the connection.",
+  unreadable: "the workflow couldn't be read.",
+  stuck: "ComfyUI refused the connection, and a link that was already made couldn't be taken back: check the H3 node's inputs.",
+};
+const only = (slots, name) => { const hits = slots.map((s, i) => (s.name === name ? i : -1)).filter(i => i >= 0); return hits.length === 1 ? hits[0] : -1; };
+// the link in input `inp` of `target` is one this node's output `out` makes
+const isOurs = (graph, node, target, out, inp) => {
+  const l = linkOf(graph, slotsOf(target.inputs)[inp]?.link);
+  return !!l && l.origin_id === node.id && l.origin_slot === out && l.target_id === target.id && l.target_slot === inp;
+};
+
+// What the request would do, checked against the graph as it is now: {graph, target, steps:[{out, inp}]} or {no: reason}.
+function planFix(node, m) {
+  if (!m || typeof m.id !== "string" || !Object.hasOwn(FIXES, m.id)) return { no: NO.unknown };
+  const pairs = FIXES[m.id];
+  if (!Array.isArray(m.links) || m.links.length < 1 || m.links.length > pairs.length) return { no: NO.unknown };
+  const graph = node.graph;
+  if (!graph || typeof graph !== "object" || nodeId(node.id) === null || nodeOf(graph, node.id) !== node) return { no: NO.self };
+  const outs = slotsOf(node.outputs), steps = [], used = new Set();
+  let target = null;
+  for (const l of m.links) {
+    if (!l || typeof l !== "object" || !Array.isArray(l.from) || !Array.isArray(l.to) || l.from.length !== 2 || l.to.length !== 2) return { no: NO.unknown };
+    const [fromId, outName] = l.from, [toId, inName] = l.to;
+    if (typeof outName !== "string" || typeof inName !== "string" || !pairs.some(([o, i]) => o === outName && i === inName) || used.has(outName)) return { no: NO.unknown };
+    used.add(outName);
+    if (fromId !== node.id || nodeId(toId) === null) return { no: NO.unknown }; // only this node's own outputs
+    const t = nodeOf(graph, toId);
+    if (!t) return { no: NO.target };
+    if (t === node || !H3_TYPES.includes(classOf(t)) || (target && t !== target)) return { no: NO.unknown };
+    target = t;
+    const out = only(outs, outName), inp = only(slotsOf(t.inputs), inName);
+    if (out < 0 || inp < 0) return { no: NO.socket };
+    const input = slotsOf(t.inputs)[inp];
+    if (input.link != null) return { no: NO.taken };
+    // the output must be the kind h3_ui declares for that name, and the input must take it
+    if (outs[out].type !== OUTPUT_TYPE[outName] || typeof input.type !== "string" || !typesFit(outs[out].type, input.type)) return { no: NO.type };
+    steps.push({ out, inp });
+  }
+  // a node that moves an incoming link to another input (LGraphNode.onBeforeConnectInput) could have it land on a taken one
+  if (typeof target.onBeforeConnectInput === "function") return { no: NO.redirect };
+  if (typeof node.connect !== "function" || typeof target.disconnectInput !== "function") return { no: NO.api };
+  return { graph, target, steps };
+}
+
+const changeTracker = () => app.extensionManager?.workflow?.activeWorkflow?.changeTracker;
+const quietly = f => { try { return f(); } catch (err) { console.warn("[H3 Prompt Builder]", err); return undefined; } };
+
+// Carry out one fix the editor asked for: all of its links, or none. -> {ok:true} or {ok:false, reason}.
+// One Ctrl+Z: ComfyUI's undo keeps whole-graph snapshots (scripts/changeTracker.ts) and takes none between
+// canvas.emitBeforeChange() and emitAfterChange(), then one at the end; so the links made here are a single step. What the
+// user did just before is put into the history first, so that step holds this fix and nothing else. If a link fails, the
+// ones already made are taken out again inside the same group: the graph is as it was, and no step is recorded.
+export function applyFix(node, m) {
+  let plan;
+  try {
+    plan = planFix(node, m);
+  } catch (err) {
+    console.warn("[H3 Prompt Builder] couldn't check the fix against the graph", err);
+    plan = { no: NO.unreadable };
+  }
+  if (plan.no) return { ok: false, reason: plan.no };
+  const { graph, target, steps } = plan, canvas = app.canvas, made = [];
+  quietly(() => changeTracker()?.captureCanvasState?.());
+  let ok = true, clean = true;
+  quietly(() => canvas?.emitBeforeChange?.());
+  quietly(() => graph.beforeChange?.());
+  try {
+    for (const s of steps) {
+      let link = null;
+      try {
+        link = node.connect(s.out, target, s.inp);
+      } catch (err) {
+        console.warn("[H3 Prompt Builder] connect failed", err);
+      }
+      const landed = isOurs(graph, node, target, s.out, s.inp);
+      if (landed) made.push(s);
+      if (!link || !landed) { ok = false; break; }
+    }
+    if (!ok) {
+      for (const s of made.reverse()) {
+        // only ever a link this call made
+        if (isOurs(graph, node, target, s.out, s.inp)) quietly(() => target.disconnectInput(s.inp));
+        if (slotsOf(target.inputs)[s.inp]?.link != null) clean = false;
+      }
+    }
+  } finally {
+    quietly(() => graph.afterChange?.());
+    quietly(() => canvas?.emitAfterChange?.());
+  }
+  quietly(() => target.setDirtyCanvas?.(true, true));
+  markWorkflowChanged(); // a frontend whose undo does not follow the group still gets one step: everything above ran in one go
+  return ok ? { ok: true } : { ok: false, reason: clean ? NO.refused : NO.stuck };
+}
+
 async function getJSON(route, fallback) {
   try {
     const r = await api.fetchApi(route);
@@ -363,6 +479,16 @@ function openEditor(node) {
       markWorkflowChanged();
       paintFace(node);
       close();
+    } else if (m.type === "h3pb:fix") {
+      // asked by a click on the editor's Wiring card; checked and carried out in applyFix, answered with the graph as it now is
+      const result = applyFix(node, m);
+      const answer = { type: "h3pb:fixed", id: text(m.id), ...result };
+      try {
+        ask({ ...answer, graph: readGraph(node) });
+      } catch (err) {
+        console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
+        ask({ ...answer, graph: { ok: false } });
+      }
     } else if (m.type === "h3pb:cancel") {
       close();
     }
