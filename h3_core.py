@@ -390,10 +390,21 @@ def speaker_numbers(kw, shots, slots, check=True):
     return nums
 
 
-def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False):
+def voice_phrase(voice, accent, ref=False):
+    """How a speaker sounds, on their first line: "with a deep, steady voice and a British accent"; Full reference:
+    "in a deep, steady voice with a British accent". Either part may be missing; '' with neither."""
+    acc = f"{art(accent + ' accent')}" if accent else ""
+    if ref:
+        return " ".join(x for x in (f"in a {voice} voice" if voice else "", f"with {acc}" if acc else "") if x)
+    if voice:
+        return f"with a {voice} voice" + (f" and {acc}" if acc else "")
+    return f"with {acc}" if acc else ""
+
+
+def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, accent=""):
     """One spoken line in the guide's format. names and nums: the speakers' names and (S) numbers, ascending by
     number. off: an off-screen voiceover (the guide's exact phrase; the verb is not used). lips: every speaker is
-    in the shot, so their closed lips are stated. voice: only for one speaker."""
+    in the shot, so their closed lips are stated. voice and accent: only for one speaker."""
     sx = "(" + ",".join(f"S{n}" for n in nums) + ")"
     if len(names) > 1:
         who = ", ".join(names[:-1]) + " and " + names[-1]
@@ -402,15 +413,190 @@ def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False):
         if off and lips:
             t += " while their lips remain completely closed."
         return cap(t)
-    nm = names[0]
+    nm, vp = names[0], voice_phrase(voice, accent, ref)
     if ref:
-        act = "says in an off-screen voiceover" if off else verb + (f" in a {voice} voice" if voice else "")
+        act = "says in an off-screen voiceover" if off else verb + (" " + vp if vp else "")
         t = f"{nm} {sx} {act}, {tag}"
     else:
-        t = f"{nm}{f' with a {voice} voice' if voice else ''} {sx} {'says in an off-screen voiceover' if off else verb}: {tag}"
+        t = f"{nm}{' ' + vp if vp else ''} {sx} {'says in an off-screen voiceover' if off else verb}: {tag}"
     if off and lips:
         t += f" while {nm}'s lips remain completely closed."
     return cap(t)
+
+
+# ---- the cast (wording 2). Each function here has a twin of the same name in web_src/builder.html. ----
+# What prompt_options.json "cast" holds when the file has no such key (an older file), list by list.
+CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-aged", "sixty-something", "elderly"],
+        "build": ["", "slim", "athletic", "stocky", "broad-shouldered", "heavyset", "slight"],
+        "hair": ["", "short black hair", "long dark hair", "curly red hair", "shoulder-length blonde hair", "grey hair", "braided hair",
+                 "a shaved head", "a short beard"],
+        "mood": ["", "cheerful", "nervous", "tired", "serious", "relaxed", "irritated"],
+        "palette": ["", "dark tones", "bright colours", "earth tones", "pastel colours", "black and white"],
+        "marks": ["", "round glasses", "a scar on the left cheek", "freckles", "a tattoo on the forearm", "a silver necklace"],
+        "accent": ["", "British", "American Southern", "French", "Indian", "Australian", "Scottish"],
+        "extras": ["", "a few passers-by", "a small crowd", "a large crowd", "other customers", "commuters", "an audience"],
+        "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"]}
+CAST_FIELDS = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
+HUMAN = "human"
+SHORT_ORDER = ("position", "attire", "hair", "appearance", "age")  # what may tell two of the same kind apart, in this order
+NUM_WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
+
+def cast_options(c, key):
+    """A list of prompt_options.json "cast" (a list, or {option: weight}); the built-in one when the file has none."""
+    x = c.get("cast")
+    x = x.get(key) if isinstance(x, dict) else None
+    return [o for o in (x if isinstance(x, (list, dict)) else CAST[key]) if isinstance(o, str)]
+
+
+def is_human(kw, j):
+    x = kw.get(f"subj{j}_identity")
+    return isinstance(x, str) and x.startswith(HUMAN + SEP)
+
+
+def cast_val(kw, j, a):
+    """One of the CAST_FIELDS of subject j: '' for anyone who is not a person, whatever the field holds."""
+    x = kw.get(f"subj{j}_{a}")
+    return trim(x) if isinstance(x, str) and is_human(kw, j) else ""
+
+
+def mood_phrase(mood):
+    return f"in {art(mood + ' mood')}" if mood else ""
+
+
+def live2(kw, j):
+    """What a picture does not fix about someone in it: expression, mood, what they hold."""
+    return [x for x in (strip(kw.get(f"subj{j}_state", "")), mood_phrase(cast_val(kw, j, "mood")), strip(kw.get(f"subj{j}_prop", ""))) if x]
+
+
+def full2(kw, j):
+    """The full first mention of someone described in words:
+    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly"""
+    g = lambda a: cast_val(kw, j, a)  # noqa: E731
+    look, hair, marks, palette = strip(kw.get(f"subj{j}_appearance", "")), g("hair"), g("marks"), g("palette")
+    age = "" if g("age") == look else g("age")  # both lists have "elderly"
+    t = art2(" ".join(x for x in (age, g("build"), look, strip(kw.get(f"subj{j}_identity", ""))) if x))
+    attire = strip(kw.get(f"subj{j}_attire", ""))
+    if attire:
+        t += " " + attire
+    if hair:
+        t += " with " + hair
+    return t + "".join(", " + x for x in ["with " + marks if marks else "", "dressed in " + palette if palette else ""] + live2(kw, j) if x)
+
+
+def detail_of(kw, j, a):
+    """One of the SHORT_ORDER details of subject j, '' when not set."""
+    if a == "position":
+        p = kw.get(f"subj{j}_position", "(none)")
+        return "" if p in ("(none)", "") or not isinstance(p, str) else p
+    if a in ("attire", "appearance"):
+        return strip(kw.get(f"subj{j}_{a}", ""))
+    return cast_val(kw, j, a)
+
+
+def short_kind(kw, j, slots):
+    """-> (the short name, which detail it carries or ''). "the woman" when nobody else in `slots` (the subjects with an
+    identity) is a woman. Otherwise the first detail in SHORT_ORDER that this one has and none of the other women
+    shares: the woman on the left / in a long red wool coat / with short black hair; the tall / middle-aged woman."""
+    ident = strip(kw.get(f"subj{j}_identity", ""))
+    same = [o for o in slots if o != j and strip(kw.get(f"subj{o}_identity", "")) == ident]
+    if same:
+        for a in SHORT_ORDER:
+            x = detail_of(kw, j, a)
+            if x and all(detail_of(kw, o, a) != x for o in same):
+                if a in ("appearance", "age"):
+                    return f"the {x} {ident}", a
+                return (f"the {ident} with {x}" if a == "hair" else f"the {ident} {x}"), a
+    return f"the {ident}", ""
+
+
+def short2(kw, j, slots):
+    return short_kind(kw, j, slots)[0]
+
+
+def pic_item(kw, j, slots):
+    """-> (how someone who is in an input picture is named there, whether that ends in their position): the short
+    name, with the position where the name does not carry it already. the woman on the left; the tall woman on the left"""
+    nm, kind = short_kind(kw, j, slots)
+    pos = detail_of(kw, j, "position")
+    return (f"{nm} {pos}" if pos and kind != "position" else nm), bool(pos)
+
+
+def same_name_notes(kw, slots):
+    """The checker's sentences about subjects of one kind that the short names do not tell apart."""
+    out, done = [], []
+    for a in slots:
+        ident = strip(kw.get(f"subj{a}_identity", ""))
+        if ident in done:
+            continue
+        done.append(ident)
+        group = [j for j in slots if strip(kw.get(f"subj{j}_identity", "")) == ident]
+        bare = [j for j in group if not short_kind(kw, j, slots)[1]]
+        if len(group) < 2:
+            continue
+        for n, p in enumerate(bare):
+            for q in bare[n + 1:]:
+                out.append(f'Subject {p} and Subject {q} would both read "the {ident}". Give one of them a position or a different wardrobe.')
+        if len(bare) == 1:
+            other = [j for j in group if j != bare[0]][0]
+            out.append(f'Subject {bare[0]} reads "the {ident}", and Subject {other} is {art(ident)} too. '
+                       f"Give Subject {bare[0]} a position or a different wardrobe.")
+    return out
+
+
+def listing(items):
+    """A and B; A, B and C; with a comma inside any item: A; B; and C."""
+    items = list(items)
+    if len(items) < 2:
+        return "".join(items)
+    if any(", " in x for x in items):
+        return "; ".join(items[:-1]) + "; and " + items[-1]
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def intro_groups(present, introduced, pic_of):
+    """Who first appears together: of the subjects in a shot (`present`, in slot order) that no earlier text has
+    named, those in the same input picture, and those in none (0), each as one group when there are two or more.
+    -> [(picture or 0, [slots])], in the order of each group's first member."""
+    groups = {}
+    for j in present:
+        if j not in introduced:
+            groups.setdefault(pic_of(j) or 0, []).append(j)
+    return [(k, g) for k, g in groups.items() if len(g) > 1]
+
+
+def group_sentence(k, items, humans, relation="", formation=""):
+    """The one sentence for a group that first appears together. k: their input picture, or 0 for people described in
+    words; items: one text per member; humans: for each, whether they are a person.
+      The three people shown in <Picture 1>[, old friends][, seated around a table], keep their appearance and clothing: A, B and C.
+      A and B appear together[ as old friends][, side by side].
+      Two people appear together[ as ...][, ...]: A, x; and B.      (when an item has a comma of its own)"""
+    n = len(items)
+    count = NUM_WORDS[n - 2] if 2 <= n < len(NUM_WORDS) + 2 else str(n)
+    noun = "people" if all(humans) else "figures"
+    if k:
+        mid = "".join(", " + x for x in (relation, formation) if x)
+        keep = "keep their appearance and clothing" if any(humans) else "keep their appearance"
+        return f"The {count} {noun} shown in <Picture {k}>{mid + ',' if mid else ''} {keep}: {listing(items)}."
+    tail = (f" as {relation}" if relation else "") + (f", {formation}" if formation else "")
+    if any(", " in x for x in items):
+        return f"{cap(count)} {noun} appear together{tail}: {listing(items)}."
+    return f"{cap(listing(items))} appear together{tail}."
+
+
+def extras_doing_default(c):
+    return next((o for o in cast_options(c, "extras_doing") if trim(o)), CAST["extras_doing"][0])
+
+
+def extras_sentence(kw, c, pic, others):
+    """Background people, who get no label and no speaker number. pic: the mode's first input picture or 0; others:
+    someone of the cast is in that picture. '' when there are none."""
+    who, doing = kw.get("extras_who"), kw.get("extras_doing")
+    who, doing = (trim(x) if isinstance(x, str) else "" for x in (who, doing))
+    doing = doing or trim(extras_doing_default(c))
+    if kw.get("extras_pic") is True and pic:
+        return f"In the background, the {'other ' if others else ''}people shown in <Picture {pic}> {doing}."
+    return f"In the background, {who} {doing}." if who else ""
 
 
 def snap32(x):
@@ -917,29 +1103,44 @@ class H3PromptBuilder:
             return 1 if j == 1 else None  # subject 1 stays in Picture 1, as before, even with a leftover source
 
         def short(j):
+            if W >= 2:  # a detail only when someone else has the same identity
+                return short2(kw, j, slots)
             return " ".join(x for x in ("the", strip(kw.get(f"subj{j}_identity", "")), pos_of(j)) if x)
 
-        def name(j):
+        def describe(j):
+            return full2(kw, j) if W >= 2 else desc_full(j)
+
+        def name(j, own=True):
             """(text, comma before the verb): <Subject N> in Full reference; otherwise the first mention once per
-            clip, then the short name."""
+            clip, then the short name. own: this opens the subject's own sentence (not someone's action toward them)."""
             if ref:
                 return f"<Subject {label_of[j]}>", False
             if j in introduced:
+                if own and j in fresh:  # wording 2: named by a picture's group sentence, and this is their own first sentence
+                    fresh.discard(j)
+                    extra = live2(kw, j)
+                    return short(j) + "".join(", " + x for x in extra), bool(extra)
                 return short(j), False
             introduced.add(j)
             ident, pos, k = strip(kw.get(f"subj{j}_identity", "")), pos_of(j), pic_of(j)
+            if k and W >= 2:  # by the short name, so that two of a kind are told apart from the first mention on
+                t, placed = pic_item(kw, j, slots)
+                extra = live2(kw, j)
+                return t + (f" of <Picture {k}>" if placed else f" shown in <Picture {k}>") + "".join(", " + x for x in extra), bool(extra)
             if k:
                 t = f"the {ident} {pos} of <Picture {k}>" if pos else f"the {ident} shown in <Picture {k}>"
                 extra = [x for x in (strip(kw.get(f"subj{j}_{a}", "")) for a in ("state", "prop")) if x]
                 return t + "".join(", " + x for x in extra), bool(extra)
-            t = desc_full(j)
+            t = describe(j)
             comma = ", " in t or " in the " in t
             if pos:
                 t, comma = t + f", {pos} of the frame", True
             return t, comma
 
         if level != CHECKS[2]:
-            for a_i, a in enumerate(slots):
+            if W >= 2 and not ref:  # the short names carry any detail that tells two apart, not only a position
+                notes += [(True, m) for m in same_name_notes(kw, slots)]
+            for a_i, a in enumerate(slots if W < 2 or ref else []):
                 for b in slots[a_i + 1:]:
                     ident, pa, pb = strip(kw.get(f"subj{a}_identity", "")), pos_of(a), pos_of(b)
                     if ident != strip(kw.get(f"subj{b}_identity", "")) or (pa and pb and pa != pb):
@@ -972,7 +1173,7 @@ class H3PromptBuilder:
                             notes.append((True, f"Subject {j} comes from <{src}>, but {mode} only has {have}."))
 
         # ---- shots ----
-        shots, last_cut, introduced, voiced = [], 0.0, set(), set()
+        shots, last_cut, introduced, voiced, fresh = [], 0.0, set(), set(), set()
         checking = level != CHECKS[2]
         nums = speaker_numbers(kw, shot_count, slots, checking) if W >= 2 else {}
         for i in range(1, shot_count + 1):
@@ -995,6 +1196,17 @@ class H3PromptBuilder:
             env = (env + ".") if env else ""
             subs = []
             present = [j for j in slots if g(f"subj{j}_here")]
+            if W >= 2 and not ref:  # one sentence for those who first appear together, ahead of their own sentences
+                for k, members in intro_groups(present, introduced, pic_of):
+                    items = []
+                    for j in members:
+                        pos = pos_of(j)
+                        items.append(pic_item(kw, j, slots)[0] if k else full2(kw, j) + (f", {pos} of the frame" if pos else ""))
+                    # (a relation and a formation go into the clip's first group sentence: the last two arguments)
+                    subs.append(group_sentence(k, items, [is_human(kw, j) for j in members], "", ""))
+                    introduced.update(members)
+                    if k:
+                        fresh.update(members)
             for j in present:
                 txt, comma = name(j)
                 act = strip(g(f"subj{j}_action"))
@@ -1020,8 +1232,11 @@ class H3PromptBuilder:
                             if k not in present:
                                 notes.append((True, f"Shot {i}: Subject {j}'s action is toward Subject {k}, who isn't in this shot."))
                     if who:
-                        act = act.replace("the other subject", name(who)[0])
+                        act = act.replace("the other subject", name(who, False)[0])
                 subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
+            if W >= 2 and i == 1:  # background extras: the last of Shot 1's subject sentences
+                fp1 = frame_pics[0] if frame_pics else 0
+                subs.append(extras_sentence(kw, c, fp1, any(pic_of(j) == fp1 for j in slots)))
             if i == 1:
                 head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
                 if emb != "(none)":
@@ -1058,16 +1273,17 @@ class H3PromptBuilder:
                             if j not in present:
                                 notes.append((False, f"Shot {i}, line {k}: Subject {j} speaks but isn't in this shot. "
                                                      "Tick them in, or make the line an off-screen voiceover."))
-                    voice = ""
+                    voice = accent = ""
                     if len(ids) == 1 and not (ref and off):  # that sentence has no place for a voice, so it waits
-                        if ids[0] not in voiced:  # the voice goes on a speaker's first line only
+                        if ids[0] not in voiced:  # the voice and the accent go on a speaker's first line only
                             voice = kw.get(f"subj{ids[0]}_voice", "(none)")
                             voice = "" if voice in ("(none)", "") or not isinstance(voice, str) else voice
+                            accent = cast_val(kw, ids[0], "accent")
                         voiced.add(ids[0])
                     parts.append(line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
                                                [nums[j] for j in ids], verb, off,
                                                subst(c["dialogue_format"], {"lang": lang, "line": text}),
-                                               voice, ref, all(j in present for j in ids)))
+                                               voice, ref, all(j in present for j in ids), accent))
             else:  # wording 1: one line per shot, the slot number printed
                 line = kw.get(f"s{i}_dialogue_line", "").strip()
                 spk = g("speaker")
@@ -1170,7 +1386,7 @@ class H3PromptBuilder:
                 if mk == "fully_preserved":
                     d = f"the {ident} {pos} of <{src}>" if pos and not sheet else f"the {ident} shown {where}"
                 else:
-                    d = f"{desc_full(j)}, defined by <{src}>" + (f", {pos}" if pos else "")
+                    d = f"{describe(j)}, defined by <{src}>" + (f", {pos}" if pos else "")
                 ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
                 if pic_role[pn] == "(unused)" and level != CHECKS[2]:
                     notes.append((True, f"{lab} comes from <{src}>, but that picture's role is still \"unused\"."))
@@ -1179,12 +1395,12 @@ class H3PromptBuilder:
                 if mk == "fully_preserved":
                     d = f"the {ident} {pos} of <{src}>" if pos else f"the {ident} from <{src}>"
                 else:
-                    d = f"{desc_full(j)}, taken from <{src}>" + (f", {pos}" if pos else "")
+                    d = f"{describe(j)}, taken from <{src}>" + (f", {pos}" if pos else "")
                 ret.append(f"{lab}: {mk} - {explain(mk, lab, '<' + src + '>')}")
                 if kw.get(f"video{src.split()[1]}_role", "(unused)") == "(unused)" and level != CHECKS[2]:
                     notes.append((True, f"{lab} comes from <{src}>, but that video's role is still \"unused\"."))
             else:
-                d = desc_full(j) + (f", {pos_of(j)} of the frame" if pos_of(j) else "")
+                d = describe(j) + (f", {pos_of(j)} of the frame" if pos_of(j) else "")
             defs.append(f"{lab}: {d}.")
         for pn in range(1, MAX_PICS + 1):
             if pic_role[pn] == "style reference":

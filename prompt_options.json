@@ -327,5 +327,16 @@
     "Thriller": {"style": ["35mm film look", "cinematic live-action"], "lighting": ["with hard backlight", "under harsh fluorescent light"], "atmosphere": ["with a tense, quiet mood"], "mus_instrumentation": ["sparse percussion", "low synth pads"], "mus_tempo": [""], "mus_rhythm": [""], "mus_dynamics": ["gradually building"], "snd_ambient": ["quiet room tone"], "mount": "handheld", "coverage": "low and high", "tempo": "chaotic"},
     "Dreamy": {"style": ["35mm film look"], "lighting": ["with warm golden-hour light", "under soft overcast light"], "atmosphere": ["with a hazy, dreamlike feel", "with falling leaves"], "mus_instrumentation": ["solo piano", "acoustic guitar"], "mus_tempo": ["slow tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["light wind through trees", "crashing waves"], "mount": "crane", "coverage": "stay wide", "tempo": "single take"},
     "Animated": {"style": ["3D animated", "anime", "stop-motion"], "lighting": ["under soft overcast light", "with warm golden-hour light"], "atmosphere": [""], "mus_instrumentation": ["acoustic guitar"], "mus_tempo": ["moderate tempo"], "mus_rhythm": [""], "mus_dynamics": [""], "snd_ambient": ["light wind through trees"], "mount": "tripod", "coverage": "wide to close", "tempo": "dynamic"}
+  },
+  "cast": {
+    "age": ["", "teenage", "twenty-something", "thirty-something", "middle-aged", "sixty-something", "elderly"],
+    "build": ["", "slim", "athletic", "stocky", "broad-shouldered", "heavyset", "slight"],
+    "hair": ["", "short black hair", "long dark hair", "curly red hair", "shoulder-length blonde hair", "grey hair", "braided hair", "a shaved head", "a short beard"],
+    "mood": ["", "cheerful", "nervous", "tired", "serious", "relaxed", "irritated"],
+    "palette": ["", "dark tones", "bright colours", "earth tones", "pastel colours", "black and white"],
+    "marks": ["", "round glasses", "a scar on the left cheek", "freckles", "a tattoo on the forearm", "a silver necklace"],
+    "accent": ["", "British", "American Southern", "French", "Indian", "Australian", "Scottish"],
+    "extras": ["", "a few passers-by", "a small crowd", "a large crowd", "other customers", "commuters", "an audience"],
+    "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"]
   }
 }

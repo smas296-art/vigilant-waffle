@@ -269,12 +269,12 @@ def test_multi_subject_warnings_show(page, base):
     frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
     fr.evaluate("setMode('i2va');$('subj2_identity').value='human \u00b7 woman';filterSubj(2);"
                 "$('subj2_source').value='Picture 1';render()")
-    assert "can't tell them apart" in frame.locator("#warns").inner_text()
+    assert 'Subject 1 and Subject 2 would both read "the woman".' in frame.locator("#warns").inner_text()
     fr.evaluate("$('subj1_position').value='on the left';$('subj2_position').value='on the right';$('subj3_identity').value='human \u00b7 child';filterSubj(3);"
                 "$('s1_subj1_action').value=[...$('s1_subj1_action').options].find(o=>o.value.includes('hands an object')).value;"
                 "render()")
     w = frame.locator("#warns").inner_text()
-    assert "can't tell them apart" not in w and "Pick who it's toward." in w, w
+    assert "would both read" not in w and "can't tell them apart" not in w and "Pick who it's toward." in w, w
 
 
 def test_multi_subject_notes_match_the_node(page, base):
@@ -295,7 +295,7 @@ def test_multi_subject_notes_match_the_node(page, base):
     for part in ("has no source, so it's written as someone new", "stay tied to <Picture 1>"):
         assert part in w and part in out[6], (part, w, out[6])
     fr.evaluate("$('subj1_position').value='on the left';render()")
-    assert "only one has a position" in frame.locator("#warns").inner_text()
+    assert 'Subject 2 reads "the woman", and Subject 1 is a woman too.' in frame.locator("#warns").inner_text()
 
 
 def test_source_is_live_in_image_modes(page, base):
@@ -940,7 +940,8 @@ def test_image_mode_refs_show_people_per_picture(page, base):
     assert who(1) == "People in this picture: Subject 1 · woman, Subject 2 · man", who(1)
     assert who(2) == "Nobody is tied to this picture yet.", who(2)
     plain = fr.evaluate("last.plain")
-    assert "The man shown in <Picture 1>" in plain and "shown in <Picture 2>" not in plain and "A dog is" in plain, plain
+    assert "The two people shown in <Picture 1> keep their appearance and clothing: the woman and the man." in plain, plain
+    assert "shown in <Picture 2>" not in plain and "A dog is" in plain, plain
     assert plain == node_run(fr.evaluate("stateForSave()"))[0]
     # a subject with no identity is in no picture
     fr.evaluate("$('subj2_identity').value='';render()")
@@ -3384,14 +3385,14 @@ def test_card_shows_speaker_number(page, base):
     badge = "['castS1','castS2','castS3'].map(id=>$(id)&&$(id).getClientRects().length?$(id).textContent:null)"
     assert fr.evaluate(badge) == ["S2", "S1", None]
     plain = fr.evaluate("last.plain")
-    assert "The man in the center with a deep, steady voice (S1) says" in plain and "(S1,S2) say together" in plain, plain
-    assert "The woman on the left (S2) says" in plain, plain
+    assert "The man with a deep, steady voice (S1) says" in plain and "(S1,S2) say together" in plain, plain  # nobody else is a man: no position
+    assert "The woman (S2) says" in plain, plain
     # a line in a shot that is not in use gives no number
     fr.evaluate("$('s3_l1_who').value='3';$('s3_l1_text').value='Me too.';render()")
     assert fr.evaluate(badge) == ["S2", "S1", None]
     fr.evaluate("$('s1_l1_who').value='3';render()")
     assert fr.evaluate(badge) == ["S2", "S3", "S1"]
-    assert "(S1) says" in fr.evaluate("last.plain") and "The child on the right (S1)" in fr.evaluate("last.plain")
+    assert "(S1) says" in fr.evaluate("last.plain") and "The child (S1)" in fr.evaluate("last.plain")
 
 
 def test_clear_resets_every_field(page, base):
@@ -3513,7 +3514,8 @@ def test_chips_drive_the_same_state(page, base):
         assert fr.evaluate(f"[...$('ch_{sid}').querySelectorAll('button[aria-pressed=true]')].length") == 1, sid
     by_chip = fr.evaluate("stateForSave()")
     assert by_chip == by_select, {k: (by_chip["vals"].get(k), by_select["vals"].get(k)) for k in by_select["vals"] if by_chip["vals"].get(k) != by_select["vals"].get(k)}
-    assert "The tall man" not in fr.evaluate("last.plain") and "The man on the right of <Picture 1>" in fr.evaluate("last.plain")
+    assert "tall" not in fr.evaluate("last.plain") and "black suit" not in fr.evaluate("last.plain")  # the picture shows how they look
+    assert "The two people shown in <Picture 1> keep their appearance and clothing: the woman on the left and the man on the right." in fr.evaluate("last.plain")
     assert fr.evaluate("last.plain") == node_run(by_chip)[0]
     # a chip pressed again takes its value off (the identity stays: Clear and remove are for that)
     frame.locator("#castPick2").click()
@@ -3539,6 +3541,161 @@ def test_cast_tab_is_compact(page, base):
         # nothing sticks out of its card
         wide = fr.evaluate("[...$('p_subjects').querySelectorAll('*')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX==='visible').map(e=>e.id||e.className)")
         assert wide == [], (mode, wide)
+
+
+CAST_ROWS = ["age", "build", "hair", "marks", "palette", "mood", "accent"]
+
+
+def test_more_details_chips(page, base):
+    """More details holds the further ways to describe a person, as chips over the options file's "cast" lists. They reach
+    the prompt as the node writes them, are offered for people only, and carry no dice yet."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core
+    core = load_core()
+    c = core.cfg()["cast"]
+    st = cast("t2va", subj3_identity="")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    rows = [f"f_subj1_{a}" for a in CAST_ROWS]
+    shown = lambda ids: [i for i in ids if frame.locator("#" + i).is_visible()]  # (what a closed "More details" holds is not visible)  # noqa: E731
+    assert shown(rows) == [] and fr.evaluate("$('more1').open") is False
+    assert fr.evaluate("Object.fromEntries(%s.map(a=>[a,FRESH['subj1_'+a]]))" % json.dumps(CAST_ROWS)) == {a: "" for a in CAST_ROWS}
+    frame.locator("#more1 summary").click()
+    assert shown(rows) == rows
+    for a in CAST_ROWS:
+        assert opts(fr, f"subj1_{a}") == c[a] and cchips(fr, f"subj1_{a}") == c[a][1:], a
+        # no dice until the node can draw them: nothing to mark, nothing a shuffle touches
+        assert fr.evaluate(f"[$('subj1_{a}').dataset.shuf||'',$('f_subj1_{a}').querySelectorAll('.lock').length]") == ["", 0], a
+    picks = [("age", "middle-aged"), ("hair", "short black hair"), ("marks", "round glasses"), ("mood", "irritated"), ("accent", "British"),
+             ("build", "slim"), ("palette", "dark tones")]
+    for a, x in picks:
+        cchip(frame, f"subj1_{a}", x).click()
+        assert fr.evaluate(f"v('subj1_{a}')") == x
+    plain = fr.evaluate("last.plain")
+    assert ("a middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, in an irritated mood, on the left of the frame") in plain, plain
+    assert "The woman with a British accent (S2) says: " in plain, plain
+    assert fr.evaluate("$('prev1').textContent") == "A middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, in an irritated mood."
+    summ = fr.evaluate("$('moreSum1').textContent")
+    assert "British accent" in summ and "middle-aged" in summ and "short black hair" in summ, summ
+    state = fr.evaluate("stateForSave()")
+    assert {a: state["vals"][f"subj1_{a}"] for a, _ in picks} == dict(picks) and state["vary"] == []
+    assert plain == node_run(state)[0]
+    fr.evaluate("locks=new Set(%s.map(a=>'subj1_'+a));shuffleCore()" % json.dumps(CAST_ROWS))  # a shuffle leaves them alone
+    assert fr.evaluate("%s.map(a=>v('subj1_'+a))" % json.dumps([a for a, _ in picks])) == [x for _, x in picks]
+    assert fr.evaluate("String(comboSpace().total)") == "1"
+    fr.evaluate("locks=new Set();paintLocks();render()")
+    # someone who is in the input picture is not described again: the card says so, and the prompt adds only what the picture leaves open
+    fr.evaluate("setMode('i2va')")
+    assert fr.evaluate("$('prev1').textContent") == "Shown in <Picture 1>, so their look is not described again."
+    plain = fr.evaluate("last.plain")
+    assert "the woman on the left and the man in the center. The woman, in an irritated mood, looks at the man." in plain, plain
+    assert "middle-aged" not in plain and "glasses" not in plain and "dark tones" not in plain, plain
+    assert "The woman with a British accent (S2) says: " in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    fr.evaluate("setMode('t2va')")
+    # a chip pressed again takes the value off
+    cchip(frame, "subj1_mood", "irritated").click()
+    assert fr.evaluate("v('subj1_mood')") == "" and "mood" not in fr.evaluate("last.plain")
+    # someone who is not a person: the rows are not offered, and what the fields still hold is not written
+    cchip(frame, "subj1_identity", "woman")  # (the type switch shows people)
+    fr.evaluate("$('subj1_identity').value='animal · stray dog';filterSubj(1);render()")
+    assert shown(rows) == [] and fr.evaluate("v('subj1_age')") == "middle-aged"
+    plain = fr.evaluate("last.plain")
+    assert "middle-aged" not in plain and "accent" not in plain and "glasses" not in plain and "a stray dog, on the left of the frame" in plain, plain
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    assert "accent" not in fr.evaluate("$('moreSum1').textContent")
+    # Clear takes them with everything else
+    fr.evaluate("$('subj1_identity').value='human · woman';filterSubj(1);render()")
+    frame.locator("#castClr1").click()
+    assert fr.evaluate("%s.map(a=>v('subj1_'+a))" % json.dumps(CAST_ROWS)) == [""] * 7
+    # an options file without the lists: the built-in ones; an empty list: no row
+    fr.evaluate("""(()=>{const s=getState();s.vals.subj1_identity='human · woman';cfg=JSON.parse(JSON.stringify(cfg));delete cfg.cast;build();FRESH=getState().vals;setState(s)})()""")
+    assert opts(fr, "subj1_age") == core.CAST["age"] and opts(fr, "extras_doing") == core.CAST["extras_doing"]
+    fr.evaluate("""(()=>{const s=getState();cfg.cast={age:[],hair:{"":1,"a red mohawk":3}};build();FRESH=getState().vals;setState(s);$('more1').open=true;render()})()""")
+    assert shown(["f_subj1_age", "f_subj1_hair", "f_subj1_build"]) == ["f_subj1_hair", "f_subj1_build"]
+    assert cchips(fr, "subj1_hair") == ["a red mohawk"] and opts(fr, "subj1_age") == [""]
+
+
+def test_cast_wording_matches_the_node(page, base):
+    """The user's main case and its neighbours, word for word against the node: one group sentence for the people of the
+    picture, short names after it, each person's part in their colour, the notes about names that read the same."""
+    frame, fr = open_embedded(page, base, {"state": cast(), "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    assert ("The three people shown in <Picture 1> keep their appearance and clothing: the woman on the left, the man in the center and "
+            "the child on the right. The woman looks at the man.") in plain, plain
+    assert plain.count("<Picture 1>") == 2 and "The man with a deep, steady voice (S1) says: " in plain, plain  # the alignment line and the group
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    spans = lambda j: fr.evaluate(f"[...document.querySelectorAll('#ob span.p{j}')].map(e=>e.textContent)")
+    assert [spans(j)[0] for j in (1, 2, 3)] == ["the woman on the left", "the man in the center", "the child on the right"], spans(1)
+    assert "The woman" in spans(1) and "The man" in spans(2), spans(2)
+    notes = lambda out: [n[2:] for n in out[6].split("\n") if "would both read" in n or " too. Give Subject" in n]
+    mine = lambda: fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('would both read')||m.includes(' too. Give Subject'))")
+    seen = set()
+    for mode in ("i2va", "t2va", "fl2va", "l2va", "ref2va"):
+        for vals in ({}, {"subj2_identity": "human · woman", "subj2_position": "(none)", "subj2_attire": ""}, {"subj2_identity": "human · woman", "subj1_position": "(none)", "subj2_position": "(none)", "subj2_attire": ""},
+                     {"subj3_identity": "animal · stray dog", "subj3_age": "elderly", "subj1_mood": "tired", "subj1_state": "human · smiling faintly"},
+                     {"subj2_source": "(none)", "subj3_source": "(none)", "subj2_hair": "a short beard", "subj3_marks": "freckles", "subj2_accent": "Scottish"},
+                     {"subj1_identity": "human · man", "subj1_position": "in the center", "subj1_attire": "human · in a yellow raincoat", "subj1_age": "elderly"},
+                     {"s1_subj2_here": False, "s1_subj3_here": False, "extras_who": "a small crowd"}):
+            frame, fr = open_embedded(page, base, {"state": cast(mode, **vals), "embeddings": []})
+            out = node_run(fr.evaluate("stateForSave()"))
+            plain = fr.evaluate("last.plain")
+            assert plain == out[0], (mode, vals, plain, out[0])
+            assert mine() == notes(out), (mode, vals, mine(), notes(out))
+            seen |= {k for k in ("keep their appearance and clothing", "appear together", "would both read", " too. Give Subject", "figures",
+                                 "the man in a formal black suit", "In the background", "accent") if k in plain + "".join(mine())}
+    assert len(seen) == 8, seen
+
+
+def test_extras_controls(page, base):
+    """Background extras: who and what they do, or the other people of the input picture. One sentence in Shot 1."""
+    st = cast()
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    assert fr.evaluate("[FRESH.extras_who,FRESH.extras_doing,FRESH.extras_pic,v('extras_who'),v('extras_doing'),v('extras_pic')]") == [
+        "", "go about their business", False, "", "go about their business", False]
+    assert fr.evaluate("[$('extrasCard').open,$('extrasSum').textContent]") == [False, ""] and not frame.locator("#ch_extras_who").is_visible()
+    frame.locator("#extrasCard summary").click()
+    assert shown(fr, ["extrasCard", "f_extras_pic", "f_extras_who", "f_extras_doing"]) == ["extrasCard", "f_extras_pic", "f_extras_who"]
+    assert "In the background" not in fr.evaluate("last.plain")
+    cchip(frame, "extras_who", "a small crowd").click()
+    assert shown(fr, ["f_extras_doing"]) == ["f_extras_doing"]
+    plain = fr.evaluate("last.plain")
+    assert "The child walks slowly forward. In the background, a small crowd go about their business. " in plain or \
+        "In the background, a small crowd go about their business. " in plain.split("[Shot 2]")[0], plain
+    assert "In the background" not in plain.split("[Shot 2]")[1]
+    cchip(frame, "extras_doing", "watch quietly").click()
+    assert "In the background, a small crowd watch quietly." in fr.evaluate("last.plain")
+    assert fr.evaluate("$('extrasSum').textContent") == "\u00b7 a small crowd watch quietly"
+    cchip(frame, "extras_doing", "watch quietly").click()  # there is always something they do
+    assert fr.evaluate("v('extras_doing')") == "watch quietly"
+    assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+    # the other people of the picture
+    frame.locator("#f_extras_pic").click()
+    assert fr.evaluate("v('extras_pic')") is True and shown(fr, ["f_extras_who", "f_extras_doing"]) == ["f_extras_doing"]
+    plain = fr.evaluate("last.plain")
+    assert "In the background, the other people shown in <Picture 1> watch quietly." in plain and "a small crowd" not in plain, plain
+    state = fr.evaluate("stateForSave()")
+    assert [state["vals"][k] for k in ("extras_who", "extras_doing", "extras_pic")] == ["a small crowd", "watch quietly", True]
+    assert plain == node_run(state)[0]
+    # extras have no colour, no card, no speaker number
+    assert fr.evaluate("[...document.querySelectorAll('#ob span.p')].some(e=>/background|other people/.test(e.textContent))") is False
+    assert shown(fr, CARDS) == CARDS
+    # no input picture: the switch is not offered and means nothing
+    fr.evaluate("setMode('t2va')")
+    assert shown(fr, ["f_extras_pic", "f_extras_who"]) == ["f_extras_who"]
+    plain = fr.evaluate("last.plain")
+    assert "In the background, a small crowd watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    fr.evaluate("setMode('ref2va')")
+    plain = fr.evaluate("last.plain")
+    assert "In the background, a small crowd watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    cchip(frame, "extras_who", "a small crowd").click()
+    assert fr.evaluate("v('extras_who')") == "" and "In the background" not in fr.evaluate("last.plain")
+    assert shown(fr, ["f_extras_doing"]) == []
+    # a hand-edited state: values that are not text take the defaults, here as in the node
+    odd = cast(extras_who=7, extras_doing=["x"], extras_pic="yes", subj1_age=3, subj2_hair=None)
+    frame, fr = open_embedded(page, base, {"state": odd, "embeddings": []})
+    assert fr.evaluate("[v('extras_who'),v('extras_doing'),v('extras_pic'),v('subj1_age'),v('subj2_hair')]") == ["", "go about their business", False, "", ""]
+    assert fr.evaluate("last.plain") == node_run(odd)[0]
 
 
 def test_picture_card_lists_only_who_is_in_a_shot(page, base):

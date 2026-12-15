@@ -78,7 +78,9 @@ CUT_TEXT_RE = re.compile(r"[0-9]+(?:\.[0-9]*)?|\.[0-9]+")  # a plain number as t
 OLD_LINE_RE = re.compile(r"^s([0-9]+)_(spk|line|lang)$")
 OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
 # fields the editor writes as text (or, for _off, as true/false) and that are not options-file values
-TYPED_RE = re.compile(r"^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$")
+# (the cast's chip fields and the extras are in it so that a hand-edited value that is not text reads the same on both sides)
+TYPED_RE = re.compile(r"^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)"
+                      r"|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent)|extras_(?:who|doing|(pic)))$")
 
 
 # the old size dropdown (core.ASPECTS labels) -> the editor's shape. The old square is above the pixel budget, so it
@@ -119,7 +121,8 @@ def upgrade_vals(vals, ui=None, ms=None):
       "native" and "0.3")
       s{i}_cut (seconds) -> s{i}_cutp (the proportion of the node's own length `ui.len`, four decimals, within
       0.0001..0.9999): cut / (len / 24). At that length it prints the same time as before.
-    Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false)
+    Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent) or an
+    extras field that is not text (the voiceover switch and extras_pic: not true or false)
     is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
     out = dict(vals)
     if "aspect" in vals and "shape" not in vals:
@@ -152,7 +155,7 @@ def upgrade_vals(vals, ui=None, ms=None):
         out[new] = x
     for k in list(out):
         m = TYPED_RE.match(k) if isinstance(k, str) else None
-        if m and not isinstance(out[k], bool if m.group(1) == "off" else str):
+        if m and not isinstance(out[k], bool if m.group(1) == "off" or m.group(2) == "pic" else str):
             del out[k]
     return out
 

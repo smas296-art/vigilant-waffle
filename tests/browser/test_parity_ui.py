@@ -28,7 +28,7 @@ OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
 NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
-                     r"|^Custom size |^The clip is too short for ")
+                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads ")
 CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
 # hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
 # uneven, bunched at the start, and out of order (which both sides must put in order the same way)
@@ -83,6 +83,79 @@ def chips_of(t):
     return MOUNTS[t % 7], COVERS[t % 6], list(TEMPO)[TEMPO_CASES.index(t) % 4] if t in TEMPO_CASES else "custom"
 
 
+# ---- the cast ----
+# Every case that is not Full reference gets one of six casts, each of them once in each of the four modes: three people of the
+# picture; two women nothing tells apart; a person and a creature; two in the picture and one new; two women told apart by
+# wardrobe, hair, look or age, and a man; two men, one with a position, and a creature who come from <Picture 2>. Full
+# reference cases keep the people the rest of the setup gives them. Every case sets a rotating subset of the seven further
+# fields on each person, and every third case has background extras (every sixth: the other people of the picture).
+SEP = core.SEP
+WM, MN, CH, ANY = "human" + SEP + "woman", "human" + SEP + "man", "human" + SEP + "child", "?"  # "?": someone who is not a person, drawn by the case
+COAT, RAIN = "human" + SEP + "in a long red wool coat", "human" + SEP + "in a yellow raincoat"
+CAST_OPTS = {a: [o for o in core.cast_options(core.cfg(), a) if o] for a in core.CAST}
+VISUAL = ("age", "build", "hair", "marks", "palette", "mood")
+PHRASE = {"age": "{}", "build": "{}", "hair": "with {}", "marks": "with {}", "palette": "dressed in {}"}
+TOLD_APART = [{"subj1_attire": COAT, "subj2_attire": RAIN},
+              {"subj1_attire": COAT, "subj2_attire": COAT, "subj1_hair": "grey hair", "subj2_hair": "braided hair"},
+              {"subj1_attire": "", "subj2_attire": "", "subj1_hair": "", "subj2_hair": "", "subj1_appearance": "human" + SEP + "tall", "subj2_appearance": "human" + SEP + "petite"},
+              {"subj1_attire": "", "subj2_attire": "", "subj1_hair": "", "subj2_hair": "", "subj1_appearance": "", "subj2_appearance": "",
+               "subj1_age": "elderly", "subj2_age": "teenage"}]
+
+
+def mode_of(t):
+    return "ref2va" if t % 3 == 0 or t % 4 == 0 else core.MODES[t % 5]
+
+
+def cast_case(t):
+    """-> {"ids": the three identities or None (as the case has them), "vals": field id -> value, set after the identities}"""
+    vals, ids, mode = {}, None, mode_of(t)
+    for j in (1, 2, 3):
+        for q, a in enumerate(core.CAST_FIELDS):
+            vals[f"subj{j}_{a}"] = CAST_OPTS[a][(t + j * 2 + q * 3) % len(CAST_OPTS[a])] if (t + 2 * j + q) % 3 == 0 else ""
+    vals["subj2_source"] = ["Picture 1", "Picture 2", "(none)", "Picture 3"][(t >> 1) % 4]
+    vals["subj3_source"] = ["Picture 1", "(none)", "Picture 2", "Picture 1"][(t >> 2) % 4]
+    vals.update(extras_who="", extras_doing=CAST_OPTS["extras_doing"][t % 4], extras_pic=False)
+    if t % 3 == 2:
+        vals.update(extras_who=CAST_OPTS["extras"][t % 6], extras_pic=t % 6 == 5)
+    if mode != "ref2va":
+        same = [x for x in range(N) if mode_of(x) == mode]
+        m, which = same.index(t) % 6, core.MODES.index(mode)
+        ids = [[WM, MN, CH], [WM, WM, ""], [WM, ANY, ""], [WM, MN, CH], [WM, WM, MN], [MN, MN, ANY]][m]
+        src = [("(none)", "Picture 1", "Picture 1"), ("(none)", "Picture 1", "(none)"), ("(none)", "Picture 1", "(none)"),
+               ("(none)", "Picture 1", "(none)"), ("(none)", "(none)", "(none)"), ("Picture 2", "Picture 2", "Picture 2")][m]
+        if mode == "fl2va" and m in (0, 2):  # first + last: these casts are in the last frame
+            src = ("Picture 2",) * 3
+        vals.update({f"subj{j}_source": x for j, x in enumerate(src, 1)})
+        if m in (1, 4):
+            vals.update(subj1_position="(none)", subj2_position="(none)", subj3_position="(none)")
+        if m == 1:
+            vals.update({f"subj{j}_{a}": "" for j in (1, 2) for a in ("attire", "appearance", "hair", "age")})
+        if m == 4:  # ... and nothing that puts a comma into their descriptions
+            vals.update({f"subj{j}_{a}": "" for j in (1, 2, 3) for a in ("marks", "palette", "mood", "state", "prop")})
+            vals.update(TOLD_APART[(which + 3) % 4])
+            if mode == "i2va":  # both in the same place: the wardrobe tells them apart, and the place is still said
+                vals.update(subj1_position="on the left", subj2_position="on the left")
+        if m == 2 and mode == "l2va":  # nobody in the picture is a person
+            ids = [ANY, ANY, ""]
+        if m == 5:  # the second man has nothing of his own
+            vals.update(subj1_position="on the left", subj2_position="(none)")
+            vals.update({f"subj2_{a}": "" for a in ("attire", "appearance", "hair", "age")})
+    # who is in which shot: everyone in shot 1 where the case has a cast of its own; otherwise, and in later shots, as the cases
+    # with several people set it (an odd case had it from the even case before it)
+    te = t - t % 2
+    for i in range(1, 6):
+        for j in (1, 2, 3):
+            vals[f"s{i}_subj{j}_here"] = (i == 1 and ids is not None) or (i + j + te) % 4 != 0
+    return {"ids": ids, "vals": vals}
+
+
+def pic_of(vals, mode, j):
+    """h3_core's pic_of: the input picture a subject is in, or None."""
+    fp, src = core.FRAME_PICS.get(mode, []), vals.get(f"subj{j}_source", "(none)")
+    k = int(src.split()[1]) if src.startswith("Picture") else 0
+    return (k if k in fp else 1 if j == 1 else None) if fp else None
+
+
 OTHER_LEN = [39, 5, 3, 481, 1, 700, 100, 5]
 OTHER_SEC = [0.2, 12.5, 0.1, 7, 2.0, 0.05, 3.21, 19.99]
 
@@ -108,7 +181,7 @@ def setup_js(t):
       if({t}%4!=1){{say(5,1,WHOS[({t}>>2)%8],'Five.');say(5,2,'1','And done')}}
       for(let k=1;k<=n1;k++)$(`s1_l${{k}}_verb`).value=VB[({t}+k)%VB.length];
       $('s2_l1_verb').value=VB[({t}>>1)%VB.length];
-      if({t}%4==1){{$(`s1_l${{1+({t}>>2)%n1}}_off`).checked=true;$('s2_l1_off').checked={t}%8==1}}
+      if({t}%4==1){{$(`s1_l${{1+({t}>>2)%n1}}_off`).checked=true;$('s2_l1_off').checked=true}}
       if({t}%5==0){{$(`s1_l${{n1}}_lang`).value='Japanese';$('s2_l1_lang').value='Japanese'}}
       /* "(as in the picture)" on a rotating subset of the three kinds of field: in every picture mode, and now and then
          where there is no input picture (a warning, and still no text). On-screen text in every second setup. */
@@ -146,6 +219,10 @@ def setup_js(t):
           $('s'+i+'_subj'+j+'_here').checked=(i+j+{t})%4!=0}}
         $('s1_l1_who').value=['1','2','1,2','3','1,2,3','2,3'][({t}>>1)%6];
       }}
+      /* the cast of this case (cast_case): identities first, so that what follows fits their type */
+      const plan={json.dumps(cast_case(t))},others=[...$('subj1_identity').options].map(o=>o.value).filter(x=>x&&!x.startsWith('human'));
+      if(plan.ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ids[j-1]==='?'?others[({t}*7+j)%others.length]:plan.ids[j-1];filterSubj(j)}}
+      for(const[k,x]of Object.entries(plan.vals)){{const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
       {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
@@ -197,6 +274,90 @@ def test_socket_maths_match_the_node(page, base):
     assert fr.evaluate("[socketSide('640'),socketSide(null),socketSide(NaN),socketSide(Infinity)]") == [None] * 4
     assert [core.socket_side(x, "width", []) for x in (None, float("nan"), float("inf"))] == [None] * 3
     assert fr.evaluate("[MAX_SOCKET_FRAMES,MAX_RESOLUTION]") == [core.MAX_SOCKET_FRAMES, core.MAX_RESOLUTION]
+
+
+def test_cast_functions_match_the_node(page, base):
+    """The cast's wording, function by function: each of the editor's against h3_core's of the same name, on the same input."""
+    import random
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    c, rnd = core.cfg(), random.Random(13)
+    A, B, C = "the woman", "a man in a suit, smiling", "the stray dog on the left"
+    lists = [[], [A], [A, C], [A, B], [B, A], [A, C, "the child"], [A, B, C], [B, B, B], ["x,y", "z"], [A, C, "p", "q", "r"]]
+    assert fr.evaluate("xs=>xs.map(listing)", lists) == [core.listing(x) for x in lists]
+    seen = set()
+    for items in lists[2:]:
+        for k in (0, 1, 2):
+            for humans in ([True] * len(items), [False] * len(items), [True] + [False] * (len(items) - 1)):
+                for rel, form in (("", ""), ("old friends", ""), ("", "side by side"), ("a couple", "seated around a table")):
+                    got = fr.evaluate("a=>groupSentence(...a)", [k, items, humans, rel, form])
+                    assert got == core.group_sentence(k, items, humans, rel, form), (got, core.group_sentence(k, items, humans, rel, form))
+                    seen.add(got)
+        assert fr.evaluate("a=>groupSentence(...a)", [1, items, [True] * len(items)]) == core.group_sentence(1, items, [True] * len(items))
+    assert "The three people shown in <Picture 1>, old friends, keep their appearance and clothing: the woman, the stray dog on the left and the child." in seen
+    assert "The two figures shown in <Picture 2> keep their appearance: the woman and the stray dog on the left." in seen
+    assert "The woman and the stray dog on the left appear together as a couple, seated around a table." in seen
+    assert "Five people appear together: the woman, the stray dog on the left, p, q and r." not in seen and len(seen) > 150, len(seen)
+    many = fr.evaluate("groupSentence(0,Array(11).fill('a, b'),Array(11).fill(true))")  # past the number words
+    assert many == core.group_sentence(0, ["a, b"] * 11, [True] * 11) and many.startswith("11 people appear together: a, b; a, b; "), many
+    # who first appears together: by picture, in the order of each group's first member
+    for _ in range(60):
+        present = sorted(rnd.sample(range(1, 8), rnd.randint(0, 7)))
+        intro = rnd.sample(range(1, 8), rnd.randint(0, 3))
+        pics = {str(j): rnd.choice([0, 0, 1, 2, None]) for j in range(1, 8)}
+        got = fr.evaluate("([p,i,pics])=>introGroups(p,new Set(i),j=>pics[j])", [present, intro, pics])
+        want = [[k, g] for k, g in core.intro_groups(present, set(intro), lambda j: pics[str(j)])]
+        assert got == want, (present, intro, pics, got, want)
+        seen.add(json.dumps(want))
+    pics = {"1": 2, "2": 0, "3": 2, "4": 1, "5": 1, "6": None, "7": 0}
+    assert fr.evaluate("pics=>introGroups([1,2,3,4,5,6,7],new Set([6]),j=>pics[j])", pics) == [[2, [1, 3]], [0, [2, 7]], [1, [4, 5]]]
+    assert core.intro_groups([1, 2, 3, 4, 5, 6, 7], {6}, lambda j: pics[str(j)]) == [(2, [1, 3]), (0, [2, 7]), (1, [4, 5])]
+    for voice in ("", "deep, steady", "small child's"):
+        for accent in ("", "British", "Indian", "American Southern"):
+            for ref in (False, True):
+                assert fr.evaluate("a=>voicePhrase(...a)", [voice, accent, ref]) == core.voice_phrase(voice, accent, ref)
+                for off in (False, True):
+                    args = [["the man"], [2], "asks", off, "<d>[English] Hi.</d>", voice, ref, True, accent]
+                    assert fr.evaluate("a=>lineSentence(...a)", args) == core.line_sentence(*args), args
+    assert fr.evaluate("['','tired','irritated'].map(moodPhrase)") == [core.mood_phrase(x) for x in ("", "tired", "irritated")]
+    assert fr.evaluate("[CAST,CAST_FIELDS,SHORT_ORDER,NUM_WORDS,HUMAN]") == [core.CAST, list(core.CAST_FIELDS), list(core.SHORT_ORDER), core.NUM_WORDS, core.HUMAN]
+    # the lists of the options file, whatever shape "cast" has
+    for cast in (None, [], "x", {}, {"age": None}, {"age": []}, {"age": ["", "old", 5, ["a", 2], None, "young"]}, {"age": {"": 1, "old": 0, "new": 3}},
+                 {"age": "old", "extras_doing": [""]}, {"extras_doing": ["", " ", "sit still", "wave"]}, {"extras_doing": {"dance": 2}}, {"extras_doing": 3}):
+        got = fr.evaluate("c=>{const was=cfg;cfg={...cfg,cast:c};try{return[Object.keys(CAST).map(castOpts),extrasDoingDefault()]}finally{cfg=was}}", cast)
+        cc = dict(c, cast=cast)
+        assert got == [[core.cast_options(cc, k) for k in core.CAST], core.extras_doing_default(cc)], (cast, got)
+    # the functions that read the cast's fields: the same people set in the editor and handed to the node's functions
+    ident = [WM, MN, CH, "animal" + SEP + "stray dog", "object/vehicle" + SEP + "vintage car", ""]
+    pools = {"position": core.POSITIONS, "attire": ["", COAT, RAIN], "appearance": ["", "human" + SEP + "tall", "human" + SEP + "elderly"],
+             "state": ["", "human" + SEP + "smiling faintly"], "prop": ["", "human" + SEP + "holding a violin"]}
+    pools.update({a: [""] + CAST_OPTS[a][:3] for a in core.CAST_FIELDS})
+    pools["age"] = ["", "elderly", "teenage"]
+    kinds, notes, names = set(), set(), set()
+    for q in range(70):
+        vals = {}
+        for j in (1, 2, 3):
+            vals[f"subj{j}_identity"] = ident[rnd.randrange(6)] if q % 4 else ident[rnd.randrange(2)]
+            for a, pool in pools.items():
+                vals[f"subj{j}_{a}"] = rnd.choice(pool[:2] if q % 4 == 0 and a != "position" else pool) if rnd.random() < (0.35 if q % 4 == 0 else 0.6) else pool[0]
+        vals.update(extras_who=rnd.choice(["", "a small crowd"]), extras_doing=rnd.choice(CAST_OPTS["extras_doing"]), extras_pic=rnd.random() < 0.5)
+        fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
+          for(let j=1;j<=3;j++)filterSubj(j)}""", vals)
+        kw = fr.evaluate("getState().vals")
+        assert {k: kw[k] for k in vals} == vals, {k: (kw[k], x) for k, x in vals.items() if kw[k] != x}
+        slots = [j for j in (1, 2, 3) if kw[f"subj{j}_identity"]]
+        got = fr.evaluate("""slots=>[slots.map(j=>[full2(j),shortKind(j,slots),short2(j,slots),picItem(j,slots),live2(j),isHuman(j),SHORT_ORDER.map(a=>detailOf(j,a)),CAST_FIELDS.map(a=>castVal(j,a))]),
+          sameNameNotes(slots),[0,1,2].flatMap(p=>[false,true].map(o=>extrasSentence(p,o)))]""", slots)
+        want = [[[core.full2(kw, j), list(core.short_kind(kw, j, slots)), core.short2(kw, j, slots), list(core.pic_item(kw, j, slots)), core.live2(kw, j), core.is_human(kw, j),
+                  [core.detail_of(kw, j, a) for a in core.SHORT_ORDER], [core.cast_val(kw, j, a) for a in core.CAST_FIELDS]] for j in slots],
+                core.same_name_notes(kw, slots), [core.extras_sentence(kw, c, p, o) for p in (0, 1, 2) for o in (False, True)]]
+        assert got == want, (q, kw, [(a, b) for a, b in zip(got, want) if a != b])
+        kinds |= {x[1][1] for x in got[0]}
+        notes |= {re.sub(r"\d", "N", n).split('"')[0] for n in got[1]}
+        names |= {x[0] for x in got[0]} | set(got[2])
+    assert kinds == {"", "position", "attire", "hair", "appearance", "age"}, kinds
+    assert notes == {"Subject N and Subject N would both read ", "Subject N reads "}, notes
+    assert any("dressed in" in x and "with " in x for x in names) and any(x.startswith("In the background, the other people shown in <Picture 2>") for x in names), names
+    fr.evaluate("$('matchType').checked=true")
 
 
 def test_preview_equals_queued_prompt(page, base):
@@ -363,6 +524,71 @@ def test_preview_equals_queued_prompt(page, base):
                             ("the width and height sockets", "width" in sock and f"Size comes from the width/height inputs: {wh[0]}×{wh[1]}." in out[6])):
             seen[what] = seen.get(what, 0) + bool(there)
         assert out[7] == state["vals"]["refsize"], (t, out[7])
+        # the cast: the further fields, the names, the group sentences, the extras. What is expected comes from the saved state.
+        mode, isref = state["ui"]["mode"], state["ui"]["mode"] == "ref2va"
+        assert mode == mode_of(t), (t, mode)
+        assert {k: vals[k] for k in cast_case(t)["vals"]} == cast_case(t)["vals"], (t, {k: vals[k] for k, x in cast_case(t)["vals"].items() if vals[k] != x})
+        slots = [j for j in (1, 2, 3) if vals[f"subj{j}_identity"]]
+        human = {j: core.is_human(vals, j) for j in slots}
+        inshot = [j for j in slots if any(vals[f"s{i}_subj{j}_here"] for i in range(1, written + 1))]
+        tied = [j for j in inshot if pic_of(vals, mode, j)]
+        kinds = {j: core.short_kind(vals, j, slots) for j in slots}
+        defs = preview.split("\n")[0] if isref else ""
+        for a in VISUAL:  # each field: written for someone who is described in words (never for someone who is not a person)
+            ph = lambda j: core.mood_phrase(vals[f"subj{j}_{a}"]) if a == "mood" else PHRASE[a].format(vals[f"subj{j}_{a}"])  # noqa: E731
+            seen["cast field: " + a] = seen.get("cast field: " + a, 0) + any(
+                human[j] and vals[f"subj{j}_{a}"] and ph(j) in preview for j in slots)
+            for j in slots:  # (unless a person of the cast has the very same value)
+                if vals[f"subj{j}_{a}"] and not human[j] and not any(human[o] and vals[f"subj{o}_{a}"] == vals[f"subj{j}_{a}"] for o in slots):
+                    assert ph(j) not in preview, (t, j, a, preview)
+                    seen["a field of someone who is not a person, left out"] = seen.get("a field of someone who is not a person, left out", 0) + 1
+        # someone who is in an input picture gets no look the picture may not have: no build, marks or colours of theirs,
+        # and an age, hair, look or wardrobe only as the detail of a short name
+        kept_out = False
+        for j in tied:
+            for a in ("build", "marks", "palette", "age", "hair"):
+                x = vals[f"subj{j}_{a}"]
+                if not x or not human[j] or kinds[j][1] == a or any(o != j and x in (vals[f"subj{o}_{a}"], core.strip(vals[f"subj{o}_appearance"])) for o in slots):
+                    continue
+                assert (PHRASE[a].format(x) if a != "age" and a != "build" else " " + x + " ") not in desc, (t, j, a, x, desc)
+                kept_out = True
+        picgroup = re.findall(r"The (two|three) (people|figures) shown in <Picture (\d)> keep their appearance(?: and clothing)?: ", desc)
+        fresh = any(core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + ", " in desc or core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + " " in desc
+                    for j in tied if core.live2(vals, j)) and bool(picgroup)
+        for what, there in (("a group sentence for two people of a picture", any(g[0] == "two" for g in picgroup)),
+                            ("a group sentence for three people of a picture", any(g[0] == "three" for g in picgroup)),
+                            ("a group in the second picture", any(g[2] == "2" for g in picgroup)),
+                            ("a group with someone who is not a person", bool(re.search(r"(The|Two|Three|two|three) figures (shown in|appear together)", desc))
+                             or (" appear together." in desc and not isref and len([j for j in inshot if not human[j]]) > 0 and bool(re.search(r"[A-Z][^.:]* and an? [^.:]* appear together\.", desc)))),
+                            ("a group sentence for people described in words", bool(re.search(r"[A-Z][^.:;]* and [^.:;]* appear together\.", desc))),
+                            ("a group sentence with semicolons", bool(re.search(r"(Two|Three) (people|figures) appear together: [^.]*; and ", desc))),
+                            ("three described in words together", bool(re.search(r"Three (people|figures) appear together: |[A-Z][^.:;]*, [^.:;]* and [^.:;]* appear together\.", desc))),
+                            ("a group of the picture and someone new", bool(picgroup) and len(tied) < len(inshot)),
+                            ("someone of the picture alone and a group in words", not picgroup and bool(tied) and " appear together" in desc),
+                            ("the first own sentence after a picture's group adds expression, mood or prop", fresh),
+                            ("a look kept out for someone in the picture", kept_out),
+                            ("a position tells two apart", not isref and any(k[1] == "position" and (k[0] in desc or core.cap(k[0]) in desc) for k in kinds.values())),
+                            ("wardrobe, hair, look or age tells two apart", not isref and any(k[1] not in ("", "position") and (k[0] in desc or core.cap(k[0]) in desc) for k in kinds.values())),
+                            ("two names that read the same", any("would both read" in w for w in warns)),
+                            ("one of two with nothing to tell them apart", any(re.search(r"^Subject \d reads ", w) for w in warns)),
+                            ("no position in the name of the only one of a kind", not isref and any(
+                                k[1] == "" and core.detail_of(vals, j, "position") and re.search(re.escape(core.cap(k[0])) + r"( with an? [^(]*)? \(S\d", desc) for j, k in kinds.items())),
+                            ("an accent on a speaker's line", bool(re.search(r" accent \(S\d\) ", desc))),
+                            ("a voice and an accent", bool(re.search(r" with a [a-z', -]+ voice and an? [A-Za-z ]+ accent \(S\d\) ", desc))),
+                            ("an accent in Full reference", isref and bool(re.search(r"<Subject \d> \(S\d\) \w+( out)? (in a [a-z', -]+ voice )?with an? [A-Za-z ]+ accent, <d>", desc))),
+                            ("the further fields in a Full reference definition", isref and any(
+                                human[j] and vals[f"subj{j}_{a}"] and PHRASE[a].format(vals[f"subj{j}_{a}"]) in defs for j in slots for a in ("hair", "marks", "palette"))),
+                            ("extras", bool(re.search(r"In the background, (?!the (other )?people shown)[^.]+\.", desc))),
+                            ("extras from the picture", bool(re.search(r"In the background, the (other )?people shown in <Picture \d> ", desc))),
+                            ("extras in Full reference", isref and "In the background, " in desc),
+                            ("the picture switch for extras where there is no picture", vals["extras_pic"] and mode not in core.FRAME_PICS and "people shown in" not in desc)):
+            seen[what] = seen.get(what, 0) + bool(there)
+        assert ("In the background, " in desc) == bool(vals["extras_who"] or (vals["extras_pic"] and mode in core.FRAME_PICS)), (t, desc)
+        for j in slots:  # an accent is a person's
+            assert human[j] or not vals[f"subj{j}_accent"] or vals[f"subj{j}_accent"] + " accent" not in desc or any(
+                human[o] and vals[f"subj{o}_accent"] == vals[f"subj{j}_accent"] for o in slots), (t, j, desc)
+        assert isref or not re.search(r"<Subject \d>", desc), (t, desc)  # the label is Full reference's
+        assert not isref or (not picgroup and " appear together" not in desc), (t, desc)
         # the notes about spoken lines, on-screen text and "(as in the picture)": the same sentences in the same order
         mine = [w for w in warns if NOTE_RE.search(w)]
         theirs = [n[2:] for n in out[6].split("\n") if n.startswith("- ") and NOTE_RE.search(n[2:])]

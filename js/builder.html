@@ -167,7 +167,11 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .more summary span{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .more summary:hover{color:var(--fg)}
 .more .cf:first-of-type{border-top:0}
-.castopt{padding:2px 4px 12px}
+.castopt{padding:0 4px}
+.card.extras{padding-top:8px;padding-bottom:8px;margin-bottom:8px}
+.card.extras summary{margin-bottom:0;color:var(--fg)}
+.xpic{padding:4px 0 8px}
+.cf[id$="_source"] .cfb{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
 .sis .sn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pc);margin-right:7px}
 /* references */
 .pg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
@@ -886,6 +890,86 @@ const DEF={
       "coverage": "wide to close",
       "tempo": "dynamic"
     }
+  },
+  "cast": {
+    "age": [
+      "",
+      "teenage",
+      "twenty-something",
+      "thirty-something",
+      "middle-aged",
+      "sixty-something",
+      "elderly"
+    ],
+    "build": [
+      "",
+      "slim",
+      "athletic",
+      "stocky",
+      "broad-shouldered",
+      "heavyset",
+      "slight"
+    ],
+    "hair": [
+      "",
+      "short black hair",
+      "long dark hair",
+      "curly red hair",
+      "shoulder-length blonde hair",
+      "grey hair",
+      "braided hair",
+      "a shaved head",
+      "a short beard"
+    ],
+    "mood": [
+      "",
+      "cheerful",
+      "nervous",
+      "tired",
+      "serious",
+      "relaxed",
+      "irritated"
+    ],
+    "palette": [
+      "",
+      "dark tones",
+      "bright colours",
+      "earth tones",
+      "pastel colours",
+      "black and white"
+    ],
+    "marks": [
+      "",
+      "round glasses",
+      "a scar on the left cheek",
+      "freckles",
+      "a tattoo on the forearm",
+      "a silver necklace"
+    ],
+    "accent": [
+      "",
+      "British",
+      "American Southern",
+      "French",
+      "Indian",
+      "Australian",
+      "Scottish"
+    ],
+    "extras": [
+      "",
+      "a few passers-by",
+      "a small crowd",
+      "a large crowd",
+      "other customers",
+      "commuters",
+      "an audience"
+    ],
+    "extras_doing": [
+      "go about their business",
+      "watch quietly",
+      "talk among themselves",
+      "hurry past"
+    ]
   }
 };
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
@@ -1170,12 +1254,16 @@ function shotLines(i,slots,W=[]){const out=[];
 /* h3_core.speaker_numbers: {subject slot: n of (Sn)} by who speaks first; in a joint line new speakers are numbered in slot order */
 function speakerNumbers(shots,slots){const nums={};let n=0;for(const i of range(shots))for(const l of shotLines(i,slots))for(const j of l.ids)if(!nums[j])nums[j]=++n;return nums}
 /* h3_core.line_sentence: one spoken line in the guide's format; names and nums ascend by speaker number */
-function lineSentence(names,nums,verb,off,tag,voice,ref,lips){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
+/* h3_core.voice_phrase: how a speaker sounds, on their first line; either part may be missing */
+const voicePhrase=(voice,accent,ref)=>{const acc=accent?art(accent+" accent"):"";
+  if(ref)return[voice?`in a ${voice} voice`:"",acc?`with ${acc}`:""].filter(Boolean).join(" ");
+  return voice?`with a ${voice} voice`+(acc?` and ${acc}`:""):acc?`with ${acc}`:""};
+function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
   if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"}, ${tag}`;
     if(off&&lips)t+=" while their lips remain completely closed.";return cap(t)}
-  const nm=names[0];
-  if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(voice?` in a ${voice} voice`:"")}, ${tag}`;
-  else t=`${nm}${voice?` with a ${voice} voice`:""} ${sx} ${off?"says in an off-screen voiceover":verb}: ${tag}`;
+  const nm=names[0],vp=voicePhrase(voice,accent,ref);
+  if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(vp?" "+vp:"")}, ${tag}`;
+  else t=`${nm}${vp?" "+vp:""} ${sx} ${off?"says in an off-screen voiceover":verb}: ${tag}`;
   if(off&&lips)t+=` while ${nm}'s lips remain completely closed.`;return cap(t)}
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
@@ -1342,7 +1430,90 @@ function gapNotes(){const out=[];
   return out}
 function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.split(SEP)[0]:""}
 function filterSubj(j){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}}
-function full(j){const at={};for(const a of["appearance","attire","state","prop"])at[a]=strip(v(`subj${j}_${a}`));let t=art2([at.appearance,strip(v(`subj${j}_identity`))].filter(Boolean).join(" "));if(at.attire)t+=" "+at.attire;return t+[at.state,at.prop].filter(Boolean).map(x=>", "+x).join("")}
+/* ---------- the cast's wording (h3_core has a function of the same name for each of these) ----------
+   CAST: what prompt_options.json "cast" holds when the file has no such key (an older file), list by list. */
+const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged","sixty-something","elderly"],
+  build:["","slim","athletic","stocky","broad-shouldered","heavyset","slight"],
+  hair:["","short black hair","long dark hair","curly red hair","shoulder-length blonde hair","grey hair","braided hair","a shaved head","a short beard"],
+  mood:["","cheerful","nervous","tired","serious","relaxed","irritated"],
+  palette:["","dark tones","bright colours","earth tones","pastel colours","black and white"],
+  marks:["","round glasses","a scar on the left cheek","freckles","a tattoo on the forearm","a silver necklace"],
+  accent:["","British","American Southern","French","Indian","Australian","Scottish"],
+  extras:["","a few passers-by","a small crowd","a large crowd","other customers","commuters","an audience"],
+  extras_doing:["go about their business","watch quietly","talk among themselves","hurry past"]};
+const CAST_FIELDS=["age","build","hair","mood","palette","marks","accent"],HUMAN="human";  // subj{j}_*: people only
+const SHORT_ORDER=["position","attire","hair","appearance","age"];  // what may tell two of the same kind apart, in this order
+const NUM_WORDS=["two","three","four","five","six","seven","eight","nine"];
+/* a list of "cast" as [option, weight] pairs (a list, or {option: weight}); the built-in one when the file has none */
+const castPairs=key=>{const c=cfg.cast,x=isObj(c)&&has(c,key)?c[key]:null;
+  return Array.isArray(x)?x.filter(o=>typeof o==="string").map(o=>[o,1]):isObj(x)?Object.entries(x).map(([k,w])=>[k,typeof w==="number"?w:1]):CAST[key].map(o=>[o,1])};
+const castOpts=key=>castPairs(key).map(p=>p[0]);
+const isHuman=j=>{const x=v(`subj${j}_identity`);return typeof x==="string"&&x.startsWith(HUMAN+SEP)};
+/* one of the CAST_FIELDS of subject j: "" for anyone who is not a person, whatever the field holds */
+const castVal=(j,a)=>isHuman(j)?trim(v(`subj${j}_${a}`)):"";
+const moodPhrase=mood=>mood?`in ${art(mood+" mood")}`:"";
+/* what a picture does not fix about someone in it: expression, mood, what they hold */
+const live2=j=>[strip(v(`subj${j}_state`)),moodPhrase(castVal(j,"mood")),strip(v(`subj${j}_prop`))].filter(Boolean);
+/* the full first mention of someone described in words:
+   a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly */
+function full2(j){const g=a=>castVal(j,a),look=strip(v(`subj${j}_appearance`)),hair=g("hair"),marks=g("marks"),palette=g("palette"),
+    age=g("age")===look?"":g("age");  // both lists have "elderly"
+  let t=art2([age,g("build"),look,strip(v(`subj${j}_identity`))].filter(Boolean).join(" "));
+  const attire=strip(v(`subj${j}_attire`));
+  if(attire)t+=" "+attire;
+  if(hair)t+=" with "+hair;
+  return t+[marks?"with "+marks:"",palette?"dressed in "+palette:""].concat(live2(j)).filter(Boolean).map(x=>", "+x).join("")}
+/* one of the SHORT_ORDER details of subject j, "" when not set */
+const detailOf=(j,a)=>{if(a==="position"){const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""}
+  return a==="attire"||a==="appearance"?strip(v(`subj${j}_${a}`)):castVal(j,a)};
+/* -> [the short name, which detail it carries or ""]. "the woman" when nobody else in `slots` (the subjects with an identity) is
+   a woman. Otherwise the first detail in SHORT_ORDER that this one has and none of the other women shares:
+   the woman on the left / in a long red wool coat / with short black hair; the tall / middle-aged woman. */
+function shortKind(j,slots){const id=strip(v(`subj${j}_identity`)),same=slots.filter(o=>o!==j&&strip(v(`subj${o}_identity`))===id);
+  if(same.length)for(const a of SHORT_ORDER){const x=detailOf(j,a);
+    if(x&&same.every(o=>detailOf(o,a)!==x))return[a==="appearance"||a==="age"?`the ${x} ${id}`:a==="hair"?`the ${id} with ${x}`:`the ${id} ${x}`,a]}
+  return[`the ${id}`,""]}
+const short2=(j,slots)=>shortKind(j,slots)[0];
+/* -> [how someone who is in an input picture is named there, whether that ends in their position]: the short name, with the
+   position where the name does not carry it already. the woman on the left; the tall woman on the left */
+function picItem(j,slots){const[nm,kind]=shortKind(j,slots),pos=detailOf(j,"position");return[pos&&kind!=="position"?`${nm} ${pos}`:nm,!!pos]}
+/* the checker's sentences about subjects of one kind that the short names do not tell apart */
+function sameNameNotes(slots){const out=[],done=[];
+  for(const a of slots){const id=strip(v(`subj${a}_identity`));if(done.includes(id))continue;done.push(id);
+    const group=slots.filter(j=>strip(v(`subj${j}_identity`))===id),bare=group.filter(j=>!shortKind(j,slots)[1]);
+    if(group.length<2)continue;
+    bare.forEach((p,n)=>{for(const q of bare.slice(n+1))out.push(`Subject ${p} and Subject ${q} would both read "the ${id}". Give one of them a position or a different wardrobe.`)});
+    if(bare.length===1){const other=group.filter(j=>j!==bare[0])[0];
+      out.push(`Subject ${bare[0]} reads "the ${id}", and Subject ${other} is ${art(id)} too. Give Subject ${bare[0]} a position or a different wardrobe.`)}}
+  return out}
+/* A and B; A, B and C; with a comma inside any item: A; B; and C. */
+function listing(items){if(items.length<2)return items.join("");
+  if(items.some(x=>x.includes(", ")))return items.slice(0,-1).join("; ")+"; and "+items[items.length-1];
+  return items.slice(0,-1).join(", ")+" and "+items[items.length-1]}
+/* Who first appears together: of the subjects in a shot (`present`, in slot order) that no earlier text has named, those in the
+   same input picture, and those in none (0), each as one group when there are two or more.
+   -> [[picture or 0, [slots]]], in the order of each group's first member. */
+function introGroups(present,introduced,picOf){const groups=new Map();
+  for(const j of present)if(!introduced.has(j)){const k=picOf(j)||0;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(j)}
+  return[...groups].filter(([,g])=>g.length>1)}
+/* The one sentence for a group that first appears together. k: their input picture, or 0 for people described in words;
+   items: one text per member; humans: for each, whether they are a person.
+     The three people shown in <Picture 1>[, old friends][, seated around a table], keep their appearance and clothing: A, B and C.
+     A and B appear together[ as old friends][, side by side].
+     Two people appear together[ as ...][, ...]: A, x; and B.      (when an item has a comma of its own) */
+function groupSentence(k,items,humans,relation="",formation=""){
+  const n=items.length,count=n>=2&&n<NUM_WORDS.length+2?NUM_WORDS[n-2]:String(n),noun=humans.every(Boolean)?"people":"figures";
+  if(k){const mid=[relation,formation].filter(Boolean).map(x=>", "+x).join(""),keep=humans.some(Boolean)?"keep their appearance and clothing":"keep their appearance";
+    return`The ${count} ${noun} shown in <Picture ${k}>${mid?mid+",":""} ${keep}: ${listing(items)}.`}
+  const tail=(relation?` as ${relation}`:"")+(formation?`, ${formation}`:"");
+  if(items.some(x=>x.includes(", ")))return`${cap(count)} ${noun} appear together${tail}: ${listing(items)}.`;
+  return`${cap(listing(items))} appear together${tail}.`}
+const extrasDoingDefault=()=>castOpts("extras_doing").find(o=>trim(o))||CAST.extras_doing[0];
+/* Background people, who get no label and no speaker number. pic: the mode's first input picture or 0; others: someone of the
+   cast is in that picture. "" when there are none. */
+function extrasSentence(pic,others){const who=trim(v("extras_who")),doing=trim(v("extras_doing"))||trim(extrasDoingDefault());
+  if(v("extras_pic")===true&&pic)return`In the background, the ${others?"other ":""}people shown in <Picture ${pic}> ${doing}.`;
+  return who?`In the background, ${who} ${doing}.`:""}
 
 /* ---------- cast: the strip of cards and the editor of the selected one ----------
    A subject keeps their slot for good: removing one from the middle moves nobody, so the others keep their colour, their
@@ -1352,6 +1523,7 @@ function full(j){const at={};for(const a of["appearance","attire","state","prop"
    prompt while nobody is there, and belong to whoever is picked next. Remove also takes the slot out of every line and every
    "toward", so whoever is added there later inherits nothing. */
 const pcOf=j=>(j-1)%6+1;  // the colour class p1..p6 of a slot
+const CAST_LABEL={age:"Age",build:"Build",hair:"Hair",marks:"Marks",palette:"Colours",mood:"Mood",accent:"Accent"},MORE_ROWS=["age","build","hair","marks","palette","mood","accent"];  // the rows under "More details", accent after the voice
 const PERSON_LABEL={human:{appearance:"Look",attire:"Wardrobe",state:"Expression",prop:"Holding"},other:{appearance:"Look",attire:"Coat or finish",state:"Manner",prop:"Carrying"}};
 let castOpen=new Set(),castType={},castSeen={};  // cards opened by hand, the type each "who" row shows, the identity it showed last; none saved
 const personIds=j=>{const re=new RegExp(`^(?:s[0-9]+_)?subj${j}_`);return Object.keys(FRESH).filter(id=>re.test(id)&&$(id))};
@@ -1408,7 +1580,10 @@ function paintSource(j,r){const s=$(`subj${j}_source`),box=$("ch_"+s.id),mode=ui
   const e=$("srcHint"+j);e.textContent=hint;e.hidden=!hint}
 function paintPerson(j,r){const idv=v(`subj${j}_identity`),id=strip(idv),t=subjType(j),mode=ui.mode,ref=mode==="ref2va",fp=FRAME_PICS[mode]||[],f=a=>$(`f_subj${j}_${a}`);
   $("sct"+j).textContent=id?`Subject ${j} \u00b7 ${cap(id)}`:`Subject ${j}`;
-  $("prev"+j).textContent=id?cap(full(j))+".":"Pick who this is. Everything else follows from that.";
+  /* someone in an input picture is not described again: look, wardrobe, hair and the like then only tell two similar people apart */
+  const pk=id&&!ref?fp.find(p=>(r.inPic[p]||[]).includes(j))||0:0,pe=$("prev"+j);
+  pe.textContent=!id?"Pick who this is. Everything else follows from that.":pk?`Shown in <Picture ${pk}>, so their look is not described again.`:cap(full2(j))+".";
+  pe.title=pk?"The prompt names them as they are in the picture and adds only expression, mood and what they hold. Look, wardrobe, hair and age are used when two similar people need telling apart.":"";
   $("av"+j).replaceChildren(svg(TYPEI[t]||"plus"));$("sc"+j).classList.toggle("off",!id);
   /* who: a switch between the types, over the identities of the type it shows (the picked one's, until another type is looked at) */
   const types=Object.keys(cfg.subjects.identity||{}),tb=$("castType"+j);
@@ -1424,7 +1599,17 @@ function paintPerson(j,r){const idv=v(`subj${j}_identity`),id=strip(idv),t=subjT
   const src=v(`subj${j}_source`),useSrc=!!id&&(ref||fp.length>0);f("source").hidden=!useSrc;f("source").querySelector("label").textContent=ref?"Source":"In the picture";if(useSrc)paintSource(j,r);
   f("retention").hidden=!id||!ref||!src||src==="(none)";if(!f("retention").hidden)paintChips(`subj${j}_retention`,{toggle:false});
   $("more"+j).hidden=!id;if(id)paintChips(`subj${j}_voice`);
-  const voice=v(`subj${j}_voice`);$("moreSum"+j).textContent=voice&&voice!=="(none)"?`\u00b7 voice: ${voice}`:""}
+  /* the cast's further fields are for people: for anyone else the rows are not shown and the prompt ignores what they hold */
+  for(const a of CAST_FIELDS){const n=id&&isHuman(j)?paintChips(`subj${j}_${a}`):0;f(a).hidden=!n}
+  const voice=v(`subj${j}_voice`),acc=castVal(j,"accent"),sum=[voice&&voice!=="(none)"?`voice: ${voice}`:"",acc?`${acc} accent`:""].concat(MORE_ROWS.slice(0,-1).map(a=>castVal(j,a))).filter(Boolean);
+  $("moreSum"+j).textContent=sum.length?"\u00b7 "+sum.join(" \u00b7 "):""}
+/* The extras card: the picture switch where the mode has an input picture; with it on, "who" is the picture's own people. */
+function paintExtras(){const fp=FRAME_PICS[ui.mode]||[],pic=fp.length>0&&v("extras_pic")===true;
+  $("f_extras_pic").hidden=!fp.length;
+  const n=paintChips("extras_who");$("f_extras_who").hidden=pic||!n;
+  paintChips("extras_doing",{toggle:false});$("f_extras_doing").hidden=!(pic||trim(v("extras_who")));
+  $("extrasCard").hidden=!fp.length&&!n;
+  const who=pic?"the other people in the picture":trim(v("extras_who"));$("extrasSum").textContent=who?`\u00b7 ${who} ${trim(v("extras_doing"))}`:""}
 /* The strip and the editor, after compose(): r.nums is the (S n) the prompt prints for each speaker, r.inPic who is in which picture. */
 function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subjects.max_subjects;
   let cards=castSlots();if(!cards.length){castOpen.add(1);cards=[1]}
@@ -1534,13 +1719,17 @@ function build(){
      is the select it always was, with the same id, under a row of chips: the saved state, the dice, presets and undo read the
      select and never see the chips. A slot nobody is in shows no card and no form. */
   const psb=mkp("subjects");
-  psb.append(note("","Everyone in the clip. Each is described in full once, then by a short name; a position tells two similar ones apart."),
+  psb.append(note("","Everyone in the clip: introduced once, then called by a short name."),
     h("div",{class:"cast",id:"castStrip",role:"group","aria-label":"Cast"}));
+  const chipS=(id,label,opts,o={})=>{const f=sel(id,opts,label,o);f.classList.add("cf");
+    f.append(h("div",{class:"cfb"},o.pre,h("div",{class:"chips",id:"ch_"+id,role:"group","aria-label":label}),o.post));return f};
+  /* a "cast" list as the options of a chip row: "" (nothing picked, the default) first, whatever the file's order */
+  const castList=key=>[["",1]].concat(castPairs(key).filter(p=>p[0]!==""));
   for(const j of range(ms)){
-    const chipF=(a,label,opts,o={})=>{const id=`subj${j}_${a}`,f=sel(id,opts,label,o);f.classList.add("cf");
-      f.append(h("div",{class:"cfb"},o.pre,h("div",{class:"chips",id:"ch_"+id,role:"group","aria-label":label}),o.post));return f};
+    const chipF=(a,label,opts,o={})=>chipS(`subj${j}_${a}`,label,opts,o);
+    /* (the cast's further fields carry no dice: the node does not draw them yet) */
     const more=h("details",{class:"more",id:"more"+j},h("summary",{},svg("chev"),"More details",h("span",{id:"moreSum"+j})),
-      chipF("voice","Voice",cfg.voices||["(none)"]));
+      ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a))),chipF("voice","Voice",cfg.voices||["(none)"]),chipF("accent",CAST_LABEL.accent,castList("accent")));
     const c=h("div",{class:`card subj p${pcOf(j)}`,id:"sc"+j,hidden:true},
       h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{id:"sct"+j},`Subject ${j}`),h("div",{class:"prev",id:"prev"+j})),dice(),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
@@ -1551,6 +1740,13 @@ function build(){
       more);
     psb.append(c);
   }
+  /* background extras: who (a chip row over "cast.extras") and what they do, or the other people of the input picture */
+  const xpic=tog("extras_pic","The other people in the picture",false);xpic.id="f_extras_pic";
+  const doing=castPairs("extras_doing").filter(p=>trim(p[0])),xc=h("details",{class:"card more extras",id:"extrasCard"},
+    h("summary",{},svg("chev"),"Background extras",h("span",{id:"extrasSum"})),
+    h("div",{class:"hint",style:"margin:4px 0 8px"},"People behind the cast: one sentence in Shot 1. They get no card, no label and no speaker number."),
+    h("div",{class:"xpic"},xpic),chipS("extras_who","Who",castList("extras")),chipS("extras_doing","Doing",doing.length?doing:[[CAST.extras_doing[0],1]]));
+  psb.append(xc);
   psb.append(h("div",{class:"castopt"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(filterSubj))));
   /* shots */
   const ps=mkp("shots");
@@ -1740,14 +1936,19 @@ function compose(frames=real().frames){
   const marks=[],mark=(t,j)=>{marks.push([t,j]);return t};  // each mention of a subject, for the colours of the preview; changes no text
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
-    short=j=>["the",strip(v(`subj${j}_identity`)),posOf(j)].filter(Boolean).join(" ");
+    short=j=>short2(j,slots),fresh=new Set();  // fresh: named by a picture's group sentence, their own first sentence still to come
   const inPic={};for(const k of fp)inPic[k]=slots.filter(j=>picOf(j)===k);  // the References tab lists them on each picture's card
   /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
-  const nameOf=j=>{const[t,c]=nameOf0(j);return[mark(t,j),c]},nameOf0=j=>{if(ref)return[`<Subject ${lab[j]}>`,false];if(intro.has(j))return[short(j),false];intro.add(j);
-    const id=strip(v(`subj${j}_identity`)),pos=posOf(j),k=picOf(j);
-    if(k){const ex=[strip(v(`subj${j}_state`)),strip(v(`subj${j}_prop`))].filter(Boolean);return[(pos?`the ${id} ${pos} of <Picture ${k}>`:`the ${id} shown in <Picture ${k}>`)+ex.map(x=>", "+x).join(""),ex.length>0]}
-    let t=full(j),c=t.includes(", ")||t.includes(" in the ");if(pos){t+=`, ${pos} of the frame`;c=true}return[t,c]};
-  for(let a=0;a<slots.length;a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`)),pa=posOf(A),pb=posOf(b);
+  /* own: this opens the subject's own sentence (not someone's action toward them) */
+  const nameOf=(j,own=true)=>{const[t,c]=nameOf0(j,own);return[mark(t,j),c]},nameOf0=(j,own)=>{if(ref)return[`<Subject ${lab[j]}>`,false];
+    if(intro.has(j)){if(own&&fresh.has(j)){fresh.delete(j);const ex=live2(j);return[short(j)+ex.map(x=>", "+x).join(""),ex.length>0]}return[short(j),false]}
+    intro.add(j);
+    const pos=posOf(j),k=picOf(j);
+    if(k){const[t,placed]=picItem(j,slots),ex=live2(j);  // by the short name, so that two of a kind are told apart from the first mention on
+      return[t+(placed?` of <Picture ${k}>`:` shown in <Picture ${k}>`)+ex.map(x=>", "+x).join(""),ex.length>0]}
+    let t=full2(j),c=t.includes(", ")||t.includes(" in the ");if(pos){t+=`, ${pos} of the frame`;c=true}return[t,c]};
+  if(!ref)for(const m of sameNameNotes(slots))W.push(["subjects",m]);  // the short names carry any detail that tells two apart, not only a position
+  for(let a=0;a<(ref?slots.length:0);a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`)),pa=posOf(A),pb=posOf(b);
     if(id!==strip(v(`subj${b}_identity`))||(pa&&pb&&pa!==pb))continue;let where="";
     if(ref){const s=v(`subj${A}_source`);if(s==="(none)"||s!==v(`subj${b}_source`))continue;where=` from <${s}>`}
     W.push(["subjects",pa===pb?`Subject ${A} and Subject ${b} are both "${id}"${where} with the same position, so H3 can't tell them apart. Set a different position for each.`:`Subject ${A} and Subject ${b} are both "${id}"${where}, but only one has a position, so H3 can't tell them apart. Set a position for each.`])}
@@ -1764,14 +1965,20 @@ function compose(frames=real().frames){
     let env=[pv("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
     const comp=pv("composition"),style=pv("style"),subs=[];
     const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
+    /* one sentence for those who first appear together, ahead of their own sentences */
+    if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
+      const items=members.map(j=>{const pos=posOf(j);return mark(k?picItem(j,slots)[0]:full2(j)+(pos?`, ${pos} of the frame`:""),j)});
+      subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),"",""));  // (a relation and a formation go into the clip's first group sentence: the last two arguments)
+      for(const j of members){intro.add(j);if(k)fresh.add(j)}}
     for(const j of present){
       const[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
       if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
-        if(who){const nm=nameOf(who)[0];act=act.split("the other subject").join(nm)}}
+        if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm)}}
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
+    if(i===1){const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1)))}  // background extras: the last of Shot 1's subject sentences
     const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
@@ -1782,9 +1989,9 @@ function compose(frames=real().frames){
     for(const{k,ids:raw,text}of shotLines(i,slots,W)){
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
-      let voice="";
-      if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice=""}voiced.add(ids[0])}  // the voice goes on a speaker's first line only
-      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j))))}
+      let voice="",accent="";
+      if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent")}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
+      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent))}
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
@@ -1802,9 +2009,9 @@ function compose(frames=real().frames){
     const defs=[],ret=[],role=p=>v(`pic${p}_role`);let ns=slots.length;
     const ex={fully_preserved:(l,s)=>`${l} keeps the look defined by ${s} exactly as it appears.`,partially_preserved:(l,s)=>`${l} keeps its identity and key features from ${s}, while other details may change.`,attribute_transfer:(l,s)=>`selected attributes from ${s} are transferred onto ${l}.`,weak_reference:(l,s)=>`${s} is only a loose reference for ${l}.`};
     for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),id=strip(v(`subj${j}_identity`));let d;
-      if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;const pos=posOf(j),sheet=role(pn).startsWith("reference sheet");d=mk==="fully_preserved"?(pos&&!sheet?`the ${id} ${pos} of <${src}>`:`the ${id} shown ${where}`):`${full(j)}, defined by <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
-      else if(src.startsWith("Video")){const pos=posOf(j);d=mk==="fully_preserved"?(pos?`the ${id} ${pos} of <${src}>`:`the ${id} from <${src}>`):`${full(j)}, taken from <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
-      else d=full(j)+(posOf(j)?`, ${posOf(j)} of the frame`:"");
+      if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;const pos=posOf(j),sheet=role(pn).startsWith("reference sheet");d=mk==="fully_preserved"?(pos&&!sheet?`the ${id} ${pos} of <${src}>`:`the ${id} shown ${where}`):`${full2(j)}, defined by <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
+      else if(src.startsWith("Video")){const pos=posOf(j);d=mk==="fully_preserved"?(pos?`the ${id} ${pos} of <${src}>`:`the ${id} from <${src}>`):`${full2(j)}, taken from <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
+      else d=full2(j)+(posOf(j)?`, ${posOf(j)} of the frame`:"");
       defs.push(`${l}: ${d}.`)}
     for(const p of range(NP))if(role(p)==="style reference"){ns++;defs.push(`<Subject ${ns}>: the visual style shown in <Picture ${p}>.`);ret.push(`<Subject ${ns}>: attribute_transfer - ${ex.attribute_transfer(`<Subject ${ns}>`,`<Picture ${p}>`)}`)}
     for(const i of range(n)){const a=v(`s${i}_anchor`);if(a.startsWith("Picture"))ret.push(`<${a}>: fully_preserved - used as the frame anchor for Shot ${i}.`)}
@@ -1879,7 +2086,7 @@ function render(){
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=compose();last=r;paintOutput(r);
-  paintCast(r);paintDice();
+  paintCast(r);paintExtras();paintDice();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */
   const seen=j=>range(r.cutx.length+1).some(i=>v(`s${i}_subj${j}_here`));
@@ -2056,7 +2263,8 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
    s{i}_cut (seconds) -> s{i}_cutp (the proportion of the state's own length, four decimals, within 0.0001..0.9999):
    cut / (len / 24). At that length it prints the same time as before.
-   Then a line field, on-screen text field or size field that is not text (the voiceover switch: not true or false) is dropped, so it
+   Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent) or an extras field that
+   is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
    takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
@@ -2067,7 +2275,8 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
-  for(const k of Object.keys(vals)){const m=k.match(/^s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)$/);if(m&&typeof vals[k]!==(m[1]==="off"?"boolean":"string"))delete vals[k]}
+  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent)|extras_(?:who|doing|(pic)))$/);
+    if(m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))delete vals[k]}
   return{...s,vals}}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
