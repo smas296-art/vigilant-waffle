@@ -4409,6 +4409,76 @@ def test_formatted_view_keeps_ref_lines(page, base):
     assert "\n\n".join(fr.evaluate("window.__copied")) == fr.evaluate("last.plain") and ":\n" not in fr.evaluate("last.plain")
 
 
+REFX = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+        "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man", "subj2_source": "Picture 1",
+                 "pic1_role": "subject definition", "s1_subj1_here": True, "s1_subj2_here": True, "s2_subj1_here": True, "s2_subj2_here": True}}
+REFX_NOTES = r"retention marker|any shot|role is still|frame anchor|soundtrack set|speaks but"
+
+
+def test_full_reference_edges_match_the_node(page, base):
+    """Full reference, as the editor and the node write it, for what a hand-edited state can hold (a role, source, soundtrack,
+    frame anchor or retention marker that is not one of its list) and for the wording that follows the retention marker,
+    someone who is only heard, an age the identity already says and styles of every shape. Before Save and after."""
+    cases = [dict(video1_role="", video1_soundtrack="reference", audio1_role="fully_copy"), dict(video1_role=None, video1_soundtrack="fully_copy"),
+             dict(video1_role="banana", video1_soundtrack="reference", audio1_role="reference"),
+             dict(video1_role="editing source", video1_soundtrack="loud", audio1_role=None, audio2_role="weak_reference"),
+             dict(subj2_source=None), dict(subj2_source="Picture 99"), dict(subj2_source=5), dict(pic1_role=None), dict(pic1_role="cover art"),
+             dict(s1_anchor="Picture 99"), dict(s1_anchor=None, s2_anchor="Picture 2", pic2_role="frame anchor"),
+             dict(s2_anchor="Picture 2", pic2_role="subject definition"),
+             dict(subj2_retention="kept"), dict(subj2_retention=None), dict(subj2_retention=""),
+             dict(subj2_retention="attribute_transfer", subj2_attire="human \u00b7 in a formal black suit", subj2_position="on the left"),
+             dict(subj2_retention="weak_reference", subj2_source="Video 1", video1_role="structure reference"),
+             dict(s1_subj2_here=False, s2_subj2_here=False, s2_l1_who="2", s2_l1_text="I remember.", s2_l1_off=True),
+             dict(s1_subj2_here=False, s2_subj2_here=False, s1_l1_who="2", s1_l1_text="Here!"),
+             dict(subj1_identity="human \u00b7 elderly fisherman", subj1_age="elderly", subj1_appearance="human \u00b7 elderly"),
+             dict(s1_style="in the style of a 1990s sitcom"), dict(s1_style="Noir Look"), dict(s1_style="a hand-drawn look"), dict(s1_style=" outlook ")]
+    for n, vals in enumerate(cases):
+        st = json.loads(json.dumps(REFX))
+        st["vals"].update(vals)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        plain, out = fr.evaluate("last.plain"), node_run(st)
+        assert plain == out[0], (n, vals, plain, out[0])
+        mine = fr.evaluate(f"last.W.map(w=>w[1]).filter(m=>/{REFX_NOTES}/.test(m))")
+        assert mine == notes_of(out, REFX_NOTES), (n, vals, mine, out[6])
+        frame.locator("#bSave").click()
+        saved = wait_msg(page, "h3pb:save")["state"]
+        assert node_run(saved)[0] == plain, (n, vals)
+        got = dict(zip(LABELS_REF, [b.split("\n") for b in (x.split(":\n", 1)[1] for x in plain.split("\n\n"))]))
+        defs, ret = got["subject_definitions"], got["retention_analysis"]
+        if n < 4:  # a role that is not one of the list: the video is unused (and its soundtrack with it)
+            assert not [d for d in defs if d.startswith("<Video 1>") or "of <Video 1>" in d] or n == 3, defs
+            assert fr.evaluate("v('video1_role')") == ("editing source" if n == 3 else "(unused)")
+        if n == 3:
+            assert fr.evaluate("[v('video1_soundtrack'),v('audio1_role')]") == ["(none)", "(unused)"] and defs[-1] == "<Audio 1> is a loose reference for the target audio.", defs
+        if 4 <= n <= 6:
+            assert fr.evaluate("v('subj2_source')") == "(none)" and defs[1] == "<Subject 2> is a man.", defs
+        if n in (7, 8):
+            assert fr.evaluate("v('pic1_role')") == "(unused)" and 'Shot' not in mine and any("role is still" in m for m in mine), mine
+        if n == 11:
+            assert 'Shot 2 opens on <Picture 2>, but that picture\'s role isn\'t "frame anchor".' in mine, mine
+        if n in (12, 14):
+            assert mine == [f'<Subject 2> has the retention marker "{vals["subj2_retention"]}", which isn\'t one of the guide\'s four, so fully_preserved is used.'], mine
+            assert ret[0].startswith("<Subject 2> (appears in [Shot 1], [Shot 2]): fully_preserved - "), ret
+        if n == 13:
+            assert fr.evaluate("v('subj2_retention')") == "fully_preserved" and not mine
+        if n == 15:
+            assert defs[1] == "<Subject 2> is a man in a formal black suit, on the left of the frame, taking selected attributes from <Picture 1>.", defs
+        if n == 16:
+            assert defs[1] == "<Subject 2> is a man, loosely based on <Video 1>.", defs
+        if n in (17, 18):
+            assert ret[0].startswith("<Subject 2> (voice only, [Shot %d]): " % (2 if n == 17 else 1)), ret
+            assert not [m for m in mine if "any shot" in m], mine
+        if n == 19:
+            assert defs[0] == "<Subject 1> is an elderly fisherman.", defs
+        if n >= 20:
+            want = ["The target video is in the style of a 1990s sitcom.", "The target video uses a Noir Look.", "The target video uses a hand-drawn look.",
+                    "The target video uses an outlook style."][n - 20]
+            assert got["detailed_description"][0] == want, got["detailed_description"]
+
+
+LABELS_REF = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]
+
+
 def test_stage_backdrop(page, base):
     """Image modes: the stage shows the mode's first input picture, from the workflow's Load Image when the add-on reports
     one, else from the image dropped on that picture's card. The address is used as an image address only."""

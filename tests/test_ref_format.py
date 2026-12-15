@@ -73,7 +73,12 @@ def test_six_sections_layout():
     assert empty["subject_definitions"] == ["N/A"] and empty["retention_analysis"] == ["N/A"], empty
     # the summary keeps its words in this task
     assert sections(out)["summary"] == ["[reference generation] A 10.1-second video in 1 shot(s) featuring <Subject 1>, in a cozy cafe."]
-    assert sections(out)["overall_soundscape"] == ["N/A"] or len(sections(out)["overall_soundscape"]) == 1
+    assert sections(out)["overall_soundscape"] == ["N/A"] and sections(out)["non_diegetic_music"] == ["N/A"], out
+    # a soundscape and a score of several sentences stay one line each
+    full = sections(run(st(silent=False, nomus=False, snd_ambient="steady rain", extra_soundscape="A door creaks. Footsteps fade.",
+                           mus_instrumentation="solo piano", mus_tempo="slow tempo"))[0])
+    assert full["overall_soundscape"] == ["Steady rain. A door creaks. Footsteps fade."], full["overall_soundscape"]
+    assert full["non_diegetic_music"] == ["Solo piano, slow tempo."], full["non_diegetic_music"]
 
 
 def test_one_definition_per_line():
@@ -86,8 +91,8 @@ def test_one_definition_per_line():
              subj1_marks="round glasses", subj1_palette="dark tones", subj1_state=SMILE, subj1_prop=CUP, subj1_mood="cheerful", **pic) == [
         "<Subject 1> is the middle-aged slim tall woman in <Picture 1>, in a long red wool coat, with short black hair, with round glasses, "
         "dressed in dark tones."]  # (expression, mood and what they hold are of the moment: they go where the person first appears)
-    # the retention marker does not change the definition
-    assert d(subj1_retention="weak_reference", **pic) == d(**pic)
+    # the retention marker: kept (fully or partly) is "the woman in <Picture 1>"; the other two are tested below
+    assert d(subj1_retention="partially_preserved", **pic) == d(**pic)
     # positioned
     assert d(subj1_position="on the left", **pic) == ["<Subject 1> is the woman on the left of <Picture 1>."]
     # a reference sheet (a position has no meaning across panels)
@@ -203,7 +208,13 @@ def test_style_opening_before_shot_1():
     # "look" and "style" are not doubled
     assert d(s1_style="35mm film look")[0] == "The target video uses a 35mm film look."
     assert d(s1_style="anime")[0] == "The target video uses an anime style."
-    assert d(s1_style="in my own style")[0] == "The target video uses an in my own style."
+    # a style that has its article already, a "look" or "style" in any case, a style that says "in ...", white space around it
+    assert d(s1_style="a hand-drawn look")[0] == "The target video uses a hand-drawn look."
+    assert d(s1_style="the Wes Anderson style")[0] == "The target video uses the Wes Anderson style."
+    assert d(s1_style="Noir Look")[0] == "The target video uses a Noir Look."
+    assert d(s1_style="outlook")[0] == "The target video uses an outlook style."
+    assert d(s1_style="in the style of a 1990s sitcom")[0] == "The target video is in the style of a 1990s sitcom."
+    assert d(s1_style="  watercolor ")[0] == "The target video uses a watercolor style."
     # no style: no opening line
     assert d(s1_style="")[0].startswith("[Shot 1] Medium shot: ")
     # a style picture
@@ -253,9 +264,117 @@ def test_anchor_sentence():
     assert "walks slowly forward. The shot begins from <Picture 1>. The camera pans left." in got[2], got[2]
     assert "opens on the frame" not in "\n".join(got)
     assert "begins from" not in got[1]
-    # the role check is as before
+    # the role check is as before (the same sentence as under wording 1)
     w = warns(st(s1_anchor="Picture 2"))
     assert "Shot 1 opens on <Picture 2>, but that picture's role isn't \"frame anchor\"." in w, w
+
+
+def test_definition_follows_the_retention_marker():
+    """The definition says what the reference is for, as the retention line does (guide 4.2: "choose each relationship marker
+    only within the reference role already defined"): kept, fully or partly, is "the man in <Picture 1>"; attributes taken
+    over, or a loose reference, is someone described in words, and what the picture gives them."""
+    d = lambda **v: sec(st(**v), "subject_definitions")[0]  # noqa: E731
+    r = lambda **v: sec(st(**v), "retention_analysis")[0]  # noqa: E731
+    pic = dict(subj1_identity=M, subj1_attire=SUIT, subj1_source="Picture 1", pic1_role="subject definition")
+    kept = "<Subject 1> is the man in <Picture 1>, in a formal black suit."
+    assert d(subj1_retention="fully_preserved", **pic) == kept and d(subj1_retention="partially_preserved", **pic) == kept
+    assert d(subj1_retention="attribute_transfer", **pic) == "<Subject 1> is a man in a formal black suit, taking selected attributes from <Picture 1>."
+    assert d(subj1_retention="weak_reference", **pic) == "<Subject 1> is a man in a formal black suit, loosely based on <Picture 1>."
+    assert r(subj1_retention="attribute_transfer", **pic) == ("<Subject 1> (appears in [Shot 1]): attribute_transfer - selected attributes from "
+                                                             "<Picture 1> are transferred onto <Subject 1>.")
+    assert r(subj1_retention="weak_reference", **pic) == "<Subject 1> (appears in [Shot 1]): weak_reference - <Picture 1> is only a loose reference for <Subject 1>."
+    # in words as someone with no source is (the place is in the frame), then what the source gives; a video and a sheet alike
+    rich = dict(pic, subj1_age="elderly", subj1_hair="grey hair", subj1_marks="round glasses", subj1_position="on the left", subj1_state=SMILE)
+    assert d(subj1_retention="attribute_transfer", **rich) == ("<Subject 1> is an elderly man in a formal black suit with grey hair, with round glasses, "
+                                                               "on the left of the frame, taking selected attributes from <Picture 1>.")
+    vid = dict(subj1_identity=M, subj1_source="Video 1", video1_role="structure reference")
+    assert d(subj1_retention="weak_reference", **vid) == "<Subject 1> is a man, loosely based on <Video 1>."
+    sheet = dict(subj1_identity=FOX, subj1_source="Picture 2", pic1_role="subject definition", pic2_role="reference sheet (multi-panel)")
+    assert d(subj1_retention="attribute_transfer", **sheet) == "<Subject 1> is a red fox, taking selected attributes from <Picture 2>."
+    # where they first appear: as for anyone else
+    got = sec(st(subj1_retention="attribute_transfer", s1_subj1_here=True, **pic), "detailed_description")[1]
+    assert "<Subject 1>, the man in a formal black suit, walks slowly forward." in got, got
+
+
+def test_voice_only_subject_is_not_missing():
+    """Someone who is in no shot but speaks (an off-screen voice) is in the prompt: their retention line says so, and the
+    checker does not ask to tick them into a shot."""
+    pic = dict(subj2_identity=M, subj2_source="Picture 1", pic1_role="subject definition", s1_subj1_here=True, s2_subj1_here=True,
+               s1_subj2_here=False, s2_subj2_here=False)
+    s = st(shots=2, s2_l1_who="2", s2_l1_text="I remember.", s2_l1_off=True, **pic)
+    assert sec(s, "retention_analysis") == ["<Subject 2> (voice only, [Shot 2]): fully_preserved - <Subject 2> keeps the look defined by "
+                                            "<Picture 1> exactly as it appears."], sec(s, "retention_analysis")
+    assert not [w for w in warns(s) if "any shot" in w], warns(s)
+    both = st(shots=2, s1_l1_who="2", s1_l1_text="Hello.", s1_l1_off=True, s2_l1_who="2", s2_l1_text="Bye.", s2_l1_off=True, **pic)
+    assert sec(both, "retention_analysis")[0].startswith("<Subject 2> (voice only, [Shot 1], [Shot 2]): "), sec(both, "retention_analysis")
+    # an on-screen line of someone who is not in the shot: the line's own note asks to tick them in; still no "any shot" note
+    onscreen = st(shots=2, s2_l1_who="2", s2_l1_text="Here.", **pic)
+    assert sec(onscreen, "retention_analysis")[0].startswith("<Subject 2> (voice only, [Shot 2]): ")
+    w = warns(onscreen)
+    assert "Shot 2, line 1: Subject 2 speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover." in w
+    assert not [x for x in w if "any shot" in x], w
+    # someone described in words who only speaks: no retention line, no note
+    words = st(s1_subj1_here=False, s1_l1_who="1", s1_l1_text="Hi.", s1_l1_off=True)
+    assert sec(words, "retention_analysis") == ["N/A"] and not [x for x in warns(words) if "any shot" in x]
+    # a line that is not written (no text) is no voice
+    silent = st(shots=2, s2_l1_who="2", s2_l1_text="", **pic)
+    assert sec(silent, "retention_analysis")[0].startswith("<Subject 2> (not in any shot): ")
+    assert "<Subject 2> is defined but isn't in any shot. Tick them into a shot." in warns(silent)
+
+
+def test_hand_edited_reference_fields():
+    """A hand-edited state: a source, role, soundtrack or frame anchor that is not one of its options is the default
+    ("(none)" / "(unused)"), here and in the editor; a retention marker that is not text too, and one that is text but not
+    one of the four is fully_preserved, with a note. None of them stops the run."""
+    for bad in ("", None, "banana", 5):
+        s = st(video1_role=bad, video1_soundtrack="reference", audio1_role="fully_copy")
+        assert sec(s, "subject_definitions") == ["<Subject 1> is a woman.", "<Audio 1> is the audio track reused as the target video's complete audio."], (bad, sec(s, "subject_definitions"))
+        assert [w for w in warns(s) if "Video" in w] == ["<Video 1> has a soundtrack set but the video itself is unused, so the soundtrack is ignored."], warns(s)
+        s = st(video1_role="editing source", video1_soundtrack=bad, audio1_role=bad)
+        assert sec(s, "subject_definitions") == ["<Subject 1> is a woman.", "<Video 1> is the source video for the target video edit."], (bad, sec(s, "subject_definitions"))
+        s = st(subj1_source="Picture 1", pic1_role=bad)  # the picture's role: unused, as the checker says
+        assert sec(s, "subject_definitions") == ["<Subject 1> is the woman in <Picture 1>."]
+        assert "<Subject 1> comes from <Picture 1>, but that picture's role is still \"unused\"." in warns(s), warns(s)
+        s = st(s1_anchor=bad, pic1_role="frame anchor")
+        assert sec(s, "subject_definitions") == ["<Subject 1> is a woman."] and "begins from" not in run(s)[0]
+    for bad in (None, 5, ["Picture 1"], "Picture 99", "Picture x", "Video 9", ""):
+        s = st(subj1_source=bad, pic1_role="subject definition")
+        assert sec(s, "subject_definitions") == ["<Subject 1> is a woman."] and sec(s, "retention_analysis") == ["N/A"], (bad, run(s)[0])
+        for mode in ("i2va", "fl2va"):  # the image modes read the source too
+            assert run(st(mode, subj2_identity=M, subj2_source=bad))[0]
+    for bad in ("Picture 99", None):
+        assert "begins from" not in run(st(s1_anchor=bad))[0]
+    # a retention marker that is not text: fully_preserved, as when it is missing
+    pic = dict(subj1_source="Picture 1", pic1_role="subject definition")
+    assert sec(st(subj1_retention=None, **pic), "retention_analysis") == sec(st(**pic), "retention_analysis")
+    assert not [w for w in warns(st(subj1_retention=None, **pic)) if "retention marker" in w]
+    # one that is text but not one of the guide's four: fully_preserved, and the checker says so
+    for bad in ("kept", "", "FULLY_PRESERVED"):
+        s = st(subj1_retention=bad, **pic)
+        assert sec(s, "retention_analysis") == sec(st(**pic), "retention_analysis") and sec(s, "subject_definitions") == sec(st(**pic), "subject_definitions")
+        assert f'<Subject 1> has the retention marker "{bad}", which isn\'t one of the guide\'s four, so fully_preserved is used.' in warns(s), warns(s)
+    # (someone described in words has no retention line, so their marker is never read)
+    assert not [w for w in warns(st(subj1_retention="kept")) if "retention marker" in w]
+
+
+def test_no_word_twice_in_a_description():
+    """An age or a look that the identity already says is not said again: "an elderly fisherman", not "an elderly elderly
+    fisherman"."""
+    fisher = H + "elderly fisherman"
+    d = lambda **v: sec(st(**v), "subject_definitions")[0]  # noqa: E731
+    assert d(subj1_identity=fisher, subj1_age="elderly") == "<Subject 1> is an elderly fisherman."
+    assert d(subj1_identity=fisher, subj1_appearance=H + "elderly") == "<Subject 1> is an elderly fisherman."
+    assert d(subj1_identity=fisher, subj1_appearance=H + "elderly", subj1_age="elderly") == "<Subject 1> is an elderly fisherman."
+    assert d(subj1_identity=fisher, subj1_appearance=H + "tall", subj1_age="middle-aged") == "<Subject 1> is a middle-aged tall elderly fisherman."
+    assert d(subj1_identity=W, subj1_appearance=H + "elderly", subj1_age="elderly") == "<Subject 1> is an elderly woman."
+    # whole words only: "young" is not in "youngster"
+    assert core.core2({"subj1_identity": H + "youngster", "subj1_appearance": H + "young"}, 1) == "young youngster"
+    assert core.core2({"subj1_identity": fisher, "subj1_age": "elderly"}, 1) == "elderly fisherman"
+    # where they first appear in Full reference, and in the base modes
+    got = sec(st(subj1_identity=fisher, subj1_age="elderly", subj1_appearance=H + "elderly", s1_subj1_here=True, subj1_source="Picture 1",
+                 pic1_role="subject definition"), "detailed_description")[1]
+    assert "<Subject 1>, the elderly fisherman, walks" in got, got
+    assert "elderly elderly" not in run(st("t2va", subj1_identity=fisher, subj1_age="elderly", s1_subj1_here=True))[0]
 
 
 WORDING_1 = ("subject_definitions: <Subject 1>: the woman shown in <Picture 1>. <Subject 2>: a man. <Subject 3>: the visual style shown in <Picture 2>.\n"

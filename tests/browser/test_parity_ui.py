@@ -28,7 +28,8 @@ OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
 NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
-                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <)"
+                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <|has the retention marker )"
+                     r"|^Shot \d opens on <Picture \d>, but that picture's role isn't \"frame anchor\"\.$"
                      r"|^\"[^\"]+\" (is for (two|three)( or more)? people, but \d appear together, so it is not written\.$|isn't written)")
 CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
 # hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
@@ -190,6 +191,12 @@ def cast_case(t):
             if t % 24 == 9:
                 vals.update({f"s{i}_subj1_here": False for i in range(1, 6)})
             nostyle = True  # (set after the look has had its say: a click on a look fills an empty style)
+        elif q % 6 == 1:  # a third person from the video, kept (fully or partly), where the marker rotation would not keep them
+            ref_ids = [None, None, CH]  # (the first two as the case before left them)
+            vals.update(subj3_source="Video 1", subj3_position="on the right" if q % 24 == 19 else "(none)",
+                        subj3_retention=["fully_preserved", "partially_preserved"][q % 4 // 2])
+            if q % 12 == 1:  # ... and in no shot
+                vals.update({f"s{i}_subj3_here": False for i in range(1, 6)})
         elif q % 6 == 4:
             ref_ids = [WM, MN, CH]
             vals.update(subj1_source="Picture 1", subj2_source="Video 1", subj3_source="(none)", subj2_position="on the left" if q % 12 == 10 else "(none)",
@@ -239,11 +246,18 @@ def ref_features(sect, vals, slots, written, warns):
     assert all(re.match(r"<(Subject|Picture|Video) \d> \([^)]+\): (fully_preserved|partially_preserved|attribute_transfer|weak_reference) - .+\.$", x)
                or re.match(r"<Audio \d>: (fully_copy|partially_copy|reference|weak_reference) - .+\.$", x) for x in ret if x != "N/A"), ret
     assert "(S" not in "\n".join(ret + defs)  # speaker numbers belong to the description (Task 18 adds them to an audio definition)
-    for j in from_ref:  # the shot note is where the person is ticked in, of the shots that are written
-        note = "appears in " + ", ".join(f"[Shot {i}]" for i in here[j]) if here[j] else "not in any shot"
+    spoke = {j: [i for i in range(1, written + 1) if any(j in ids for _, ids, _ in core.shot_lines(vals, i, slots))] for j in slots}
+    for j in from_ref:  # the shot note is where the person is ticked in, of the shots that are written; or where they are heard
+        note = ("appears in " + ", ".join(f"[Shot {i}]" for i in here[j]) if here[j] else
+                "voice only, " + ", ".join(f"[Shot {i}]" for i in spoke[j]) if spoke[j] else "not in any shot")
         assert has(rf"^<Subject {lab[j]}> \({re.escape(note)}\): {vals[f'subj{j}_retention']} - ", ret), (j, note, ret)
     for j in slots:
-        assert (f"<Subject {lab[j]}> is defined but isn't in any shot. Tick them into a shot." in warns) == (not here[j]), (j, warns)
+        assert (f"<Subject {lab[j]}> is defined but isn't in any shot. Tick them into a shot." in warns) == (not here[j] and not spoke[j]), (j, warns)
+    loose = {j: core.REF_LOOSE.get(vals[f"subj{j}_retention"]) for j in from_ref}
+    for j in from_ref:  # kept, fully or partly: the one in the picture or video; else described in words, and what the source gives
+        d = next(x for x in defs if x.startswith(f"<Subject {lab[j]}> is "))
+        assert d.startswith(f"<Subject {lab[j]}> is the ") != bool(loose[j]), (j, d)
+        assert not loose[j] or d.endswith(", " + loose[j].format(src=f"<{src[j]}>") + "."), (j, d)
     # the description: an opening line or none, then a line per shot; a label is described once, in its own first sentence
     shots = [x for x in desc if x.startswith("[Shot ")]
     assert len(shots) == written and desc[-written:] == shots and len(desc) - written in (0, 1), desc
@@ -264,6 +278,12 @@ def ref_features(sect, vals, slots, written, warns):
            "ref: a definition in words": has(r"^<Subject \d> is an? (?!visual)", defs),
            "ref: a definition in words with a place in the frame": has(rf"^<Subject \d> is an? .*, {PLACE} of the frame\.$", defs),
            "ref: features after the source": has(r"^<Subject \d> is the [^<]*<(Picture|Video) \d>, ", defs),
+           "ref: attributes taken from a picture": has(r"^<Subject \d> is an? .*, taking selected attributes from <Picture \d>\.$", defs),
+           "ref: attributes taken from a video": has(r"^<Subject \d> is an? .*, taking selected attributes from <Video \d>\.$", defs),
+           "ref: loosely based on a picture": has(r"^<Subject \d> is an? .*, loosely based on <Picture \d>\.$", defs),
+           "ref: loosely based on a video": has(r"^<Subject \d> is an? .*, loosely based on <Video \d>\.$", defs),
+           "ref: someone who is only heard": has(r"^<Subject \d> \(voice only, \[Shot \d\]", ret),
+           "ref: a shot that begins from a picture whose role is another": any(w.endswith("but that picture's role isn't \"frame anchor\".") for w in warns),
            "ref: subjects from a picture, a video and words together": len({src[j][:5] for j in slots}) == 3,
            "ref: a style picture": bool(styles) and has(r"^<Subject \d> is the visual style shown in <Picture \d>\.$", defs) and has(r"^<Subject \d> \(visual style\): attribute_transfer - ", ret),
            "ref: two style pictures": len(styles) >= 2 and ", " not in opening.split("visual style of ")[-1] and " and <Subject " in opening,
@@ -378,7 +398,7 @@ def setup_js(t):
       /* the cast of this case (cast_case): identities first, so that what follows fits their type */
       const plan={json.dumps(cast_case(t))},others=[...$('subj1_identity').options].map(o=>o.value).filter(x=>x&&!x.startsWith('human'));
       if(plan.ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ids[j-1]==='?'?others[({t}*7+j)%others.length]:plan.ids[j-1];filterSubj(j)}}
-      if(plan.ref_ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ref_ids[j-1];filterSubj(j)}}
+      if(plan.ref_ids)for(let j=1;j<=3;j++){{if(plan.ref_ids[j-1]===null)continue;$('subj'+j+'_identity').value=plan.ref_ids[j-1];filterSubj(j)}}
       for(const[k,x]of Object.entries(plan.vals)){{const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
@@ -530,6 +550,15 @@ def test_cast_functions_match_the_node(page, base):
     fr.evaluate("$('matchType').checked=true")
 
 
+# the shapes a definition takes (ref_definition), each of which the function-level test below must meet
+REF_DEF_KINDS = {"in a picture": r"^the [^<]* in <Picture \d>", "in a video": r"^the [^<]* in <Video \d>", "placed in a picture": r"^the [^<]* of <Picture \d>",
+                 "placed in a video": r"^the [^<]* of <Video \d>", "across a sheet": r"^the [^<]* across the panels of <Picture \d>",
+                 "features after the source": r"^the [^<]*<(Picture|Video) \d>, ", "in words": r"^an? [^<]*$", "in words, placed": r"^an? [^<]*, [a-z ]+ of the frame$",
+                 "attributes from a picture": r"^an? .*, taking selected attributes from <Picture \d>$", "attributes from a video": r"^an? .*, taking selected attributes from <Video \d>$",
+                 "loosely based on a picture": r"^an? .*, loosely based on <Picture \d>$", "loosely based on a video": r"^an? .*, loosely based on <Video \d>$",
+                 "placed, then attributes taken": r"of the frame, taking selected attributes from <", "an elderly fisherman, once": r"^(an|the) elderly fisherman\b"}
+
+
 def test_ref_functions_match_the_node(page, base):
     """Full reference, function by function: each of the editor's against h3_core's of the same name, on the same input."""
     import random
@@ -540,25 +569,34 @@ def test_ref_functions_match_the_node(page, base):
     for mk in core.RETENTION:
         assert fr.evaluate("a=>explain(...a)", [mk, "<Subject 2>", "<Video 3>"]) == core.explain(mk, "<Subject 2>", "<Video 3>")
     shots = [[], [1], [2], [1, 3], [1, 2, 3, 4, 5], [5]]
-    assert fr.evaluate("xs=>xs.map(shotsNote)", shots) == [core.shots_note(x) for x in shots]
+    pairs = [[a, b] for a in shots for b in shots]
+    assert fr.evaluate("xs=>xs.map(([a,b])=>shotsNote(a,b))", pairs) == [core.shots_note(a, b) for a, b in pairs]
+    assert fr.evaluate("xs=>xs.map(x=>shotsNote(x))", shots) == [core.shots_note(x) for x in shots]
     assert core.shots_note([]) == "not in any shot" and core.shots_note([1, 3]) == "appears in [Shot 1], [Shot 3]"
-    styles = ["", "cinematic live-action", "35mm film look", "anime", "my own style", "a look", "Look", "outlook ", "stylee", "look\n", "STYLE", "8-bit", "x.y"]
+    assert core.shots_note([], [2]) == "voice only, [Shot 2]" and core.shots_note([1], [2]) == "appears in [Shot 1]"
+    styles = ["", "cinematic live-action", "35mm film look", "anime", "my own style", "a look", "Look", "outlook ", "stylee", "look\n", "STYLE", "8-bit", "x.y",
+              "in the style of a 1990s sitcom", "In Noir", "inky", "an  old look", "The Wes Anderson style", "\ufeffwatercolor\u3000", "a-frame", "some style"]
     labels = [[], ["<Subject 2>"], ["<Subject 2>", "<Subject 3>"], ["<Subject 4>", "<Subject 5>", "<Subject 6>"]]
     got = fr.evaluate("([ss,ls])=>ss.flatMap(x=>ls.map(l=>styleOpening(x,l)))", [styles, labels])
     assert got == [core.style_opening(x, l) for x in styles for l in labels], [(a, b) for a, b in zip(got, [core.style_opening(x, l) for x in styles for l in labels]) if a != b]
     assert {"", "The target video uses a 35mm film look.", "The target video uses an anime style. It follows the visual style of <Subject 2>.",
-            "The target video follows the visual style of <Subject 4>, <Subject 5> and <Subject 6>.", "The target video uses a Look style."} <= set(got)
+            "The target video follows the visual style of <Subject 4>, <Subject 5> and <Subject 6>.", "The target video uses a Look.",
+            "The target video uses a look.", "The target video uses an outlook style.", "The target video uses a STYLE.", "The target video uses a stylee style.",
+            "The target video is in the style of a 1990s sitcom.", "The target video is In Noir.", "The target video uses an inky style.",
+            "The target video uses The Wes Anderson style.", "The target video uses a watercolor style.", "The target video uses an a-frame style.",
+            "The target video uses some style."} <= set(got), sorted(set(got))
     # the functions that read a subject: the same people set in the editor and handed to the node's functions
-    ident = [WM, MN, CH, "animal" + SEP + "stray dog", "object/vehicle" + SEP + "vintage car", ""]
+    ident = [WM, MN, CH, "animal" + SEP + "stray dog", "object/vehicle" + SEP + "vintage car", "", "human" + SEP + "elderly fisherman"]
     pools = {"position": core.POSITIONS, "attire": ["", COAT, RAIN], "appearance": ["", "human" + SEP + "tall", "human" + SEP + "elderly"],
              "state": ["", "human" + SEP + "smiling faintly"], "prop": ["", "human" + SEP + "holding a violin"], "source": core.SOURCES}
     pools.update({a: [""] + CAST_OPTS[a][:3] for a in core.CAST_FIELDS})
     pools["age"] = ["", "elderly", "teenage"]
+    pools["retention"] = core.RETENTION
     seen = set()
     for q in range(60):
         vals = {}
         for j in (1, 2, 3):
-            vals[f"subj{j}_identity"] = ident[rnd.randrange(6)]
+            vals[f"subj{j}_identity"] = ident[rnd.randrange(len(ident))]
             for a, pool in pools.items():
                 vals[f"subj{j}_{a}"] = rnd.choice(pool) if rnd.random() < 0.6 else pool[0]
         fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
@@ -572,9 +610,9 @@ def test_ref_functions_match_the_node(page, base):
         assert got == want, (q, kw, [(a, b) for a, b in zip(got, want) if a != b])
         for x in got:
             assert x[2] == x[1] + "".join(", " + y for y in fr.evaluate("j=>live2(j)", slots[got.index(x)])), x  # the full mention: what stays, then the moment
-            seen |= {re.sub(r"<(Picture|Video) \d>", r"<\1 N>", " ".join(w for w in d.split() if w in ("in", "of", "the", "a", "an", "frame", "across", "panels") or w.startswith("<")))
-                     for d in (x[3], x[4])}
-    assert {"the in <Picture N>", "the in <Video N>", "the of <Picture N>", "the across the panels of <Picture N>", "a"} <= seen or len(seen) > 8, seen
+            for d in (x[3], x[4]):
+                seen |= {k for k, rx in REF_DEF_KINDS.items() if re.search(rx, d)}
+    assert seen == set(REF_DEF_KINDS), set(REF_DEF_KINDS) - seen
     fr.evaluate("$('matchType').checked=true")
 
 

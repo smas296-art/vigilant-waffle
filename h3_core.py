@@ -514,10 +514,13 @@ def live2(kw, j):
 
 
 def core2(kw, j):
-    """Who someone is, without an article: age, build and look before the identity. middle-aged tall woman"""
-    look, age = strip(kw.get(f"subj{j}_appearance", "")), cast_val(kw, j, "age")
-    age = "" if age == look else age  # both lists have "elderly"
-    return " ".join(x for x in (age, cast_val(kw, j, "build"), look, strip(kw.get(f"subj{j}_identity", ""))) if x)
+    """Who someone is, without an article: age, build and look before the identity. middle-aged tall woman. An age or a
+    look the identity already says, or an age the look says, is left out: an elderly fisherman, not an elderly elderly one."""
+    look, age, ident = strip(kw.get(f"subj{j}_appearance", "")), cast_val(kw, j, "age"), strip(kw.get(f"subj{j}_identity", ""))
+    said = lambda x, text: bool(x) and f" {x} " in f" {text} "  # noqa: E731  (as whole words)
+    look = "" if said(look, ident) else look
+    age = "" if age == look or said(age, ident) else age  # both lists have "elderly"
+    return " ".join(x for x in (age, cast_val(kw, j, "build"), look, ident) if x)
 
 
 def look2(kw, j):
@@ -553,18 +556,33 @@ REF_AUDIO = {  # audio role -> the rest of the definition line of an audio file
     "weak_reference": "a loose reference for the target audio",
 }
 COPY_ROLES = ("fully_copy", "partially_copy")  # the audio signal itself is reused
+# what the source gives someone whose look is not kept from it, by retention marker (the rest of the definition line)
+REF_LOOSE = {"attribute_transfer": "taking selected attributes from {src}", "weak_reference": "loosely based on {src}"}
+
+
+def retention_of(kw, j):
+    """The retention marker of subject j. One that is not one of the guide's four (a hand-edited state) is fully_preserved;
+    ref_sections() says so."""
+    mk = kw.get(f"subj{j}_retention", "fully_preserved")
+    return mk if isinstance(mk, str) and mk in RETENTION else "fully_preserved"
 
 
 def ref_definition(kw, j, sheet=False):
     """What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as
-    the source: who they are in it, then what to follow. sheet: that picture is a reference sheet (a position means nothing
-    across its panels). With no source: the person in words. What is of the moment (expression, mood, what they hold) is
-    not part of a definition: ref_first() writes it where the person first appears.
+    the source and a look kept from it (fully or partly): who they are in it, then what to follow. sheet: that picture is a
+    reference sheet (a position means nothing across its panels). Attributes taken over, or a loose reference: the person in
+    words, then what the source gives them (guide 4.2: a marker is chosen within the role the definition gives). With no
+    source: the person in words. What is of the moment (expression, mood, what they hold) is not part of a definition:
+    ref_first() writes it where the person first appears.
       the woman in <Picture 1>, in a long red wool coat, with short black hair
-      the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame"""
+      the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame
+      a man in a formal black suit, taking selected attributes from <Picture 1>  /  a man, loosely based on <Video 1>"""
     src, pos = kw.get(f"subj{j}_source", "(none)"), detail_of(kw, j, "position")
     if not isinstance(src, str) or not src.startswith(("Picture", "Video")):
         return look2(kw, j) + (f", {pos} of the frame" if pos else "")
+    loose = REF_LOOSE.get(retention_of(kw, j))
+    if loose:
+        return look2(kw, j) + (f", {pos} of the frame" if pos else "") + ", " + subst(loose, {"src": f"<{src}>"})
     where = f"across the panels of <{src}>" if sheet else f"{pos} of <{src}>" if pos else f"in <{src}>"
     hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
     feats = (strip(kw.get(f"subj{j}_attire", "")), "with " + hair if hair else "", "with " + marks if marks else "",
@@ -579,16 +597,28 @@ def ref_first(kw, j):
     return f"the {core2(kw, j)}" + (" " + attire if attire else ""), ([f"{pos} of the frame"] if pos else []) + live2(kw, j)
 
 
-def shots_note(shots):
-    """The note of a subject's retention line: the shots they are in."""
-    return "appears in " + ", ".join(f"[Shot {i}]" for i in shots) if shots else "not in any shot"
+def shots_note(shots, voice=()):
+    """The note of a subject's retention line: the shots they are in; for someone who is in none, the shots they speak in."""
+    if shots:
+        return "appears in " + ", ".join(f"[Shot {i}]" for i in shots)
+    return "voice only, " + ", ".join(f"[Shot {i}]" for i in voice) if voice else "not in any shot"
+
+
+# how the line before [Shot 1] says a style (the editor has the same three): one said with "in" ("in the style of ...") is
+# "The target video is in ..."; one that has its article keeps it; one that ends in the word "look" or "style" gets no second one
+STYLE_IN_RE = re.compile(r"in ", re.I)
+STYLE_ART_RE = re.compile(r"(?:a|an|the|some) ", re.I)
+STYLE_WORD_RE = re.compile(r"(?:^| )(?:look|style)$", re.I)
 
 
 def style_opening(style, labels):
-    """The line before [Shot 1]: the clip's style in words, and the style pictures' labels. '' with neither."""
-    t = ""
-    if style:
-        t = f"The target video uses {art(style)}" + ("" if style.endswith(("look", "style")) else " style") + "."
+    """The line before [Shot 1]: the clip's style in words, and the style pictures' labels. '' with neither.
+    The target video uses a cinematic live-action style. / ... uses a 35mm film look. / ... is in the style of a 1990s sitcom."""
+    t, style = "", trim(style) if isinstance(style, str) else ""
+    if style and STYLE_IN_RE.match(style):
+        t = f"The target video is {style}."
+    elif style:
+        t = "The target video uses " + (style if STYLE_ART_RE.match(style) else art(style)) + ("" if STYLE_WORD_RE.search(style) else " style") + "."
     if labels:
         t += (" It follows" if t else "The target video follows") + f" the visual style of {listing(labels)}."
     return t
@@ -1656,18 +1686,24 @@ class H3PromptBuilder:
         defs, ret = [], []
         pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, MAX_PICS + 1)}
         label_of = {j: n for n, j in enumerate(slots, 1)}
+        lines = {i: shot_lines(kw, i, slots, checking) for i in range(1, shot_count + 1)}
         for j in slots:
             lab, src, mk = f"<Subject {label_of[j]}>", kw.get(f"subj{j}_source", "(none)"), kw.get(f"subj{j}_retention", "fully_preserved")
+            src = src if isinstance(src, str) else "(none)"  # (h3_ui.upgrade_vals gives a source that is not one of the list "(none)")
             here = [i for i in range(1, shot_count + 1) if kw.get(f"s{i}_subj{j}_here")]
+            spoke = [i for i in range(1, shot_count + 1) if any(j in ids for _, ids, _ in lines[i])]  # heard, if not seen
             sheet = src.startswith("Picture") and pic_role[int(src.split()[1])].startswith("reference sheet")
             defs.append(f"{lab} is {ref_definition(kw, j, sheet)}.")
             if src.startswith(("Picture", "Video")):  # someone described in words keeps nothing from a reference: no line
-                ret.append(f"{lab} ({shots_note(here)}): {mk} - {explain(mk, lab, '<' + src + '>')}")
+                if isinstance(mk, str) and mk not in RETENTION and checking:
+                    notes.append((False, f'{lab} has the retention marker "{mk}", which isn\'t one of the guide\'s four, so fully_preserved is used.'))
+                mk = retention_of(kw, j)
+                ret.append(f"{lab} ({shots_note(here, spoke)}): {mk} - {explain(mk, lab, '<' + src + '>')}")
                 what = "picture" if src.startswith("Picture") else "video"
                 role = pic_role[int(src.split()[1])] if what == "picture" else kw.get(f"video{src.split()[1]}_role", "(unused)")
                 if role == "(unused)" and checking:
                     notes.append((True, f"{lab} comes from <{src}>, but that {what}'s role is still \"unused\"."))
-            if not here and checking:
+            if not here and not spoke and checking:
                 notes.append((False, f"{lab} is defined but isn't in any shot. Tick them into a shot."))
         styles = []
         for pn in range(1, MAX_PICS + 1):
@@ -1690,7 +1726,8 @@ class H3PromptBuilder:
                 if st != "(none)" and checking:
                     notes.append((False, f"<Video {k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored."))
                 continue
-            is_a, note, mk = REF_VIDEO.get(role) or (f"the {role} for the target video", role, "partially_preserved")  # (a hand-edited role)
+            # (h3_ui.upgrade_vals makes a role that is not one of the three "(unused)"; this only meets one when build() is called directly)
+            is_a, note, mk = REF_VIDEO.get(role) or (f"the {role} for the target video", role, "partially_preserved")
             defs.append(f"<Video {k}> is {is_a}.")
             ret.append(f"<Video {k}> ({note}): {mk} - serves as the {role} for the target video.")
             if k in labels["soundtrack"]:

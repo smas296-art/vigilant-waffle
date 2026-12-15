@@ -955,8 +955,10 @@ const live2=j=>[strip(v(`subj${j}_state`)),moodPhrase(castVal(j,"mood")),strip(v
    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly */
 function full2(j){return look2(j)+live2(j).map(x=>", "+x).join("")}
 /* who someone is, without an article: age, build and look before the identity. middle-aged tall woman */
-function core2(j){const look=strip(v(`subj${j}_appearance`)),age=castVal(j,"age")===look?"":castVal(j,"age");  // both lists have "elderly"
-  return[age,castVal(j,"build"),look,strip(v(`subj${j}_identity`))].filter(Boolean).join(" ")}
+/* An age or a look the identity already says, or an age the look says, is left out: an elderly fisherman, not an elderly elderly one */
+function core2(j){const id=strip(v(`subj${j}_identity`)),said=(x,t)=>!!x&&` ${t} `.includes(` ${x} `);  // (as whole words)
+  let look=strip(v(`subj${j}_appearance`)),age=castVal(j,"age");if(said(look,id))look="";if(age===look||said(age,id))age="";  // both lists have "elderly"
+  return[age,castVal(j,"build"),look,id].filter(Boolean).join(" ")}
 /* what stays the same about someone described in words:
    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones */
 function look2(j){const[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a)),attire=strip(v(`subj${j}_attire`));
@@ -974,30 +976,42 @@ const REF_VIDEO={"editing source":["the source video for the target video edit",
 const REF_AUDIO={fully_copy:"the audio track reused as the target video's complete audio",partially_copy:"an audio track partly reused in the target video",
   reference:"the reference for the target audio's style and rhythm",weak_reference:"a loose reference for the target audio"};
 const COPY_ROLES=["fully_copy","partially_copy"];  // the audio signal itself is reused
+/* what the source gives someone whose look is not kept from it, by retention marker (the rest of the definition line) */
+const REF_LOOSE={attribute_transfer:"taking selected attributes from {src}",weak_reference:"loosely based on {src}"};
+/* the retention marker of subject j; one that is not one of the guide's four (a hand-edited state) is fully_preserved, with a note */
+const retentionOf=j=>{const m=v(`subj${j}_retention`);return RET.includes(m)?m:"fully_preserved"};
 const AUDIO_LINES={fully_copy:"{a} is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of {a} are reused within the target audio track.",
   reference:"{a} guides the style and rhythm of the target audio.",weak_reference:"{a} is only a loose reference for the target audio."};
 const explain=(marker,label,src)=>({fully_preserved:`${label} keeps the look defined by ${src} exactly as it appears.`,
   partially_preserved:`${label} keeps its identity and key features from ${src}, while other details may change.`,
   attribute_transfer:`selected attributes from ${src} are transferred onto ${label}.`,weak_reference:`${src} is only a loose reference for ${label}.`})[marker];
-/* What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as the source: who
-   they are in it, then what to follow. sheet: that picture is a reference sheet (a position means nothing across its panels). With no
-   source: the person in words. What is of the moment (expression, mood, what they hold) is not part of a definition: refFirst()
-   writes it where the person first appears.
+/* What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as the source and a
+   look kept from it (fully or partly): who they are in it, then what to follow. sheet: that picture is a reference sheet (a position
+   means nothing across its panels). Attributes taken over, or a loose reference: the person in words, then what the source gives them
+   (guide 4.2: a marker is chosen within the role the definition gives). With no source: the person in words. What is of the moment
+   (expression, mood, what they hold) is not part of a definition: refFirst() writes it where the person first appears.
      the woman in <Picture 1>, in a long red wool coat, with short black hair
-     the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame */
+     the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame
+     a man in a formal black suit, taking selected attributes from <Picture 1>  /  a man, loosely based on <Video 1> */
 function refDefinition(j,sheet=false){const src=v(`subj${j}_source`),pos=detailOf(j,"position");
   if(typeof src!=="string"||!(src.startsWith("Picture")||src.startsWith("Video")))return look2(j)+(pos?`, ${pos} of the frame`:"");
+  const loose=REF_LOOSE[retentionOf(j)];
+  if(loose)return look2(j)+(pos?`, ${pos} of the frame`:"")+", "+subst(loose,{src:`<${src}>`});
   const where=sheet?`across the panels of <${src}>`:pos?`${pos} of <${src}>`:`in <${src}>`,[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a));
   return`the ${core2(j)} ${where}`+[strip(v(`subj${j}_attire`)),hair?"with "+hair:"",marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
 /* -> [who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the frame, then what is
    of the moment].  the woman in a long red wool coat; [on the left of the frame, smiling faintly] */
 function refFirst(j){const attire=strip(v(`subj${j}_attire`)),pos=detailOf(j,"position");
   return[`the ${core2(j)}`+(attire?" "+attire:""),(pos?[`${pos} of the frame`]:[]).concat(live2(j))]}
-/* the note of a subject's retention line: the shots they are in */
-const shotsNote=shots=>shots.length?"appears in "+shots.map(i=>`[Shot ${i}]`).join(", "):"not in any shot";
-/* the line before [Shot 1]: the clip's style in words, and the style pictures' labels. "" with neither */
-function styleOpening(style,labels){let t="";
-  if(style)t=`The target video uses ${art(style)}`+(/(look|style)$/.test(style)?"":" style")+".";
+/* the note of a subject's retention line: the shots they are in; for someone who is in none, the shots they speak in */
+const shotsNote=(shots,voice=[])=>shots.length?"appears in "+shots.map(i=>`[Shot ${i}]`).join(", "):voice.length?"voice only, "+voice.map(i=>`[Shot ${i}]`).join(", "):"not in any shot";
+/* the line before [Shot 1]: the clip's style in words, and the style pictures' labels. "" with neither. A style said with "in" ("in the
+   style of ...") is "The target video is in ..."; one that has its article keeps it; one that ends in the word "look" or "style" gets
+   no second one (h3_core STYLE_IN_RE, STYLE_ART_RE, STYLE_WORD_RE) */
+const STYLE_IN_RE=/^in /i,STYLE_ART_RE=/^(a|an|the|some) /i,STYLE_WORD_RE=/(^| )(look|style)$/i;
+function styleOpening(style,labels){let t="";style=typeof style==="string"?trim(style):"";
+  if(style&&STYLE_IN_RE.test(style))t=`The target video is ${style}.`;
+  else if(style)t="The target video uses "+(STYLE_ART_RE.test(style)?style:art(style))+(STYLE_WORD_RE.test(style)?"":" style")+".";
   if(labels.length)t+=(t?" It follows":"The target video follows")+` the visual style of ${listing(labels)}.`;
   return t}
 /* one of the SHORT_ORDER details of subject j, "" when not set */
@@ -1846,7 +1860,7 @@ function compose(frames=real().frames){
     const head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
-    if(ref&&anchor.startsWith("Picture")){parts.push(`The shot begins from <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
+    if(ref&&anchor.startsWith("Picture")){parts.push(`The shot begins from <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
@@ -1875,12 +1889,16 @@ function compose(frames=real().frames){
        sections; one definition and one retention line per label. The order of both: the cast, the style pictures, the frame
        pictures, the videos, the audio (as the reference node numbers it). */
     const defs=[],ret=[],role=p=>v(`pic${p}_role`),styles=[],audio=[];
-    for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),here=range(n).filter(i=>v(`s${i}_subj${j}_here`)),
+    const said={};for(const i of range(n))said[i]=shotLines(i,slots);
+    for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),here=range(n).filter(i=>v(`s${i}_subj${j}_here`)),
+        spoke=range(n).filter(i=>said[i].some(x=>x.ids.includes(j))),  // heard, if not seen
         isPic=src.startsWith("Picture"),isVid=src.startsWith("Video"),num=+src.split(" ")[1];
       defs.push(`${l} is ${refDefinition(j,isPic&&role(num).startsWith("reference sheet"))}.`);
-      if(isPic||isVid){ret.push(`${l} (${shotsNote(here)}): ${mk} - ${explain(mk,l,"<"+src+">")}`);  // someone described in words keeps nothing from a reference: no line
+      if(isPic||isVid){const mk=retentionOf(j),was=v(`subj${j}_retention`);  // someone described in words keeps nothing from a reference: no line
+        if(was!==mk)W.push(["refs",`${l} has the retention marker "${was}", which isn't one of the guide's four, so fully_preserved is used.`]);
+        ret.push(`${l} (${shotsNote(here,spoke)}): ${mk} - ${explain(mk,l,"<"+src+">")}`);
         if(isPic?role(num)==="(unused)":!inUse(`video${num}_role`))W.push(["refs",`${l} comes from <${src}>, but that ${isPic?"picture":"video"}'s role is still "unused".`])}
-      if(!here.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
+      if(!here.length&&!spoke.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
     for(const p of range(NP))if(role(p)==="style reference"){const l=`<Subject ${slots.length+styles.length+1}>`;styles.push(l);
       defs.push(`${l} is the visual style shown in <Picture ${p}>.`);ret.push(`${l} (visual style): attribute_transfer - ${explain("attribute_transfer",l,`<Picture ${p}>`)}`)}
     for(const p of range(NP)){const opens=range(n).filter(i=>v(`s${i}_anchor`)===`Picture ${p}`).map(i=>`[Shot ${i}]`);  // a picture that a shot begins from gets a line of its own (guide 2.2)
@@ -1889,7 +1907,7 @@ function compose(frames=real().frames){
     const L=refLabels();
     for(const k of range(NV)){const r=v(`video${k}_role`),st=v(`video${k}_soundtrack`);
       if(r==="(unused)"){if(st!=="(none)")W.push(["refs",`<Video ${k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored.`]);continue}
-      const[isA,note,mk]=has(REF_VIDEO,r)?REF_VIDEO[r]:[`the ${r} for the target video`,r,"partially_preserved"];  // (a hand-edited role)
+      const[isA,note,mk]=has(REF_VIDEO,r)?REF_VIDEO[r]:[`the ${r} for the target video`,r,"partially_preserved"];  // (migrate() makes a role that is not one of the three "(unused)")
       defs.push(`<Video ${k}> is ${isA}.`);ret.push(`<Video ${k}> (${note}): ${mk} - serves as the ${r} for the target video.`);
       if(L.st[k]){const a=`<Audio ${L.st[k]}>`;
         audio.push([`${a} is the synchronized audio track of <Video ${k}> and is ${COPY_ROLES.includes(st)?"reused in":"referenced for"} the target video.`,
@@ -2147,7 +2165,8 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
    cut / (len / 24). At that length it prints the same time as before.
    Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent), a subject's position,
    the relation, the formation or an extras field that is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
-   takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
+   takes its default: a hand-edited state reads the same here and in the node, before and after Save. So is a reference field that is
+   not one of its list (choiceOk). */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
     if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
@@ -2158,8 +2177,15 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
   for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
-    if(m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))delete vals[k]}
+    if((m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))||!choiceOk(k,vals[k]))delete vals[k]}
   return{...s,vals}}
+/* h3_ui.choice_ok: false for a reference field whose value is not one it can hold (a hand-edited state): a subject's source, a
+   picture's, video's or audio slot's role, a soundtrack or a frame anchor that is not one of its list, a retention marker that is
+   not text. migrate() drops it, so it takes the default ("(none)" or "(unused)"), as in the node. */
+function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor))$/.exec(k);
+  if(!m)return true;if(typeof x!=="string")return false;
+  const list=m[2]?{pic:PIC_ROLES,video:VID,audio:AUD}[m[2]]:{source:SRC,retention:null,soundtrack:SOUNDTRACK,anchor:PICS}[m[1]||m[3]||m[4]];
+  return!list||list.includes(x)}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;

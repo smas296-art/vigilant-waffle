@@ -84,6 +84,26 @@ TYPED_RE = re.compile(r"^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_
                       r"|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$")
 
 
+# reference fields that hold one of a fixed list (the classic node's own): a hand-edited value that is not one of the list is
+# dropped, so it takes the default ("(none)" or "(unused)"), as the editor's migrate() does. A retention marker that is not
+# text too; one that is text but not one of the four is read as fully_preserved, with a note (h3_core.retention_of).
+CHOICES = {"source": core.SOURCES, "retention": None, "role": None, "soundtrack": core.SOUNDTRACK, "anchor": core.PICS}
+CHOICE_RE = re.compile(r"^(?:subj[0-9]+_(source|retention)|(pic|video|audio)[0-9]+_role|video[0-9]+_(soundtrack)|s[0-9]+_(anchor))$")
+ROLES = {"pic": core.PIC_ROLES, "video": core.VIDEO_ROLES, "audio": core.AUDIO_ROLES}
+
+
+def choice_ok(k, x):
+    """False for a reference field (CHOICE_RE) whose value is not one it can hold; True for any other field."""
+    m = CHOICE_RE.match(k) if isinstance(k, str) else None
+    if not m:
+        return True
+    if not isinstance(x, str):
+        return False
+    kind = m.group(1) or m.group(3) or m.group(4)
+    allowed = ROLES[m.group(2)] if m.group(2) else CHOICES[kind]
+    return allowed is None or x in allowed
+
+
 # the old size dropdown (core.ASPECTS labels) -> the editor's shape. The old square is above the pixel budget, so it
 # becomes a custom 1024x1024 (never a silent change of size); any other label was read as a custom size and still is.
 OLD_ASPECT = {a: "custom" if a.startswith("1:1") else a.split(" ")[0] for a in core.ASPECTS if a != "custom"}
@@ -125,7 +145,9 @@ def upgrade_vals(vals, ui=None, ms=None):
       0.0001..0.9999): cut / (len / 24). At that length it prints the same time as before.
     Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent), a
     subject's position, the relation, the formation or an extras field that is not text (the voiceover switch and extras_pic: not true or false)
-    is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save."""
+    is dropped, so it takes its default: a hand-edited state reads the same here and in the editor, before and after Save.
+    So is a subject's source, a picture's, video's or audio slot's role, a soundtrack or a frame anchor that is not one of its
+    list, and a retention marker that is not text (choice_ok)."""
     out = dict(vals)
     if "aspect" in vals and "shape" not in vals:
         a = vals["aspect"]
@@ -157,7 +179,7 @@ def upgrade_vals(vals, ui=None, ms=None):
         out[new] = x
     for k in list(out):
         m = TYPED_RE.match(k) if isinstance(k, str) else None
-        if m and not isinstance(out[k], bool if m.group(1) == "off" or m.group(2) == "pic" else str):
+        if (m and not isinstance(out[k], bool if m.group(1) == "off" or m.group(2) == "pic" else str)) or not choice_ok(k, out[k]):
             del out[k]
     return out
 
