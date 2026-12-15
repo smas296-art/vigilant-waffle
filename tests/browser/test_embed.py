@@ -362,6 +362,37 @@ def test_old_state_shows_upgrade_note(page, base):
     assert page.evaluate(NOTE_SHOWN) is False
 
 
+def test_old_state_note_says_cuts_move_with_a_wired_length(page, base):
+    """An old node keeps cut times in seconds for its own length. Saved by this editor they become shares of the clip, so a
+    length or seconds input that gives another length moves them: the note says so, with the first cut that moves."""
+    old = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 2},
+           "vals": {"s1_weather": "in thick fog", "s2_cut": "3.0"}, "vary": []}
+    note = lambda: frame.locator("#oldNote").inner_text().strip()  # noqa: E731
+    moved = (" The length input is wired: this node's cut times were set in seconds for its own 124 frames. After Save they are"
+             " shares of the clip, so at the wired 481 frames Shot 2 starts at 11.6 s instead of 3.0 s.")
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": [], "graph": graph_of({"length": gsrc("Frames", 481)})})
+    assert note() == OLD_NOTE + moved, note()
+    assert "At 00:11.600, the camera cuts to" in fr.evaluate("last.plain")
+    frame.locator("#bSave").click()
+    st = wait_msg(page, "h3pb:save")["state"]
+    assert "At 00:11.600, the camera cuts to" in node_run(st, length=481)[0]
+    assert "At 00:03.000, the camera cuts to" in node_run(old, length=481)[0]  # (the node as it was)
+    # the seconds input; a length only known when the workflow runs; the same length as the node's own; a single shot
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": [], "graph": graph_of({"seconds": gsrc("Seconds", 20.0)})})
+    assert note() == OLD_NOTE + moved.replace("length input", "seconds input"), note()
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": [], "wired": {"length": True}})
+    assert note() == OLD_NOTE + (" The length input is wired: this node's cut times were set in seconds for its own 124 frames. After"
+                                 " Save they are shares of the clip, so they follow the wired length, which is known only when the workflow runs."), note()
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"length": gsrc("Frames", 124)})))
+    assert note() == OLD_NOTE, note()
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"length": gsrc("Frames", 481)})))
+    assert note() == OLD_NOTE + moved, note()
+    one = json.loads(json.dumps(old))
+    one["ui"]["shots"] = 1
+    frame, fr = open_embedded(page, base, {"state": one, "embeddings": [], "graph": graph_of({"length": gsrc("Frames", 481)})})
+    assert note() == OLD_NOTE, note()
+
+
 def test_cancel_on_old_state_does_not_ask(page, base):
     frame, fr = open_embedded(page, base, {"state": STATE, "embeddings": []})
     dialogs = []

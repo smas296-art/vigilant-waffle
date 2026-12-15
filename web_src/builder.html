@@ -2077,7 +2077,7 @@ function render(){
     act?h("button",{type:"button",class:"chip",id:act.id,style:"margin-top:6px",onclick:act.run},act.label):null]).filter(Boolean));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
   $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(R.on("width")||R.on("height")?" This node's width/height input is connected, so that side of the size comes from there.":"");
-  paintSrc(r,R);paintWire();
+  paintSrc(r,R);paintWire();paintOld();
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${r.frames} frames`;
   paintShotTabs();drawTimeline();snapshot();
@@ -2464,7 +2464,18 @@ function start(state){
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
 function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{})}}
-function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
+/* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
+   they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
+   length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */
+const OLD_TEXT="Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is.";
+function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(!OLD)return;if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"));
+  const R=real(),w=R.on("length")?"length":R.on("seconds")?"seconds":"",n=ui.shots;let more="";
+  if(w&&n>1){const ps=range(n).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,n)),a=cutTenths(ui.len,ps),b=cutTenths(R.frames,ps),
+      head=` The ${w} input is wired: this node's cut times were set in seconds for its own ${ui.len} frames. After Save they are shares of the clip, so `;
+    if(!R.known)more=head+"they follow the wired length, which is known only when the workflow runs.";
+    else{const q=a.findIndex((x,k)=>x!==b[k]);
+      if(q>=0)more=head+`at the wired ${R.frames} frames Shot ${q+2} `+(b[q]==null?"is no longer written.":`starts at ${(b[q]/10).toFixed(1)} s instead of ${(a[q]/10).toFixed(1)} s.`)}}
+  e.querySelector("span").textContent=OLD_TEXT+more}
 function saveToNode(){
   const R=real(),st=stateForSave(),dur=((R.known?R.frames:ui.len)/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
