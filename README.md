@@ -302,6 +302,8 @@ These parts are my best reading of the sources, or my own choices, not quotes fr
 **Wording**
 - The classic node's (wording 1) `fl2va` and `l2va` alignment lines are paraphrased from the guide's description. The builder node uses the guide's own lines (`headers_v2` in `prompt_options.json`). The `i2va` line is verbatim in both.
 - `The final frame matches <Picture 2>.` at the end of the last shot in first + last mode is my choice, matching the last-frame mode's sentence.
+- In first + last, the alignment line writes `Picture 1` and `Picture 2` without angle brackets, as the guide's own line does; the description keeps `<Picture 1>` and `<Picture 2>` like every other mode, although the guide's first + last example writes them bare there too.
+- In Full reference, a style picture's retention line (`<Subject 4> (visual style): attribute_transfer - the visual style of <Picture 3> is applied to the target video.`) follows the reference guide's description of a style taken over by the video; the marker is still `attribute_transfer`, the closest of the guide's four.
 - The cut-time format `At 00:03.000` comes from ComfyUI's H3 guide, not the base guide.
 - Camera sentences such as "The camera slowly pushes in" use the official motion vocabulary in my own phrasing.
 - The voiceover sentence is the guide's, with the person's name in place of "his" (`while the woman's lips remain completely closed`).
@@ -333,6 +335,9 @@ These parts are my best reading of the sources, or my own choices, not quotes fr
 - A Wiring-card fix is exactly one Ctrl+Z after the editor is closed (read in the frontend source, not yet clicked).
 - The saved-character library's use of `api.getUserData` and `api.storeUserData`, read in the frontend and server sources (December 2026) and played by the stand-in: the file should land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and be there after a restart. If the calls fail, the library falls back to the browser's storage and says so.
 - The stage's backdrop from Load Image's `/view` preview address.
+- Connecting the `ref_image_size` output on a workflow saved before the builder had it: after a reload the output appears last, the earlier outputs keep their links, and a new link from it into MiniMax H3 Reference to Video's `ref_image_size` input is kept through save and reload.
+- Dragging a person on the stage with a finger (touch screen or tablet): the stage uses pointer events and `touch-action: none`, so the drag should move the person and not scroll the page. The tests drag with a mouse only.
+- Slot order in frontends that turn widgets into input sockets (newer ComfyUI frontends can show `builder_state`, `seed`, `pick_mode` and `check_level` as inputs too): a saved workflow's links to `length`, `seconds`, `width` and `height` should still land on those sockets. The Wiring card looks the sockets up by name, but the saved links count slots.
 
 ## Not done
 

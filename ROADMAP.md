@@ -51,6 +51,9 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 5. Behaviour inside subgraphs and group nodes.
 6. Saved characters land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and are there again after a restart.
 7. The stage shows the picture from Load Image's preview address as its backdrop.
+8. On a workflow saved before the builder had its `ref_image_size` output, the output appears after a reload, the earlier links stay, and a new link from it into the reference node's `ref_image_size` input survives save and reload.
+9. Dragging a person on the stage with a finger (touch screen or tablet) moves them without scrolling the page.
+10. In a frontend that turns widgets into input sockets, the links to `length`, `seconds`, `width` and `height` of a saved workflow still land on those sockets (the slots the file stores counted them alone).
 
 ### Ideas not in the plan
 
