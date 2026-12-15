@@ -953,13 +953,53 @@ const moodPhrase=mood=>mood?`in ${art(mood+" mood")}`:"";
 const live2=j=>[strip(v(`subj${j}_state`)),moodPhrase(castVal(j,"mood")),strip(v(`subj${j}_prop`))].filter(Boolean);
 /* the full first mention of someone described in words:
    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly */
-function full2(j){const g=a=>castVal(j,a),look=strip(v(`subj${j}_appearance`)),hair=g("hair"),marks=g("marks"),palette=g("palette"),
-    age=g("age")===look?"":g("age");  // both lists have "elderly"
-  let t=art2([age,g("build"),look,strip(v(`subj${j}_identity`))].filter(Boolean).join(" "));
-  const attire=strip(v(`subj${j}_attire`));
+function full2(j){return look2(j)+live2(j).map(x=>", "+x).join("")}
+/* who someone is, without an article: age, build and look before the identity. middle-aged tall woman */
+function core2(j){const look=strip(v(`subj${j}_appearance`)),age=castVal(j,"age")===look?"":castVal(j,"age");  // both lists have "elderly"
+  return[age,castVal(j,"build"),look,strip(v(`subj${j}_identity`))].filter(Boolean).join(" ")}
+/* what stays the same about someone described in words:
+   a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones */
+function look2(j){const[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a)),attire=strip(v(`subj${j}_attire`));
+  let t=art2(core2(j));
   if(attire)t+=" "+attire;
   if(hair)t+=" with "+hair;
-  return t+[marks?"with "+marks:"",palette?"dressed in "+palette:""].concat(live2(j)).filter(Boolean).map(x=>", "+x).join("")}
+  return t+[marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
+/* ---- Full reference, after MiniMax's ref-en.txt (h3_core: REF_VIDEO, REF_AUDIO, COPY_ROLES, ref_definition, ref_first,
+   shots_note, style_opening, ref_sections) ---- */
+/* video role -> [the rest of its definition line, the note of its retention line, its retention marker] */
+const REF_VIDEO={"editing source":["the source video for the target video edit","source video","partially_preserved"],
+  "continuation source":["the source video that the target video continues from","continuation source","partially_preserved"],
+  "structure reference":["the reference for the target video's camera movement, cuts and rhythm","cut and pacing structure","weak_reference"]};
+/* audio role -> the rest of the definition line of an audio file */
+const REF_AUDIO={fully_copy:"the audio track reused as the target video's complete audio",partially_copy:"an audio track partly reused in the target video",
+  reference:"the reference for the target audio's style and rhythm",weak_reference:"a loose reference for the target audio"};
+const COPY_ROLES=["fully_copy","partially_copy"];  // the audio signal itself is reused
+const AUDIO_LINES={fully_copy:"{a} is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of {a} are reused within the target audio track.",
+  reference:"{a} guides the style and rhythm of the target audio.",weak_reference:"{a} is only a loose reference for the target audio."};
+const explain=(marker,label,src)=>({fully_preserved:`${label} keeps the look defined by ${src} exactly as it appears.`,
+  partially_preserved:`${label} keeps its identity and key features from ${src}, while other details may change.`,
+  attribute_transfer:`selected attributes from ${src} are transferred onto ${label}.`,weak_reference:`${src} is only a loose reference for ${label}.`})[marker];
+/* What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as the source: who
+   they are in it, then what to follow. sheet: that picture is a reference sheet (a position means nothing across its panels). With no
+   source: the person in words. What is of the moment (expression, mood, what they hold) is not part of a definition: refFirst()
+   writes it where the person first appears.
+     the woman in <Picture 1>, in a long red wool coat, with short black hair
+     the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame */
+function refDefinition(j,sheet=false){const src=v(`subj${j}_source`),pos=detailOf(j,"position");
+  if(typeof src!=="string"||!(src.startsWith("Picture")||src.startsWith("Video")))return look2(j)+(pos?`, ${pos} of the frame`:"");
+  const where=sheet?`across the panels of <${src}>`:pos?`${pos} of <${src}>`:`in <${src}>`,[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a));
+  return`the ${core2(j)} ${where}`+[strip(v(`subj${j}_attire`)),hair?"with "+hair:"",marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
+/* -> [who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the frame, then what is
+   of the moment].  the woman in a long red wool coat; [on the left of the frame, smiling faintly] */
+function refFirst(j){const attire=strip(v(`subj${j}_attire`)),pos=detailOf(j,"position");
+  return[`the ${core2(j)}`+(attire?" "+attire:""),(pos?[`${pos} of the frame`]:[]).concat(live2(j))]}
+/* the note of a subject's retention line: the shots they are in */
+const shotsNote=shots=>shots.length?"appears in "+shots.map(i=>`[Shot ${i}]`).join(", "):"not in any shot";
+/* the line before [Shot 1]: the clip's style in words, and the style pictures' labels. "" with neither */
+function styleOpening(style,labels){let t="";
+  if(style)t=`The target video uses ${art(style)}`+(/(look|style)$/.test(style)?"":" style")+".";
+  if(labels.length)t+=(t?" It follows":"The target video follows")+` the visual style of ${listing(labels)}.`;
+  return t}
 /* one of the SHORT_ORDER details of subject j, "" when not set */
 const detailOf=(j,a)=>{if(a==="position"){const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""}
   return a==="attire"||a==="appearance"?strip(v(`subj${j}_${a}`)):castVal(j,a)};
@@ -1747,7 +1787,7 @@ function compose(frames=real().frames){
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Cast & stage tab."]);
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
-  const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots);let lastc=0;
+  const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots);let lastc=0,style1="";
   const marks=[],mark=(t,j)=>{marks.push([t,j]);return t};  // each mention of a subject, for the colours of the preview; changes no text
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     short=j=>short2(j,slots),fresh=new Set();  // fresh: named by a picture's group sentence, their own first sentence still to come
@@ -1757,7 +1797,10 @@ function compose(frames=real().frames){
   const inPic={};for(const k of fp)inPic[k]=slots.filter(j=>picOf(j)===k);  // the References tab lists them on each picture's card
   /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
   /* own: this opens the subject's own sentence (not someone's action toward them) */
-  const nameOf=(j,own=true)=>{const[t,c]=nameOf0(j,own);return[mark(t,j),c]},nameOf0=(j,own)=>{if(ref)return[`<Subject ${lab[j]}>`,false];
+  const nameOf=(j,own=true)=>{
+      if(ref&&own&&!intro.has(j)){intro.add(j);const[who,more]=refFirst(j);  // the label is described where it first appears (guide 5.3)
+        return[[mark(`<Subject ${lab[j]}>`,j),mark(who,j),...more].join(", "),true]}
+      const[t,c]=nameOf0(j,own);return[mark(t,j),c]},nameOf0=(j,own)=>{if(ref)return[`<Subject ${lab[j]}>`,false];  // (Full reference: nameOf itself, for the colours of the two parts)
     if(intro.has(j)){if(own&&fresh.has(j)){fresh.delete(j);const ex=live2(j);return[short(j)+ex.map(x=>", "+x).join(""),ex.length>0]}return[short(j),false]}
     intro.add(j);
     const pos=posOf(j),k=picOf(j);
@@ -1780,7 +1823,7 @@ function compose(frames=real().frames){
     for(const what of(i===1?["style"]:[]).concat(["composition","setting"]))if(g(what)===AS_PIC&&!fp.length)W.push(["shots",`Shot ${i} ${what} is "${AS_PIC}", but ${mode} has no input picture. Pick a value.`]);
     const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
     let env=[pv("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
-    const comp=pv("composition"),style=pv("style"),subs=[];
+    const comp=pv("composition"),style=pv("style"),subs=[];if(i===1)style1=style;
     const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
     /* one sentence for those who first appear together, ahead of their own sentences */
     if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
@@ -1800,10 +1843,10 @@ function compose(frames=real().frames){
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
-    const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
+    const head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
-    if(ref&&anchor.startsWith("Picture")){parts.push(`This shot opens on the frame shown in <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
+    if(ref&&anchor.startsWith("Picture")){parts.push(`The shot begins from <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't set to "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
@@ -1821,33 +1864,44 @@ function compose(frames=real().frames){
   let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
   checkText("Extra soundscape",v("exsnd"),W,"audio");
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
-  const desc=shots.join(" "),blocks=[];let plain;
+  const blocks=[];let plain,desc=shots.join(" ");
   if(!ref){
     const hv=cfg.headers_v2,hd=(hv&&typeof hv==="object"&&!Array.isArray(hv)?hv:HEADERS_V2)[mode];  // an older options file has no headers_v2
     if(mode!=="t2va"&&hd)blocks.push({k:"alignment line",t:subst(hd,{last_shot:n,end_time:dur.toFixed(2)}),raw:true});
     blocks.push({k:"integrated_multimodal_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.raw?b.t:b.k+": "+b.t).join("\n\n");  // the guide's layout: a blank line between the alignment line and each field
   }else{
-    const defs=[],ret=[],role=p=>v(`pic${p}_role`);let ns=slots.length;
-    const ex={fully_preserved:(l,s)=>`${l} keeps the look defined by ${s} exactly as it appears.`,partially_preserved:(l,s)=>`${l} keeps its identity and key features from ${s}, while other details may change.`,attribute_transfer:(l,s)=>`selected attributes from ${s} are transferred onto ${l}.`,weak_reference:(l,s)=>`${s} is only a loose reference for ${l}.`};
-    for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),id=strip(v(`subj${j}_identity`));let d;
-      if(src.startsWith("Picture")){const pn=+src.split(" ")[1],where=role(pn).startsWith("reference sheet")?`across the panels of <${src}>`:`in <${src}>`;const pos=posOf(j),sheet=role(pn).startsWith("reference sheet");d=mk==="fully_preserved"?(pos&&!sheet?`the ${id} ${pos} of <${src}>`:`the ${id} shown ${where}`):`${full2(j)}, defined by <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(role(pn)==="(unused)")W.push(["refs",`${l} comes from <${src}>, but that picture's role is still "unused".`])}
-      else if(src.startsWith("Video")){const pos=posOf(j);d=mk==="fully_preserved"?(pos?`the ${id} ${pos} of <${src}>`:`the ${id} from <${src}>`):`${full2(j)}, taken from <${src}>`+(pos?`, ${pos}`:"");ret.push(`${l}: ${mk} - ${ex[mk](l,"<"+src+">")}`);if(!inUse(`video${src.split(" ")[1]}_role`))W.push(["refs",`${l} comes from <${src}>, but that video's role is still "unused".`])}
-      else d=full2(j)+(posOf(j)?`, ${posOf(j)} of the frame`:"");
-      defs.push(`${l}: ${d}.`)}
-    for(const p of range(NP))if(role(p)==="style reference"){ns++;defs.push(`<Subject ${ns}>: the visual style shown in <Picture ${p}>.`);ret.push(`<Subject ${ns}>: attribute_transfer - ${ex.attribute_transfer(`<Subject ${ns}>`,`<Picture ${p}>`)}`)}
-    for(const i of range(n)){const a=v(`s${i}_anchor`);if(a.startsWith("Picture"))ret.push(`<${a}>: fully_preserved - used as the frame anchor for Shot ${i}.`)}
-    const AL={fully_copy:"{a} is reused 1:1 as the target video's complete final audio track.",partially_copy:"parts of {a} are reused within the target audio track.",reference:"{a} guides the style and rhythm of the target audio.",weak_reference:"{a} is only a loose reference for the target audio."},L=refLabels();
+    /* h3_core.ref_sections: MiniMax's layout (ref-en.txt): each label on its own line, its content below it, a blank line between
+       sections; one definition and one retention line per label. The order of both: the cast, the style pictures, the frame
+       pictures, the videos, the audio (as the reference node numbers it). */
+    const defs=[],ret=[],role=p=>v(`pic${p}_role`),styles=[],audio=[];
+    for(const j of slots){const l=`<Subject ${lab[j]}>`,src=v(`subj${j}_source`),mk=v(`subj${j}_retention`),here=range(n).filter(i=>v(`s${i}_subj${j}_here`)),
+        isPic=src.startsWith("Picture"),isVid=src.startsWith("Video"),num=+src.split(" ")[1];
+      defs.push(`${l} is ${refDefinition(j,isPic&&role(num).startsWith("reference sheet"))}.`);
+      if(isPic||isVid){ret.push(`${l} (${shotsNote(here)}): ${mk} - ${explain(mk,l,"<"+src+">")}`);  // someone described in words keeps nothing from a reference: no line
+        if(isPic?role(num)==="(unused)":!inUse(`video${num}_role`))W.push(["refs",`${l} comes from <${src}>, but that ${isPic?"picture":"video"}'s role is still "unused".`])}
+      if(!here.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
+    for(const p of range(NP))if(role(p)==="style reference"){const l=`<Subject ${slots.length+styles.length+1}>`;styles.push(l);
+      defs.push(`${l} is the visual style shown in <Picture ${p}>.`);ret.push(`${l} (visual style): attribute_transfer - ${explain("attribute_transfer",l,`<Picture ${p}>`)}`)}
+    for(const p of range(NP)){const opens=range(n).filter(i=>v(`s${i}_anchor`)===`Picture ${p}`).map(i=>`[Shot ${i}]`);  // a picture that a shot begins from gets a line of its own (guide 2.2)
+      if(opens.length){defs.push(`<Picture ${p}> is the first frame of ${listing(opens)}.`);
+        ret.push(`<Picture ${p}> (${opens.map(x=>x+" first frame").join(", ")}): fully_preserved - `+(opens.length===1?"the shot opens on this frame.":"each of these shots opens on this frame."))}}
+    const L=refLabels();
     for(const k of range(NV)){const r=v(`video${k}_role`),st=v(`video${k}_soundtrack`);
       if(r==="(unused)"){if(st!=="(none)")W.push(["refs",`<Video ${k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored.`]);continue}
-      ret.push(`<Video ${k}>: partially_preserved - serves as the ${r} for the target video.`);
-      if(L.st[k])ret.push(`<Audio ${L.st[k]}>: ${st} - `+subst(AL[st],{a:`<Audio ${L.st[k]}> (the soundtrack of <Video ${k}>)`}))}
-    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);ret.push(`<Audio ${j}>: ${r} - `+subst(AL[r],{a:`<Audio ${j}>`}))}
+      const[isA,note,mk]=has(REF_VIDEO,r)?REF_VIDEO[r]:[`the ${r} for the target video`,r,"partially_preserved"];  // (a hand-edited role)
+      defs.push(`<Video ${k}> is ${isA}.`);ret.push(`<Video ${k}> (${note}): ${mk} - serves as the ${r} for the target video.`);
+      if(L.st[k]){const a=`<Audio ${L.st[k]}>`;
+        audio.push([`${a} is the synchronized audio track of <Video ${k}> and is ${COPY_ROLES.includes(st)?"reused in":"referenced for"} the target video.`,
+          `${a}: ${st} - `+subst(AUDIO_LINES[st],{a:`${a} (the soundtrack of <Video ${k}>)`})])}}
+    for(const[a,j]of Object.entries(L.au)){const r=v(`audio${a}_role`);audio.push([`<Audio ${j}> is ${REF_AUDIO[r]}.`,`<Audio ${j}>: ${r} - `+subst(AUDIO_LINES[r],{a:`<Audio ${j}>`})])}
+    for(const[d,r]of audio){defs.push(d);ret.push(r)}
     for(const g of gapNotes())W.push(["refs",g]);
     const tasks=[...new Set([v("task_1"),v("task_2")].filter(x=>x&&!x.startsWith("(")))];
     const e1=[v("s1_setting")===AS_PIC?"":v("s1_setting"),v("s1_time_of_day")].filter(Boolean).join(", "),labs=slots.map(j=>`<Subject ${lab[j]}>`).join(", ");
-    blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
-    plain=blocks.map(b=>b.k+": "+b.t).join("\n");
+    desc=[styleOpening(style1,styles),...shots].filter(Boolean).join("\n");
+    blocks.push({k:"subject_definitions",t:defs.join("\n")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join("\n")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
+    plain=blocks.map(b=>b.k+":\n"+b.t).join("\n\n");
   }
   return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage};
 }
@@ -1868,15 +1922,15 @@ function hl(t,k,marks=[]){const by=new Map(),lab={};
   s=s.replace(/&lt;(Subject|Picture|Video|Audio) (\d+)&gt;/g,(m,what,n)=>{const j=what==="Subject"?lab[n]:0;return`<span class="l${j?` p p${pcOf(j)}" title="Subject ${j}`:""}">&lt;${what} ${n}&gt;</span>`});
   s=s.replace(/\[Shot (\d+)\]/g,'<span class="s">[Shot $1]</span>');
   s=s.replace(/At (\d\d:\d\d\.\d{3})/g,'At <span class="t">$1</span>');
+  /* (Full reference has its line breaks in the text itself: a line per definition, per retention line and per shot) */
   s=s.replace(/(: )(fully_preserved|partially_preserved|attribute_transfer|weak_reference|fully_copy|partially_copy|reference)( -)/g,'$1<b class="m">$2</b>$3');
   s=s.replace(/^\[([a-z +]+)\]/,'<b class="m">[$1]</b>');
-  if(k==="subject_definitions"||k==="retention_analysis")s=s.replace(/ (<span class="l[^>]*>&lt;[A-Za-z]+ \d+&gt;<\/span>: )/g,"\n$1");
   if(/description/.test(k))s=s.replace(/ (<span class="s">\[Shot)/g,"\n\n$1");
   return s.replace(/\uE000([0-9]+)\uE001/g,(m,j)=>`<span class="p p${pcOf(+j)}" title="Subject ${+j}">`).replace(/\uE002/g,"</span>")}
 function paintOutput(r){
   const ob=$("ob");
   if(ui.view==="plain")ob.replaceChildren(h("pre",{class:"plain"},r.plain));
-  else ob.replaceChildren(...r.blocks.map(b=>h("div",{class:"os"},h("div",{class:"ok"},b.k),h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+": "+b.t,"Section copied")},svg("copy")),h("div",{class:"ot",html:hl(b.t,b.k,r.marks)}))));
+  else ob.replaceChildren(...r.blocks.map(b=>h("div",{class:"os"},h("div",{class:"ok"},b.k),h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+(r.ref?":\n":": ")+b.t,"Section copied")},svg("copy")),h("div",{class:"ot",html:hl(b.t,b.k,r.marks)}))));
 }
 /* The prompt with everyone in their place. A formation places people once it is known who first appears together: by the
    editor's own length (`place`), so that a length wired in the graph, which can leave a shot out, changes the preview and no

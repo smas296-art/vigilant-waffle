@@ -39,6 +39,8 @@ def run(s, level=0):
 
 def desc(s):
     out = run(s)[0]
+    if "\ndetailed_description:\n" in out:  # wording-2 Full reference: the label on its own line, then a line per shot
+        return out.split("\ndetailed_description:\n")[1].split("\n\n")[0]
     return next(x for x in out.split("\n") if "description: " in x)
 
 
@@ -207,7 +209,7 @@ def test_text_group_sentence_and_semicolons():
     assert "A woman, a man and a child appear together. The woman walks" in d, d
     # the mode with reference labels has no group sentence
     d = desc(st("ref2va", subj2_identity=M))
-    assert "appear together" not in d and "<Subject 1> walks slowly forward. <Subject 2> walks slowly forward." in d, d
+    assert "appear together" not in d and "<Subject 1>, the woman, walks slowly forward. <Subject 2>, the man, walks slowly forward." in d, d
 
 
 def test_group_sentence_has_room_for_a_relation_and_a_formation():
@@ -458,7 +460,7 @@ def test_extras_sentences():
     assert "In the background" not in desc(st("ref2va", extras_pic=True))
     # Full reference: a sentence in Shot 1, no label, no definition, no speaker number
     out = run(st("ref2va", extras_who="spectators", s1_l1_who="1", s1_l1_text="Hello."))[0]
-    assert "<Subject 1> walks slowly forward. In the background, spectators go about their business." in out, out
+    assert "<Subject 1>, the woman, walks slowly forward. In the background, spectators go about their business." in out, out
     assert "<Subject 2>" not in out and "(S2)" not in out and out.count("spectators") == 1, out
     # nobody in the cast at all
     assert "In the background, spectators watch quietly." in desc(st(subj1_identity="", extras_who="spectators", extras_doing="watch quietly"))
@@ -552,8 +554,9 @@ def test_new_fields_ignored_for_non_humans():
 def test_full_reference_definitions_use_the_new_fields():
     out = run(st("ref2va", **join(person(1, age="elderly", hair="grey hair", position="on the left"),
                                   person(2, identity=M, source="Picture 1", age="teenage"), {"pic1_role": "subject definition"})))[0]
-    assert "<Subject 1>: an elderly woman with grey hair, on the left of the frame." in out, out
-    assert "<Subject 2>: the man shown in <Picture 1>." in out and "teenage" not in out, out
+    assert "<Subject 1> is an elderly woman with grey hair, on the left of the frame.\n" in out, out
+    assert "<Subject 2> is the teenage man in <Picture 1>.\n" in out, out  # who they are in the picture, as the guide's definitions do
+    assert "<Subject 1>, the elderly woman, on the left of the frame, walks slowly forward. <Subject 2>, the teenage man, walks" in out, out
 
 
 def test_missing_cast_key_loads():

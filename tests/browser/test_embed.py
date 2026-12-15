@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import re
 import os
 import sys
 
@@ -4359,6 +4360,53 @@ def test_wired_length_moves_nobody(page, base):
     assert plain == node_run(json.loads(saved), length=5)[0]
     fr.evaluate("setGraph(null)")
     assert fr.evaluate("JSON.stringify(stateForSave())") == saved and "side by side: a man" in fr.evaluate("last.plain")
+
+
+def test_formatted_view_keeps_ref_lines(page, base):
+    """Full reference in the guide's layout: the label of each section, then its lines. The coloured view shows the same lines as
+    the plain text (a line per definition, per retention line and per shot), Copy gives a section as it stands in the prompt, and
+    a person is coloured at their label and at the words that describe them where they first appear."""
+    st = cast("ref2va", subj1_source="Picture 1", subj2_source="(none)", subj3_source="Video 1", pic1_role="subject definition", pic2_role="style reference",
+              pic3_role="frame anchor", s2_anchor="Picture 3", video1_role="structure reference", video1_soundtrack="reference", audio1_role="fully_copy",
+              subj1_retention="partially_preserved")
+    st["ui"]["shots"] = 2
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    blocks = plain.split("\n\n")
+    labels = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]
+    assert [b.split("\n")[0] for b in blocks] == [x + ":" for x in labels], plain
+    shown = fr.evaluate("[...document.querySelectorAll('#ob .os')].map(e=>[e.querySelector('.ok').textContent,e.querySelector('.ot').textContent])")
+    assert shown == [b.split(":\n", 1) for b in blocks], shown  # the same lines, nothing joined and nothing added
+    defs, ret, desc = (shown[k][1].split("\n") for k in (0, 2, 3))
+    assert len(defs) == 8 and all(re.match(r"<(Subject|Picture|Video|Audio) \d> is .+\.$", x) for x in defs), defs
+    assert len(ret) == 7 and ret[0].startswith("<Subject 1> (appears in [Shot 1], [Shot 2]): partially_preserved - "), ret
+    assert [x.split("]")[0] for x in desc[1:]] == ["[Shot 1", "[Shot 2"] and desc[0].startswith("The target video uses a"), desc
+    assert fr.evaluate("getComputedStyle(document.querySelector('#ob .ot')).whiteSpace") == "pre-wrap"
+    # the markers, the shot marks and the labels keep their look
+    marks = fr.evaluate("[...document.querySelectorAll('#ob .os:nth-child(3) b.m')].map(e=>e.textContent)")
+    assert marks == ["partially_preserved", "fully_preserved", "attribute_transfer", "fully_preserved", "weak_reference", "reference", "fully_copy"], marks
+    assert fr.evaluate("document.querySelectorAll('#ob .os:nth-child(3) span.s').length") == 5  # [Shot n] in the shot notes
+    # a person: the label everywhere, and the words that describe them where they first appear
+    p1 = fr.evaluate("[...document.querySelectorAll('#ob span.p1')].map(e=>e.textContent)")
+    who = fr.evaluate("refFirst(1)[0]")
+    assert who.startswith("the ") and who in p1 and "<Subject 1>" in p1, (who, p1)
+    assert f"<Subject 1>, {who}, " in desc[1] and f"<Subject 1>, {who}" not in desc[2], desc
+    assert fr.evaluate("[...document.querySelectorAll('#ob span.l')].filter(e=>e.textContent==='<Subject 4>').every(e=>!e.classList.contains('p'))")  # the style picture is nobody's
+    # Copy on a section: the label on its own line, as in the prompt
+    fr.evaluate("void (copyText=t=>{(window.__copied=window.__copied||[]).push(t)})")
+    for k in range(6):
+        frame.locator("#ob .os .cp").nth(k).click()
+    assert "\n\n".join(fr.evaluate("window.__copied")) == plain
+    # the plain view is the prompt itself
+    frame.locator("#viewSeg button", has_text="Plain").click()
+    assert fr.evaluate("document.querySelector('#ob pre.plain').textContent") == plain
+    # the other modes keep their one-line fields and their Copy
+    fr.evaluate("setMode('t2va');window.__copied=[]")
+    frame.locator("#viewSeg button", has_text="Formatted").click()
+    for k in range(3):
+        frame.locator("#ob .os .cp").nth(k).click()
+    assert "\n\n".join(fr.evaluate("window.__copied")) == fr.evaluate("last.plain") and ":\n" not in fr.evaluate("last.plain")
 
 
 def test_stage_backdrop(page, base):

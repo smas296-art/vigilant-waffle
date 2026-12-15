@@ -513,19 +513,85 @@ def live2(kw, j):
     return [x for x in (strip(kw.get(f"subj{j}_state", "")), mood_phrase(cast_val(kw, j, "mood")), strip(kw.get(f"subj{j}_prop", ""))) if x]
 
 
-def full2(kw, j):
-    """The full first mention of someone described in words:
-    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly"""
-    g = lambda a: cast_val(kw, j, a)  # noqa: E731
-    look, hair, marks, palette = strip(kw.get(f"subj{j}_appearance", "")), g("hair"), g("marks"), g("palette")
-    age = "" if g("age") == look else g("age")  # both lists have "elderly"
-    t = art2(" ".join(x for x in (age, g("build"), look, strip(kw.get(f"subj{j}_identity", ""))) if x))
+def core2(kw, j):
+    """Who someone is, without an article: age, build and look before the identity. middle-aged tall woman"""
+    look, age = strip(kw.get(f"subj{j}_appearance", "")), cast_val(kw, j, "age")
+    age = "" if age == look else age  # both lists have "elderly"
+    return " ".join(x for x in (age, cast_val(kw, j, "build"), look, strip(kw.get(f"subj{j}_identity", ""))) if x)
+
+
+def look2(kw, j):
+    """What stays the same about someone described in words:
+    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones"""
+    hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
+    t = art2(core2(kw, j))
     attire = strip(kw.get(f"subj{j}_attire", ""))
     if attire:
         t += " " + attire
     if hair:
         t += " with " + hair
-    return t + "".join(", " + x for x in ["with " + marks if marks else "", "dressed in " + palette if palette else ""] + live2(kw, j) if x)
+    return t + "".join(", " + x for x in ("with " + marks if marks else "", "dressed in " + palette if palette else "") if x)
+
+
+def full2(kw, j):
+    """The full first mention of someone described in words: what stays the same, then what is of the moment:
+    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly"""
+    return look2(kw, j) + "".join(", " + x for x in live2(kw, j))
+
+
+# ---- Full reference (wording 2), after MiniMax's ref-en.txt. Each function here has a twin of the same name in web_src/builder.html. ----
+# video role -> (the rest of its definition line, the note of its retention line, its retention marker)
+REF_VIDEO = {
+    "editing source": ("the source video for the target video edit", "source video", "partially_preserved"),
+    "continuation source": ("the source video that the target video continues from", "continuation source", "partially_preserved"),
+    "structure reference": ("the reference for the target video's camera movement, cuts and rhythm", "cut and pacing structure", "weak_reference"),
+}
+REF_AUDIO = {  # audio role -> the rest of the definition line of an audio file
+    "fully_copy": "the audio track reused as the target video's complete audio",
+    "partially_copy": "an audio track partly reused in the target video",
+    "reference": "the reference for the target audio's style and rhythm",
+    "weak_reference": "a loose reference for the target audio",
+}
+COPY_ROLES = ("fully_copy", "partially_copy")  # the audio signal itself is reused
+
+
+def ref_definition(kw, j, sheet=False):
+    """What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as
+    the source: who they are in it, then what to follow. sheet: that picture is a reference sheet (a position means nothing
+    across its panels). With no source: the person in words. What is of the moment (expression, mood, what they hold) is
+    not part of a definition: ref_first() writes it where the person first appears.
+      the woman in <Picture 1>, in a long red wool coat, with short black hair
+      the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame"""
+    src, pos = kw.get(f"subj{j}_source", "(none)"), detail_of(kw, j, "position")
+    if not isinstance(src, str) or not src.startswith(("Picture", "Video")):
+        return look2(kw, j) + (f", {pos} of the frame" if pos else "")
+    where = f"across the panels of <{src}>" if sheet else f"{pos} of <{src}>" if pos else f"in <{src}>"
+    hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
+    feats = (strip(kw.get(f"subj{j}_attire", "")), "with " + hair if hair else "", "with " + marks if marks else "",
+             "dressed in " + palette if palette else "")
+    return f"the {core2(kw, j)} {where}" + "".join(", " + x for x in feats if x)
+
+
+def ref_first(kw, j):
+    """-> (who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the
+    frame, then what is of the moment).  the woman in a long red wool coat; [on the left of the frame, smiling faintly]"""
+    attire, pos = strip(kw.get(f"subj{j}_attire", "")), detail_of(kw, j, "position")
+    return f"the {core2(kw, j)}" + (" " + attire if attire else ""), ([f"{pos} of the frame"] if pos else []) + live2(kw, j)
+
+
+def shots_note(shots):
+    """The note of a subject's retention line: the shots they are in."""
+    return "appears in " + ", ".join(f"[Shot {i}]" for i in shots) if shots else "not in any shot"
+
+
+def style_opening(style, labels):
+    """The line before [Shot 1]: the clip's style in words, and the style pictures' labels. '' with neither."""
+    t = ""
+    if style:
+        t = f"The target video uses {art(style)}" + ("" if style.endswith(("look", "style")) else " style") + "."
+    if labels:
+        t += (" It follows" if t else "The target video follows") + f" the visual style of {listing(labels)}."
+    return t
 
 
 def detail_of(kw, j, a):
@@ -1231,6 +1297,10 @@ class H3PromptBuilder:
             """(text, comma before the verb): <Subject N> in Full reference; otherwise the first mention once per
             clip, then the short name. own: this opens the subject's own sentence (not someone's action toward them)."""
             if ref:
+                if W >= 2 and own and j not in introduced:  # the label is described where it first appears (guide 5.3)
+                    introduced.add(j)
+                    who, more = ref_first(kw, j)
+                    return f"<Subject {label_of[j]}>" + "".join(", " + x for x in [who] + more), True
                 return f"<Subject {label_of[j]}>", False
             if j in introduced:
                 if own and j in fresh:  # wording 2: named by a picture's group sentence, and this is their own first sentence
@@ -1291,6 +1361,7 @@ class H3PromptBuilder:
 
         # ---- shots ----
         shots, last_cut, introduced, voiced, fresh = [], 0.0, set(), set(), set()
+        style1 = ""  # wording 2, Full reference: shot 1's style, which is written before [Shot 1]
         grouped = False  # the clip's first group sentence is written: it carries the relation and the formation
         checking = level != CHECKS[2]
         nums = speaker_numbers(kw, shot_count, slots, checking) if W >= 2 else {}
@@ -1362,6 +1433,8 @@ class H3PromptBuilder:
                 fp1 = frame_pics[0] if frame_pics else 0
                 subs.append(extras_sentence(kw, c, fp1, any(pic_of(j) == fp1 for j in slots), i, shot_count if mode == "l2va" else 1))
             if i == 1:
+                if W >= 2 and ref:  # Full reference states the style before [Shot 1] (style_opening)
+                    style1, style = style, ""
                 head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
                 if emb != "(none)":
                     head = f"embedding:{emb} " + head  # my placement: first thing in Shot 1, space-separated
@@ -1372,7 +1445,7 @@ class H3PromptBuilder:
             anchor = g("anchor")
             anc = ""
             if ref and anchor.startswith("Picture"):
-                anc = f"This shot opens on the frame shown in <{anchor}>."
+                anc = f"The shot begins from <{anchor}>." if W >= 2 else f"This shot opens on the frame shown in <{anchor}>."
                 if pic_role[int(anchor.split()[1])] != "frame anchor" and level != CHECKS[2]:
                     notes.append((True, f"Shot {i} opens on <{anchor}>, but that picture's role isn't \"frame anchor\"."))
             tail = "The final frame matches <Picture 1>." if (mode == "l2va" and i == shot_count) else ""
@@ -1497,6 +1570,9 @@ class H3PromptBuilder:
                           "\noverall_soundscape: " + snd + "\nnon_diegetic_music: " + mus)
             return finish("\n\n".join(blocks))
 
+        if W >= 2:
+            return finish(self.ref_sections(kw, slots, shot_count, shots, style1, secs(dur, "0.1"), snd, mus, notes, checking))
+
         # ref2va: six sections
         defs, ret = [], []
         n_sub = len(slots)
@@ -1571,3 +1647,73 @@ class H3PromptBuilder:
                "non_diegetic_music: " + mus]
         return finish("\n".join(out))
 
+    @staticmethod
+    def ref_sections(kw, slots, shot_count, shots, style, seconds, snd, mus, notes, checking):
+        """Wording 2: the six sections of Full reference in MiniMax's layout (ref-en.txt): each label on its own line, its
+        content below it, a blank line between sections; one definition and one retention line per label. The order of
+        both: the cast, the style pictures, the frame pictures, the videos, the audio (as the reference node numbers it).
+        shots: the text of each written shot; style: shot 1's style in words. The editor's refSections() is the same."""
+        defs, ret = [], []
+        pic_role = {n: kw.get(f"pic{n}_role", "(unused)") for n in range(1, MAX_PICS + 1)}
+        label_of = {j: n for n, j in enumerate(slots, 1)}
+        for j in slots:
+            lab, src, mk = f"<Subject {label_of[j]}>", kw.get(f"subj{j}_source", "(none)"), kw.get(f"subj{j}_retention", "fully_preserved")
+            here = [i for i in range(1, shot_count + 1) if kw.get(f"s{i}_subj{j}_here")]
+            sheet = src.startswith("Picture") and pic_role[int(src.split()[1])].startswith("reference sheet")
+            defs.append(f"{lab} is {ref_definition(kw, j, sheet)}.")
+            if src.startswith(("Picture", "Video")):  # someone described in words keeps nothing from a reference: no line
+                ret.append(f"{lab} ({shots_note(here)}): {mk} - {explain(mk, lab, '<' + src + '>')}")
+                what = "picture" if src.startswith("Picture") else "video"
+                role = pic_role[int(src.split()[1])] if what == "picture" else kw.get(f"video{src.split()[1]}_role", "(unused)")
+                if role == "(unused)" and checking:
+                    notes.append((True, f"{lab} comes from <{src}>, but that {what}'s role is still \"unused\"."))
+            if not here and checking:
+                notes.append((False, f"{lab} is defined but isn't in any shot. Tick them into a shot."))
+        styles = []
+        for pn in range(1, MAX_PICS + 1):
+            if pic_role[pn] == "style reference":
+                lab = f"<Subject {len(slots) + len(styles) + 1}>"
+                styles.append(lab)
+                defs.append(f"{lab} is the visual style shown in <Picture {pn}>.")
+                ret.append(f"{lab} (visual style): attribute_transfer - {explain('attribute_transfer', lab, f'<Picture {pn}>')}")
+        for pn in range(1, MAX_PICS + 1):  # a picture that a shot begins from gets a line of its own (guide 2.2)
+            opens = [f"[Shot {i}]" for i in range(1, shot_count + 1) if kw.get(f"s{i}_anchor", "(none)") == f"Picture {pn}"]
+            if opens:
+                defs.append(f"<Picture {pn}> is the first frame of {listing(opens)}.")
+                ret.append(f"<Picture {pn}> ({', '.join(x + ' first frame' for x in opens)}): fully_preserved - "
+                           + ("the shot opens on this frame." if len(opens) == 1 else "each of these shots opens on this frame."))
+        labels = ref_labels(kw)
+        audio = []  # (its number, definition, retention)
+        for k in range(1, MAX_VIDEOS + 1):
+            role, st = kw.get(f"video{k}_role", "(unused)"), kw.get(f"video{k}_soundtrack", "(none)")
+            if role == "(unused)":
+                if st != "(none)" and checking:
+                    notes.append((False, f"<Video {k}> has a soundtrack set but the video itself is unused, so the soundtrack is ignored."))
+                continue
+            is_a, note, mk = REF_VIDEO.get(role) or (f"the {role} for the target video", role, "partially_preserved")  # (a hand-edited role)
+            defs.append(f"<Video {k}> is {is_a}.")
+            ret.append(f"<Video {k}> ({note}): {mk} - serves as the {role} for the target video.")
+            if k in labels["soundtrack"]:
+                a = f"<Audio {labels['soundtrack'][k]}>"
+                audio.append((f"{a} is the synchronized audio track of <Video {k}> and is "
+                              f"{'reused in' if st in COPY_ROLES else 'referenced for'} the target video.",
+                              f"{a}: {st} - " + subst(AUDIO_LINES[st], {"a": f"{a} (the soundtrack of <Video {k}>)"})))
+        for n, j in labels["audio"].items():
+            r = kw[f"audio{n}_role"]
+            audio.append((f"<Audio {j}> is {REF_AUDIO[r]}.", f"<Audio {j}>: {r} - " + subst(AUDIO_LINES[r], {"a": f"<Audio {j}>"})))
+        defs += [d for d, _ in audio]
+        ret += [r for _, r in audio]
+        if checking:
+            notes += [(True, g) for g in gap_notes(kw)]
+        tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if t and not t.startswith("(")))
+        place1 = kw.get("s1_setting", "")
+        env1 = ", ".join(x for x in ["" if place1 == AS_PIC else place1, kw.get("s1_time_of_day", "")] if x)
+        labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
+        summ = f"[{' + '.join(tasks)}] A {seconds}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
+        desc = [x for x in [style_opening(style, styles)] + shots if x]
+        words = len(" ".join(desc).split())
+        if words < 350 and checking:
+            notes.append((False, f"detailed_description is {words} words; full-reference generation prompts usually run 350-500."))
+        out = [("subject_definitions", defs or ["N/A"]), ("summary", [summ]), ("retention_analysis", ret or ["N/A"]),
+               ("detailed_description", desc), ("overall_soundscape", [snd]), ("non_diegetic_music", [mus])]
+        return "\n\n".join(k + ":\n" + "\n".join(lines) for k, lines in out)

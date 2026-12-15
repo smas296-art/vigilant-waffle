@@ -2,8 +2,8 @@
 
 Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
 
-The stable version is on `main`. The redesign lives on the `redesign` branch: 16 of its 18 tasks are built and passing
-every test (Task 16 is built and awaits its review). Nothing from `redesign` is on `main` yet.
+The stable version is on `main`. The redesign lives on the `redesign` branch: 17 of its 18 tasks are built and passing
+every test (Task 17 is built and awaits its review). Nothing from `redesign` is on `main` yet.
 
 ## Why a redesign
 
@@ -34,12 +34,12 @@ Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.
 | 14 | Stage, relations and formations | A small stage for placing people (the input picture behind it in image modes); "old friends", "a couple"; "side by side"; what cannot be written is marked and warned, never dropped |
 | 15 | Batch dice for the cast | Age, build, hair, mood, colours and marks can vary per run; the editor and the node draw from the same options and count the same combinations; dice only where a draw can change the prompt; "Vary all" marks only those |
 | 16 | Saved-character library | Save a person under a name and apply them to any slot of any clip; kept in ComfyUI's user data (browser storage on the stand-alone page, and as a fallback); Export and Import as a JSON file; a file that cannot be read is never written over unseen |
+| 17 | Full reference layout | MiniMax's own layout for full reference: each section label on its own line, one definition per line, one retention line per reference with the shots it is used in, the style stated before Shot 1, each shot on its own line, and every `<Subject N>` described where it first appears |
 
 ## To do
 
 | # | Task | Status |
 |---|---|---|
-| 17 | Full reference layout: one definition per line, retention lines with shot notes | Not started |
 | 18 | Full reference task types, a real summary, audio bound to a speaker; README rewrite; final review | Not started |
 
 Each task's section in the build plan says what to build, the exact wording, and which tests to write first.

@@ -28,7 +28,7 @@ OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
 NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
-                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads "
+                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <)"
                      r"|^\"[^\"]+\" (is for (two|three)( or more)? people, but \d appear together, so it is not written\.$|isn't written)")
 CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
 # hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
@@ -167,7 +167,142 @@ def cast_case(t):
             vals[f"s{i}_subj{j}_here"] = (i == 1 and ids is not None) or (i + j + te) % 4 != 0
     if ids is not None and GROUP_PLAN[t][2]:
         vals.update(s1_subj2_here=False, s1_subj3_here=False)
-    return {"ids": ids, "vals": vals}
+    ref_ids, nostyle = None, False
+    if mode == "ref2va":
+        # Full reference, in turn (q counts its cases): every retention marker, mixed across the cast in every second case; each
+        # video role; a picture that opens a later shot, and one that opens two; a single subject with no reference of any kind
+        # (nothing to keep, and no style in words where no look leads); three subjects from a picture, a video and words.
+        q = [x for x in range(N) if mode_of(x) == mode].index(t)
+        for j in (1, 2, 3):
+            vals[f"subj{j}_retention"] = core.RETENTION[(q + j) % 4] if q % 2 == 0 else core.RETENTION[(q // 2) % 4]
+        if t % 3 == 0:
+            vals["video1_role"] = core.VIDEO_ROLES[1 + q % 3]
+            vals["audio1_role"] = core.AUDIO_ROLES[1 + q % 4]
+        if q % 5 == 2:
+            vals.update(s2_anchor="Picture 3", pic3_role="frame anchor")
+        if q % 5 == 3:
+            vals.update(s1_anchor="Picture 2", s2_anchor="Picture 2", pic2_role="frame anchor")
+        if t % 12 == 9:  # (none of these is led by a look)
+            ref_ids = [WM, "", ""]
+            vals.update({f"pic{n}_role": "(unused)" for n in range(1, 10)})
+            vals.update({f"video{k}_role": "(unused)" for k in (1, 2, 3)}, **{f"audio{k}_role": "(unused)" for k in (1, 2, 3)})
+            vals.update({f"s{i}_anchor": "(none)" for i in range(1, 6)}, subj1_source="(none)")
+            if t % 24 == 9:
+                vals.update({f"s{i}_subj1_here": False for i in range(1, 6)})
+            nostyle = True  # (set after the look has had its say: a click on a look fills an empty style)
+        elif q % 6 == 4:
+            ref_ids = [WM, MN, CH]
+            vals.update(subj1_source="Picture 1", subj2_source="Video 1", subj3_source="(none)", subj2_position="on the left" if q % 12 == 10 else "(none)",
+                        pic1_role="subject definition")
+    return {"ids": ids, "ref_ids": ref_ids, "nostyle": nostyle, "vals": vals}
+
+
+LABELS = ["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]
+
+
+def ref_sections(text):
+    """{label: its lines} of a Full reference prompt, which must be laid out as the guide's complete example is."""
+    out = {}
+    for block in text.split("\n\n"):
+        label, _, body = block.partition(":\n")
+        assert body and "\n" not in label, block
+        out[label] = body.split("\n")
+    assert list(out) == LABELS, list(out)
+    assert all(len(out[k]) == 1 for k in ("summary", "overall_soundscape", "non_diegetic_music")), text
+    return out
+
+
+PLACE = "(" + "|".join(re.escape(p) for p in core.POSITIONS[1:]) + ")"
+
+
+def ref_features(sect, vals, slots, written, warns):
+    """{feature of the Full reference layout: whether this prompt has it}, with the checks every such prompt must pass."""
+    defs, ret, desc = sect["subject_definitions"], sect["retention_analysis"], sect["detailed_description"]
+    has = lambda rx, lines: any(re.search(rx, x) for x in lines)  # noqa: E731
+    count = lambda rx, lines: sum(bool(re.search(rx, x)) for x in lines)  # noqa: E731
+    src = {j: vals[f"subj{j}_source"] for j in slots}
+    from_ref = [j for j in slots if src[j] != "(none)"]
+    here = {j: [i for i in range(1, written + 1) if vals[f"s{i}_subj{j}_here"]] for j in slots}
+    lab = {j: n for n, j in enumerate(slots, 1)}
+    styles = [n for n in range(1, 10) if vals[f"pic{n}_role"] == "style reference"]
+    anchors = sorted({vals[f"s{i}_anchor"] for i in range(1, written + 1)} - {"(none)"})
+    videos = [k for k in (1, 2, 3) if vals[f"video{k}_role"] != "(unused)"]
+    audio = core.ref_labels(vals)
+    n_audio = len(audio["soundtrack"]) + len(audio["audio"])
+    # one line per label, in the order cast, styles, frame pictures, videos, audio; every label that has a retention line is defined
+    assert defs == ["N/A"] or all(re.match(r"<(Subject|Picture|Video|Audio) \d> is .*\.$", x) for x in defs), defs
+    want = ([f"<Subject {n}>" for n in range(1, len(slots) + len(styles) + 1)] + [f"<{a}>" for a in anchors] + [f"<Video {k}>" for k in videos]
+            + [f"<Audio {n}>" for n in range(1, n_audio + 1)])
+    assert [x.split(" is ")[0] for x in defs if x != "N/A"] == want, (defs, want)
+    kept = [x for x in want if not (x.startswith("<Subject") and int(x[9:-1]) <= len(slots) and src[slots[int(x[9:-1]) - 1]] == "(none)")]
+    assert [re.match(r"<[A-Za-z]+ \d>", x).group(0) for x in ret if x != "N/A"] == kept, (ret, kept)
+    assert all(re.match(r"<(Subject|Picture|Video) \d> \([^)]+\): (fully_preserved|partially_preserved|attribute_transfer|weak_reference) - .+\.$", x)
+               or re.match(r"<Audio \d>: (fully_copy|partially_copy|reference|weak_reference) - .+\.$", x) for x in ret if x != "N/A"), ret
+    assert "(S" not in "\n".join(ret + defs)  # speaker numbers belong to the description (Task 18 adds them to an audio definition)
+    for j in from_ref:  # the shot note is where the person is ticked in, of the shots that are written
+        note = "appears in " + ", ".join(f"[Shot {i}]" for i in here[j]) if here[j] else "not in any shot"
+        assert has(rf"^<Subject {lab[j]}> \({re.escape(note)}\): {vals[f'subj{j}_retention']} - ", ret), (j, note, ret)
+    for j in slots:
+        assert (f"<Subject {lab[j]}> is defined but isn't in any shot. Tick them into a shot." in warns) == (not here[j]), (j, warns)
+    # the description: an opening line or none, then a line per shot; a label is described once, in its own first sentence
+    shots = [x for x in desc if x.startswith("[Shot ")]
+    assert len(shots) == written and desc[-written:] == shots and len(desc) - written in (0, 1), desc
+    opening = desc[0] if len(desc) > written else ""
+    assert bool(opening) == bool((vals["s1_style"] not in ("", "(as in the picture)")) or styles), (opening, vals["s1_style"], styles)
+    assert not opening or re.match(r"The target video (uses an? [^.]+\.( It follows the visual style of [^.]+\.)?|follows the visual style of [^.]+\.)$", opening), opening
+    for j in slots:
+        first = [i for i, x in enumerate(shots, 1) if re.search(rf"<Subject {lab[j]}>, the ", x)]
+        assert first == here[j][:1], (j, first, here[j], shots)
+        assert sum(x.count(f"<Subject {lab[j]}>, the ") for x in shots) == len(first), (j, shots)
+    assert sum(x.count("The shot begins from <Picture ") for x in shots) == sum(vals[f"s{i}_anchor"] != "(none)" for i in range(1, written + 1))
+    out = {"ref: one subject": len(slots) == 1, "ref: two subjects": len(slots) == 2, "ref: three subjects": len(slots) == 3,
+           "ref: a definition from a picture": has(r"^<Subject \d> is the [^<]* in <Picture \d>", defs),
+           "ref: a definition from a video": has(r"^<Subject \d> is the [^<]* in <Video \d>", defs),
+           "ref: a position in a picture": has(rf"^<Subject \d> is the [^<]* {PLACE} of <Picture \d>", defs),
+           "ref: a position in a video": has(rf"^<Subject \d> is the [^<]* {PLACE} of <Video \d>", defs),
+           "ref: a multi-panel sheet": has(r"^<Subject \d> is the [^<]* across the panels of <Picture \d>", defs),
+           "ref: a definition in words": has(r"^<Subject \d> is an? (?!visual)", defs),
+           "ref: a definition in words with a place in the frame": has(rf"^<Subject \d> is an? .*, {PLACE} of the frame\.$", defs),
+           "ref: features after the source": has(r"^<Subject \d> is the [^<]*<(Picture|Video) \d>, ", defs),
+           "ref: subjects from a picture, a video and words together": len({src[j][:5] for j in slots}) == 3,
+           "ref: a style picture": bool(styles) and has(r"^<Subject \d> is the visual style shown in <Picture \d>\.$", defs) and has(r"^<Subject \d> \(visual style\): attribute_transfer - ", ret),
+           "ref: two style pictures": len(styles) >= 2 and ", " not in opening.split("visual style of ")[-1] and " and <Subject " in opening,
+           "ref: a frame picture": bool(anchors) and has(r"^<Picture \d> is the first frame of \[Shot \d\]", defs) and has(r"^<Picture \d> \(\[Shot \d\] first frame", ret),
+           "ref: a frame picture of a later shot": has(r"^<Picture \d> is the first frame of \[Shot [2-5]\]", defs),
+           "ref: one picture that opens two shots": has(r"^<Picture \d> \(\[Shot \d\] first frame, \[Shot \d\] first frame", ret) and has(r"first frame of \[Shot \d\](, \[Shot \d\])* and \[Shot \d\]\.", defs),
+           "ref: the anchor sentence": has(r"\. The shot begins from <Picture \d>\.", shots)}
+    for role, (is_a, note, mk) in core.REF_VIDEO.items():
+        out["ref: video as " + role] = has(rf"^<Video \d> is {re.escape(is_a)}\.$", defs) and has(rf"^<Video \d> \({note}\): {mk} - serves as the {role} for", ret)
+    out["ref: a soundtrack that is reused"] = has(r"^<Audio \d> is the synchronized audio track of <Video \d> and is reused in the target video\.$", defs)
+    out["ref: a soundtrack that is referenced"] = has(r"^<Audio \d> is the synchronized audio track of <Video \d> and is referenced for the target video\.$", defs)
+    for role, is_a in core.REF_AUDIO.items():
+        out["ref: audio file as " + role] = has(rf"^<Audio \d> is {re.escape(is_a)}\.$", defs) and has(rf"^<Audio \d>: {role} - (parts of )?<Audio \d> ", ret)
+    out["ref: a soundtrack and an audio file"] = bool(audio["soundtrack"]) and bool(audio["audio"])
+    for mk in core.RETENTION:
+        out["ref: a subject kept as " + mk] = has(rf"^<Subject \d> \((appears in|not in any)[^)]*\): {mk} - ", ret)
+    out.update({
+        "ref: mixed retention markers": len({vals[f"subj{j}_retention"] for j in from_ref}) >= 2,
+        "ref: a subject in two or more shots": has(r"^<Subject \d> \(appears in \[Shot \d\], \[Shot \d\]", ret),
+        "ref: a subject who misses a shot": any(here[j] and len(here[j]) < written for j in from_ref),
+        "ref: a subject in no shot": has(r"^<Subject \d> \(not in any shot\): ", ret),
+        "ref: someone described in words in no shot": any(not here[j] and src[j] == "(none)" for j in slots),
+        "ref: no retention line for someone described in words": any(src[j] == "(none)" for j in slots) and len(ret) < len(defs),
+        "ref: nothing kept (N/A)": ret == ["N/A"],
+        "ref: the style opening": opening.startswith("The target video uses a"),
+        "ref: a look or style that is not doubled": bool(re.match(r"The target video uses an? [^.]*(look|style)\.", opening)) and not opening.split(".")[0].endswith(" style style") and "look" in opening.split(".")[0],
+        "ref: the style opening with a style picture": " It follows the visual style of <Subject " in opening,
+        "ref: a style picture and no style in words": opening.startswith("The target video follows the visual style of <Subject "),
+        "ref: no style opening": not opening,
+        "ref: two or more shots, a line each": written >= 2 and len(shots) == written,
+        "ref: the embedding first in shot 1": shots[0].startswith("[Shot 1] embedding:"),
+        "ref: a label described where it first appears": has(r"<Subject \d>, the [^,.]+, ", shots),
+        "ref: a first appearance in a later shot": has(r"<Subject \d>, the ", shots[1:]),
+        "ref: a first appearance with a place in the frame": has(rf"<Subject \d>, the [^,.]+, {PLACE} of the frame, ", shots),
+        "ref: a first appearance with expression, mood or prop": any(core.live2(vals, j) and has(rf"<Subject {lab[j]}>, the [^.]*, {re.escape(core.live2(vals, j)[-1])}, ", shots) for j in slots),
+        "ref: the label alone in a later shot": any(len(here[j]) > 1 and count(rf"<Subject {lab[j]}> [a-z]", shots) >= 1 for j in slots),
+        "ref: a label looked at before its own first sentence": has(r" <Subject (\d)>\. .*<Subject \1>, the ", shots),
+        "ref: a speaker line after the description": has(r"<Subject (\d)>, the .*<Subject \1> \(S\d\) ", shots)})
+    return out
 
 
 def pic_of(vals, mode, j):
@@ -243,6 +378,7 @@ def setup_js(t):
       /* the cast of this case (cast_case): identities first, so that what follows fits their type */
       const plan={json.dumps(cast_case(t))},others=[...$('subj1_identity').options].map(o=>o.value).filter(x=>x&&!x.startsWith('human'));
       if(plan.ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ids[j-1]==='?'?others[({t}*7+j)%others.length]:plan.ids[j-1];filterSubj(j)}}
+      if(plan.ref_ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ref_ids[j-1];filterSubj(j)}}
       for(const[k,x]of Object.entries(plan.vals)){{const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
@@ -258,7 +394,7 @@ def setup_js(t):
         if((mount&&{t}%3!=2&&CAMK.includes(k))||(coverage&&{t}%4!=1&&k==='composition'))own.delete(id);
         if({json.dumps(look_led(t))}&&(lookKey(id)||id==='nomus'))own.delete(id)}}
       if({t}%4==0){{$('s2_composition').value={json.dumps(HAND)};own.add('s2_composition')}}
-      applyPresets(true); paintSegs(); showShot();  // (true: as a click on the look, which also replaces what the shuffle above drew from its pool)
+      applyPresets(true); if(plan.nostyle){{$('s1_style').value='';own.add('s1_style')}} paintSegs(); showShot();  // (true: as a click on the look, which also replaces what the shuffle above drew from its pool)
       render(); }})()"""
 
 
@@ -394,6 +530,54 @@ def test_cast_functions_match_the_node(page, base):
     fr.evaluate("$('matchType').checked=true")
 
 
+def test_ref_functions_match_the_node(page, base):
+    """Full reference, function by function: each of the editor's against h3_core's of the same name, on the same input."""
+    import random
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    rnd = random.Random(17)
+    assert fr.evaluate("[REF_VIDEO,REF_AUDIO,COPY_ROLES,AUDIO_LINES]") == [{k: list(x) for k, x in core.REF_VIDEO.items()}, core.REF_AUDIO, list(core.COPY_ROLES), core.AUDIO_LINES]
+    assert set(core.REF_VIDEO) == set(core.VIDEO_ROLES[1:]) and set(core.REF_AUDIO) == set(core.AUDIO_ROLES[1:]) == set(core.AUDIO_LINES)
+    for mk in core.RETENTION:
+        assert fr.evaluate("a=>explain(...a)", [mk, "<Subject 2>", "<Video 3>"]) == core.explain(mk, "<Subject 2>", "<Video 3>")
+    shots = [[], [1], [2], [1, 3], [1, 2, 3, 4, 5], [5]]
+    assert fr.evaluate("xs=>xs.map(shotsNote)", shots) == [core.shots_note(x) for x in shots]
+    assert core.shots_note([]) == "not in any shot" and core.shots_note([1, 3]) == "appears in [Shot 1], [Shot 3]"
+    styles = ["", "cinematic live-action", "35mm film look", "anime", "my own style", "a look", "Look", "outlook ", "stylee", "look\n", "STYLE", "8-bit", "x.y"]
+    labels = [[], ["<Subject 2>"], ["<Subject 2>", "<Subject 3>"], ["<Subject 4>", "<Subject 5>", "<Subject 6>"]]
+    got = fr.evaluate("([ss,ls])=>ss.flatMap(x=>ls.map(l=>styleOpening(x,l)))", [styles, labels])
+    assert got == [core.style_opening(x, l) for x in styles for l in labels], [(a, b) for a, b in zip(got, [core.style_opening(x, l) for x in styles for l in labels]) if a != b]
+    assert {"", "The target video uses a 35mm film look.", "The target video uses an anime style. It follows the visual style of <Subject 2>.",
+            "The target video follows the visual style of <Subject 4>, <Subject 5> and <Subject 6>.", "The target video uses a Look style."} <= set(got)
+    # the functions that read a subject: the same people set in the editor and handed to the node's functions
+    ident = [WM, MN, CH, "animal" + SEP + "stray dog", "object/vehicle" + SEP + "vintage car", ""]
+    pools = {"position": core.POSITIONS, "attire": ["", COAT, RAIN], "appearance": ["", "human" + SEP + "tall", "human" + SEP + "elderly"],
+             "state": ["", "human" + SEP + "smiling faintly"], "prop": ["", "human" + SEP + "holding a violin"], "source": core.SOURCES}
+    pools.update({a: [""] + CAST_OPTS[a][:3] for a in core.CAST_FIELDS})
+    pools["age"] = ["", "elderly", "teenage"]
+    seen = set()
+    for q in range(60):
+        vals = {}
+        for j in (1, 2, 3):
+            vals[f"subj{j}_identity"] = ident[rnd.randrange(6)]
+            for a, pool in pools.items():
+                vals[f"subj{j}_{a}"] = rnd.choice(pool) if rnd.random() < 0.6 else pool[0]
+        fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
+          for(let j=1;j<=3;j++)filterSubj(j)}""", vals)
+        kw = fr.evaluate("getState().vals")
+        assert {k: kw[k] for k in vals} == vals, {k: (kw[k], x) for k, x in vals.items() if kw[k] != x}
+        slots = [j for j in (1, 2, 3) if kw[f"subj{j}_identity"]]
+        got = fr.evaluate("slots=>slots.map(j=>[core2(j),look2(j),full2(j),refDefinition(j),refDefinition(j,true),refFirst(j)])", slots)
+        want = [[core.core2(kw, j), core.look2(kw, j), core.full2(kw, j), core.ref_definition(kw, j), core.ref_definition(kw, j, True),
+                 [core.ref_first(kw, j)[0], core.ref_first(kw, j)[1]]] for j in slots]
+        assert got == want, (q, kw, [(a, b) for a, b in zip(got, want) if a != b])
+        for x in got:
+            assert x[2] == x[1] + "".join(", " + y for y in fr.evaluate("j=>live2(j)", slots[got.index(x)])), x  # the full mention: what stays, then the moment
+            seen |= {re.sub(r"<(Picture|Video) \d>", r"<\1 N>", " ".join(w for w in d.split() if w in ("in", "of", "the", "a", "an", "frame", "across", "panels") or w.startswith("<")))
+                     for d in (x[3], x[4])}
+    assert {"the in <Picture N>", "the in <Video N>", "the of <Picture N>", "the across the panels of <Picture N>", "a"} <= seen or len(seen) > 8, seen
+    fr.evaluate("$('matchType').checked=true")
+
+
 def test_preview_equals_queued_prompt(page, base):
     frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
     bad, seen, graphed = 0, {}, 0
@@ -441,7 +625,9 @@ def test_preview_equals_queued_prompt(page, base):
             preview, wh2 = fr.evaluate(f"(()=>{{const r=compose({frames});last=r;return [r.plain,r.wh]}})()")
             assert wh2 == wh and fr.evaluate("ui.len") == own == state["ui"]["len"]
         warns = fr.evaluate("last.W.map(w=>w[1])")
-        desc = next(x for x in preview.split("\n") if "description: " in x)
+        # Full reference: the label of each section on its own line, a line per definition, per retention line and per shot
+        sect = ref_sections(preview) if state["ui"]["mode"] == "ref2va" else None
+        desc = "detailed_description: " + " ".join(sect["detailed_description"]) if sect else next(x for x in preview.split("\n") if "description: " in x)
         shot1 = desc.split("[Shot 2]")[0]
         # look, framing and place all left to the picture: shot 1 then has none of the words those lists could add
         bare = state["ui"]["mode"] in core.FRAME_PICS and all(state["vals"][k] == AS_PIC for k in ("s1_style", "s1_composition", "s1_setting"))
@@ -492,7 +678,7 @@ def test_preview_equals_queued_prompt(page, base):
         lk = look_of(t)
         L = LOOKS.get(lk)
         assert vals["look"] == lk and vals["lookDice"] is True, (t, vals["look"])
-        music = next(x for x in preview.split("\n") if x.startswith("non_diegetic_music: "))
+        music = "non_diegetic_music: " + sect["non_diegetic_music"][0] if sect else next(x for x in preview.split("\n") if x.startswith("non_diegetic_music: "))
         if look_led(t):
             assert vals["s1_style"] == (AS_PIC if pic else L["style"][0]), (t, vals["s1_style"])
             for i in range(1, 6):
@@ -503,7 +689,8 @@ def test_preview_equals_queued_prompt(page, base):
             assert music == "non_diegetic_music: " + ("N/A" if L.get("nomus") else core.cap(bits[0]) + "".join(", " + x for x in bits[1:]) + "."), (t, music)
             assert not [x for x in state["own"] if x.startswith(("mus_", "snd_ambient", "nomus")) or x.endswith(("_lighting", "_atmosphere", "_style"))], state["own"]
         for name in LOOKS:
-            seen["look: " + name] = seen.get("look: " + name, 0) + bool(look_led(t) and lk == name and (pic or core.cap(L["style"][0]) + ". " in shot1))
+            seen["look: " + name] = seen.get("look: " + name, 0) + bool(look_led(t) and lk == name and (pic or (
+                f"The target video uses {core.art(L['style'][0])}" in sect["detailed_description"][0] if sect else core.cap(L["style"][0]) + ". " in shot1)))
         for what, there in (("a look whose fields stay the user's", bool(lk) and not look_led(t) and "s1_lighting" in state["own"]),
                             ("a look that sets the chips", look_chips(t) and not {"mount", "coverage", "tempo"} & set(state["own"])),
                             ("chips kept from a look", bool(lk) and not look_chips(t) and {"mount", "coverage"} <= set(state["own"])),
@@ -567,13 +754,14 @@ def test_preview_equals_queued_prompt(page, base):
         inshot = [j for j in slots if any(vals[f"s{i}_subj{j}_here"] for i in range(1, written + 1))]
         tied = [j for j in inshot if pic_of(vals, mode, j)]
         kinds = {j: core.short_kind(vals, j, slots) for j in slots}
-        defs = preview.split("\n")[0] if isref else ""
+        defs = "\n".join(sect["subject_definitions"]) if isref else ""
         for a in VISUAL:  # each field: written for someone who is described in words (never for someone who is not a person)
             ph = lambda j: core.mood_phrase(vals[f"subj{j}_{a}"]) if a == "mood" else PHRASE[a].format(vals[f"subj{j}_{a}"])  # noqa: E731
             seen["cast field: " + a] = seen.get("cast field: " + a, 0) + any(
                 human[j] and vals[f"subj{j}_{a}"] and ph(j) in preview for j in slots)
             for j in slots:  # (unless a person of the cast has the very same value)
-                if vals[f"subj{j}_{a}"] and not human[j] and not any(human[o] and vals[f"subj{o}_{a}"] == vals[f"subj{j}_{a}"] for o in slots):
+                if vals[f"subj{j}_{a}"] and not human[j] and not any(  # (... or a look that reads the same: "middle-aged")
+                        human[o] and vals[f"subj{j}_{a}"] in (vals[f"subj{o}_{a}"], core.strip(vals[f"subj{o}_appearance"])) for o in slots):
                     assert ph(j) not in preview, (t, j, a, preview)
                     seen["a field of someone who is not a person, left out"] = seen.get("a field of someone who is not a person, left out", 0) + 1
         # someone who is in an input picture gets no look the picture may not have: no build, marks or colours of theirs,
@@ -617,6 +805,9 @@ def test_preview_equals_queued_prompt(page, base):
                             ("extras from the picture", bool(re.search(r"In the background, the (other )?people shown in <Picture \d> ", desc))),
                             ("extras in Full reference", isref and "In the background, " in desc),
                             ("the picture switch for extras where there is no picture", vals["extras_pic"] and mode not in core.FRAME_PICS and "people shown in" not in desc)):
+            seen[what] = seen.get(what, 0) + bool(there)
+        # Full reference: the guide's layout. What is expected comes from the saved state; each feature is counted where it is really written.
+        for what, there in ref_features(sect, vals, slots, written, warns).items() if isref else ():
             seen[what] = seen.get(what, 0) + bool(there)
         # the relation and the formation: in the clip's first group sentence when its size fits, else a note, never neither
         rel, form, stage = vals["relation"], vals["formation"], fr.evaluate("last.stage")

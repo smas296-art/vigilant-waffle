@@ -224,7 +224,7 @@ STATE = json.loads(r"""{
  },
  "vary": [],
  "summary": "ref2va · 5.17s · 1 shot(s) · 1 subject(s)",
- "preview": "subject_definitions: <Subject 1>: the woman shown in <Picture 1>.\nsummary: [reference generation] A 5.2-second video in 1 shot(s) featuring <Subject 1>, in a misty forest, at dusk.\nretention_analysis: <Subject 1>: fully_preserved - <Subject",
+ "preview": "subject_definitions:\n<Subject 1> is the woman in <Picture 1>, in a long red wool coat.\n\nsummary:\n[reference generation] A 5.2-second video in 1 shot(s) featuring <Subject 1>, in a misty forest, at dusk.\n\nretention_analysis:\n<Subject 1> (app",
  "warnings": 0
 }""")
 BUILDER_OUT = [("prompt", "STRING"), ("length_frames", "INT"), ("duration_s", "FLOAT"), ("random_picks", "STRING"),

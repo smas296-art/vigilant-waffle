@@ -123,9 +123,11 @@ def test_v2_blank_lines_between_fields():
     assert len(blocks) == 3 and [b.startswith(f) for b, f in zip(blocks, FIELDS)] == [True] * 3, blocks
     # wording 1: one block of three lines
     assert run(state())[0].split("\n\n")[1].count("\n") == 2
-    # Full reference is not a base mode: its layout is unchanged in this task
-    # (its notes name the line now: "Shot 1, line 1: ..." under wording 2, so compare everything but the notes)
-    assert run(v2("ref2va"))[:6] == run(dict(v2("ref2va"), wording=1))[:6]
+    # Full reference is not a base mode: it has the guide's own layout, six labelled sections (tests/test_ref_format.py),
+    # and wording 1 keeps its six lines
+    assert [b.split(":\n")[0] for b in run(v2("ref2va"))[0].split("\n\n")] == [
+        "subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]
+    assert run(dict(v2("ref2va"), wording=1))[0].count("\n") == 5 and "\n\n" not in run(dict(v2("ref2va"), wording=1))[0]
 
 
 def test_v2_fl2va_tail():
@@ -207,6 +209,8 @@ SURFACES = ["a sign", "a neon sign", "a banner", "a label", "a poster", "a subti
 
 
 def desc_of(out):
+    if "\ndetailed_description:\n" in out[0]:  # wording-2 Full reference: the label on its own line, then a line per shot
+        return out[0].split("\ndetailed_description:\n")[1].split("\n\n")[0]
     return next(b for b in out[0].replace("\n\n", "\n").split("\n") if "description: " in b).split("description: ", 1)[1]
 
 
@@ -345,7 +349,7 @@ def test_onscreen_text_sentence():
     # per shot, after the frame-anchor sentence, in every mode
     out = run(pic("ref2va", 2, s2_ost="EXIT", s2_ost_on="a banner", s2_anchor="Picture 1", pic1_role="frame anchor", s2_motion="pan left"))
     d = desc_of(out)
-    assert 'This shot opens on the frame shown in <Picture 1>. A banner reading "EXIT" is clearly visible. The camera pans left.' in d, d
+    assert 'The shot begins from <Picture 1>. A banner reading "EXIT" is clearly visible. The camera pans left.' in d, d
     assert d.count("clearly visible") == 1 and d.index("[Shot 2]") < d.index("A banner reading")
     for mode in ("t2va", "fl2va", "l2va"):
         assert 'A sign reading "OPEN" is clearly visible.' in desc_of(run(pic(mode, s1_ost="OPEN"))), mode
