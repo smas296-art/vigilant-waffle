@@ -1927,9 +1927,11 @@ function compose(frames=real().frames){
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
-    const head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
+    let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
+    if(!env&&head.endsWith(": "))head=head.slice(0,-2)+". ";  // nothing follows the framing (the place left to the picture): a full stop
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
-    const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
+    const body=[env,...subs].filter(Boolean).join(" ");if(!body)head=head.replace(/ +$/,"");  // (no space left over before the next sentence)
+    const parts=[head+body],anchor=g("anchor");
     if(ref&&anchor.startsWith("Picture")){parts.push(`The shot begins from <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera

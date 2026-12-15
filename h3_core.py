@@ -1596,6 +1596,8 @@ class H3PromptBuilder:
                     head = f"embedding:{emb} " + head  # my placement: first thing in Shot 1, space-separated
             else:
                 head = f"At {mmss(last_cut)}, the camera cuts to " + ((art(comp) + ": ") if comp else "a new view: ")
+            if W >= 2 and not env and head.endswith(": "):  # nothing follows the framing (the place left to the picture): a full stop
+                head = head[:-2] + ". "
             if env and not head.rstrip().endswith(":"):
                 env = cap(env)
             anchor = g("anchor")
@@ -1612,7 +1614,10 @@ class H3PromptBuilder:
                 on = kw.get(f"s{i}_ost_on")
                 ost = onscreen_sentence(kw.get(f"s{i}_ost"), on if isinstance(on, str) and on else onscreen_options(c)[0],
                                         f"Shot {i} on-screen text", notes if checking else [])
-            parts = [head + " ".join(x for x in [env] + subs if x), anc, ost,
+            body = " ".join(x for x in [env] + subs if x)
+            if W >= 2 and not body:  # (no space left over before the next sentence)
+                head = head.rstrip(" ")
+            parts = [head + body, anc, ost,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
             if W >= 2:  # conversations: new fields only (h3_ui.upgrade_vals fills them from the old ones)
                 for k, ids, text in shot_lines(kw, i, slots, checking, notes):

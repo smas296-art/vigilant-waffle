@@ -2,6 +2,7 @@
 Runs without ComfyUI:  python tests/test_wording.py"""
 import importlib
 import json
+import re
 
 from _load import load_core, load_package, PKG
 
@@ -240,7 +241,7 @@ def test_as_pic_adds_no_scene():
     assert full == f"[Shot 1] {style}. {comp}: {c['setting'][0]}. The woman shown in <Picture 1> walks slowly forward.", full
     assert desc_of(run(pic(s1_style=AS_PIC))) == full.replace(style + ". ", "")
     assert desc_of(run(pic(s1_composition=AS_PIC))) == f"[Shot 1] {style}. {place}. The woman shown in <Picture 1> walks slowly forward."
-    assert desc_of(run(pic(s1_setting=AS_PIC))) == f"[Shot 1] {style}. {comp}: The woman shown in <Picture 1> walks slowly forward."
+    assert desc_of(run(pic(s1_setting=AS_PIC))) == f"[Shot 1] {style}. {comp}. The woman shown in <Picture 1> walks slowly forward."
     # the other conditions stay
     out = run(pic(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s1_time_of_day="at dusk"))
     assert desc_of(out) == "[Shot 1] At dusk. The woman shown in <Picture 1> walks slowly forward.", out[0]
@@ -249,10 +250,37 @@ def test_as_pic_adds_no_scene():
         out = run(pic(mode, 2, s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s2_composition=AS_PIC, s2_setting=AS_PIC))
         d = desc_of(out)
         assert d.startswith("[Shot 1] The woman shown in <Picture 1> walks slowly forward. [Shot 2] At 00:04.000, the camera "
-                            "cuts to a new view: The woman walks slowly forward."), (mode, d)
+                            "cuts to a new view. The woman walks slowly forward."), (mode, d)
         assert "as in the picture" not in out[0] + out[6], (mode, out)
     # strict mode has nothing to stop on
     Node().run(json.dumps(pic(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC)), 3, core.PICK_MODES[0], core.CHECKS[1])
+
+
+def test_framing_ends_with_a_full_stop_when_nothing_follows():
+    """A framing is followed by a colon when the place and the conditions follow it, and ends with a full stop when nothing
+    does (the place left to the picture, no conditions): "Close-up. The woman ...", never "Close-up: The woman ..."."""
+    bare = dict(s1_style=AS_PIC, s1_setting=AS_PIC, s1_composition="close-up", s2_setting=AS_PIC, s2_composition="close-up")
+    for mode in ("i2va", "fl2va", "l2va"):
+        d = desc_of(run(pic(mode, 2, **bare)))
+        assert d.startswith("[Shot 1] Close-up. The woman shown in <Picture 1> walks slowly forward."), (mode, d)
+        assert "[Shot 2] At 00:04.000, the camera cuts to a close-up. The woman walks slowly forward." in d, (mode, d)
+        assert ": The" not in d, (mode, d)
+        d = desc_of(run(pic(mode, 2, **dict(bare, s1_time_of_day="at dusk", s2_composition=AS_PIC))))  # something follows: the colon stays
+        assert d.startswith("[Shot 1] Close-up: at dusk. The woman") and "cuts to a new view. The woman" in d, (mode, d)
+    # the embedding goes first; a style still ends with its own full stop
+    d = desc_of(run(pic(**dict(bare, s1_style="anime", style_embedding="grain"))))
+    assert d.startswith("[Shot 1] embedding:grain Anime. Close-up. The woman"), d
+    # nobody in the shot and nothing after the framing: one space before the camera sentence
+    d = desc_of(run(pic(**dict(bare, s1_subj1_here=False, s1_motion="static shot"))))
+    assert d.startswith("[Shot 1] Close-up. The camera ") and "  " not in d, d
+    # Full reference and text to video, where no place is left to a picture: an empty place reads the same
+    for mode in ("t2va", "ref2va"):
+        d = desc_of(run(pic(mode, 1, s1_style="", s1_setting="", s1_composition="close-up")))
+        assert re.search(r"\[Shot 1\] Close-up\. (A woman|<Subject 1>, the woman,) walks slowly forward\.", d), (mode, d)
+    # wording 1 keeps its colon
+    s = pic(s1_setting="", s1_composition="close-up", s1_style="")
+    del s["wording"]
+    assert "Close-up: The woman" in run(s)[0], run(s)[0]
 
 
 def test_as_pic_in_text_mode_warns():

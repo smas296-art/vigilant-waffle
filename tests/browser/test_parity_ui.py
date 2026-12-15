@@ -414,6 +414,8 @@ def setup_js(t):
       /* the time of day, atmosphere and lighting too, on another rotating subset (a look leads them in most cases: there they
          follow the picture in a picture mode, and the look without one) */
       if(FRAME_PICS[MODES[{t}%5][0]]||{t}%7==0)for(let i=1;i<=5;i++)['time_of_day','atmosphere','lighting'].forEach((k,q)=>{{if(({t}+i+q)%4!=0||{t}%10==1)$(`s${{i}}_${{k}}`).value=AS_PIC}});
+      /* now and then no conditions in shots 1 to 3: with the place left to the picture, nothing follows the framing */
+      if({t}%4==3||{t}%10==1||{t}%7==2)for(const i of [1,2,3])['time_of_day','weather','atmosphere','lighting'].forEach(k=>{{$(`s${{i}}_${{k}}`).value=''}});
       for(let i=1;i<=5;i++){{$(`s${{i}}_ost`).value='';$(`s${{i}}_ost_on`).value=$(`s${{i}}_ost_on`).options[0].value}}
       if({t}%2==1){{const SF=[...$('s1_ost_on').options].map(o=>o.value);
         $('s1_ost').value={json.dumps(OST)}[({t}>>1)%4];$('s1_ost_on').value=SF[{t}%SF.length];
@@ -772,6 +774,12 @@ def test_preview_equals_queued_prompt(page, base):
         light = state["ui"]["mode"] in core.FRAME_PICS and all(state["vals"]["s1_" + k] == AS_PIC for k in PIC3)
         if light:  # time of day, atmosphere and lighting left to the picture: none of their words in shot 1
             assert not [o for o in LIGHT if o.lower() in shot1.lower()], shot1
+        # a framing is followed by a colon only when the place or the conditions follow it; else it ends with a full stop
+        assert not re.search(r": (?!<d>)[A-Z<]", desc.split(": ", 1)[1]), (t, desc)
+        stops = [i for i, x in enumerate(desc.split("[Shot ")[1:], 1) if state["vals"][f"s{i}_composition"] not in ("", AS_PIC) and (
+            (core.cap(state["vals"][f"s{i}_composition"]) if i == 1 else core.art(state["vals"][f"s{i}_composition"])) + ". ") in x]
+        seen["a framing that ends with a full stop"] = seen.get("a framing that ends with a full stop", 0) + bool(stops)
+        seen["a later shot's framing that ends with a full stop"] = seen.get("a later shot's framing that ends with a full stop", 0) + any(i > 1 for i in stops)
         for what, there in (("two or more lines in shot 1", shot1.count("<d>") >= 2), ("three lines in shot 1", shot1.count("<d>") == 3),
                             ("a line in shot 2", "[Shot 2]" in desc and "<d>" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
                             ("two speakers together", bool(re.search(r"\(S\d,S\d\) \w+( out)? together, <d>", desc))),
@@ -858,7 +866,7 @@ def test_preview_equals_queued_prompt(page, base):
         for name in COVER:
             seen["coverage: " + name] = seen.get("coverage: " + name, 0) + bool(
                 frame_led and cover == name and len(parts) > 1 and all(
-                    (" the camera cuts to a" + ("n " if w[0] in "aeiou" else " ") + w + ": ") in x for w, x in list(zip(want, parts))[1:]))
+                    any((" the camera cuts to a" + ("n " if w[0] in "aeiou" else " ") + w + end) in x for end in (": ", ". ")) for w, x in list(zip(want, parts))[1:]))
         for name in TEMPO:
             seen["tempo: " + name] = seen.get("tempo: " + name, 0) + (tempo == name)
         for what, there in (("a camera move kept from a mount", bool(mount) and not cam_led and any(k.endswith("_motion") for k in state["own"])),
