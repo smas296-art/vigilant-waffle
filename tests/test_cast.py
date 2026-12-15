@@ -211,7 +211,6 @@ def test_text_group_sentence_and_semicolons():
 
 
 def test_group_sentence_has_room_for_a_relation_and_a_formation():
-    # (nothing sets them yet: the two last arguments are where they go)
     g = core.group_sentence
     assert g(1, ["the woman", "the man", "the child"], [True] * 3, "old friends") == \
         "The three people shown in <Picture 1>, old friends, keep their appearance and clothing: the woman, the man and the child."
@@ -220,8 +219,156 @@ def test_group_sentence_has_room_for_a_relation_and_a_formation():
     assert g(0, ["a woman", "a man"], [True] * 2, "a couple", "side by side") == "A woman and a man appear together as a couple, side by side."
     assert g(0, ["a woman, smiling", "a man"], [True] * 2, "", "side by side") == "Two people appear together, side by side: a woman, smiling; and a man."
     assert core.intro_groups([1, 2, 3], {2}, lambda j: 1 if j == 1 else None) == [] and core.intro_groups([1, 2, 3], set(), lambda j: None) == [(0, [1, 2, 3])]
-    d = desc(st("i2va", **TRIO))
-    assert "old friends" not in d and "<Picture 1> keep their appearance" in d, d
+
+
+# ---- relations and formations (the stage) ----
+FRIENDS3 = "The three people shown in <Picture 1>, old friends, keep their appearance and clothing: the woman on the left, the man in the center and the child on the right."
+
+
+def warns(s):
+    return [n[2:] for n in run(s)[6].split("\n") if n.startswith('- "')]
+
+
+def test_relation_and_formation_options():
+    cast = core.cfg()["cast"]
+    assert cast["relations"] == ["", "old friends", "strangers", "siblings", "coworkers", "rivals", "neighbours", "a couple", "a parent and child",
+                                 "a teacher and student"]
+    assert cast["formations"] == ["", "side by side", "facing each other", "seated around a table", "walking together", "standing in a line"]
+    assert core.CAST["relations"] == cast["relations"] and core.CAST["formations"] == cast["formations"]
+    assert core.cast_options({}, "relations") == cast["relations"] and core.cast_options({"cast": {"formations": ["", "in a circle"]}}, "formations") == ["", "in a circle"]
+    # who a value is for: (at least, at most or None)
+    need = core.group_need
+    assert need("relation", "a couple") == (2, 2) and need("relation", "an aunt and nephew") == (2, 2) and need("relation", "old friends") == (2, None)
+    assert need("relation", "allies") == (2, None) and need("relation", "acquaintances") == (2, None)  # "a" as a word, not as a letter
+    assert need("formation", "facing each other") == (2, 2) and need("formation", "standing in a line") == (3, 3)
+    assert need("formation", "side by side") == (2, None) and need("formation", "in a circle") == (2, None)  # one a user added
+    fits = core.group_fits
+    assert [fits("relation", "a couple", n) for n in (1, 2, 3)] == [False, True, False]
+    assert [fits("formation", "standing in a line", n) for n in (2, 3, 4)] == [False, True, False]
+    assert [fits("formation", "walking together", n) for n in (1, 2, 3, 4)] == [False, True, True, True]
+
+
+def test_relation_and_formation_in_group_sentences():
+    # the user's main case: three people of one picture
+    d = desc(st("i2va", relation="old friends", **TRIO))
+    assert FRIENDS3 + " The woman walks slowly forward." in d, d
+    d = desc(st("i2va", relation="old friends", formation="seated around a table", **TRIO))
+    assert FRIENDS3.replace(", keep", ", seated around a table, keep") in d, d
+    d = desc(st("i2va", formation="standing in a line", **TRIO))
+    assert "The three people shown in <Picture 1>, standing in a line, keep their appearance and clothing: the woman on the left, " in d, d
+    # two people described in words: "as a couple", then the formation; the colon form takes both before the colon
+    two = join(person(2, identity=M))
+    assert "A woman and a man appear together as a couple, side by side. The woman walks" in desc(st(relation="a couple", formation="side by side", **two))
+    assert "A woman and a man appear together as old friends. The woman walks" in desc(st(relation="old friends", **two))
+    assert "A woman and a man appear together, facing each other. The woman walks" in desc(st(formation="facing each other", **two))
+    d = desc(st(relation="a couple", formation="side by side", **join(two, person(1, position="on the left"), person(2, position="on the right"))))
+    assert "Two people appear together as a couple, side by side: a woman, on the left of the frame; and a man, on the right of the frame. The woman walks" in d, d
+    assert run(st(relation="a couple", formation="side by side", **two))[6] == "No problems found."
+    # people new to the scene in a picture mode, next to someone of the picture
+    d = desc(st("i2va", relation="siblings", **join(person(2, identity=M), person(3, identity=CHILD))))
+    assert "A man and a child appear together as siblings. The woman shown in <Picture 1> walks" in d, d
+    # typed values are trimmed; a value that is not in the list is written as it is
+    assert "appear together as sworn enemies, back to back." in desc(st(relation="  sworn enemies ", formation=" back to back\n", **two))
+    # nothing set: the sentences of before
+    assert "A woman and a man appear together. The woman" in desc(st(relation="", formation="", **two))
+
+
+def test_relation_only_in_the_first_group_sentence():
+    # two groups in one shot (first + last): the relation and the formation go into the first one only
+    four = join(person(1), person(2, identity=M, source="Picture 2"), person(3, identity=CHILD, source="Picture 2"))
+    d = desc(st("fl2va", relation="siblings", **four))
+    assert "The two people shown in <Picture 2>, siblings, keep their appearance and clothing: the man and the child." in d and d.count("siblings") == 1, d
+    # a group in shot 1 and another in shot 2 (an options file with four subject slots): only the first carries them
+    vals = join(person(1), person(2, identity=M), person(3, identity=CHILD), person(4, identity=H + "chef"),
+                {"s1_subj3_here": False, "s1_subj4_here": False, "s2_subj4_action": WALKS, "s1_subj4_action": WALKS})
+    d = with_cfg(lambda c: c["subjects"].update(max_subjects=4), lambda: desc(st(shots=2, relation="rivals", formation="walking together", **vals)))
+    s1, s2 = d.split("[Shot 2]")
+    assert "A woman and a man appear together as rivals, walking together." in s1 and "A child and a chef appear together." in s2, d
+    # the first group comes in shot 2: that is the clip's first group sentence
+    d = desc(st("i2va", shots=2, relation="old friends", **join(TRIO, {"s1_subj2_here": False, "s1_subj3_here": False})))
+    s1, s2 = d.split("[Shot 2]")
+    assert "old friends" not in s1 and "The two people shown in <Picture 1>, old friends, keep their appearance and clothing: the man in the center and the child on the right." in s2, d
+
+
+def test_pair_relation_with_three_people():
+    s = st("i2va", relation="a couple", **TRIO)
+    out = run(s)
+    assert "a couple" not in out[0] and "The three people shown in <Picture 1> keep their appearance and clothing: " in out[0], out[0]
+    msg = '"a couple" is for two people, but 3 appear together, so it is not written.'
+    assert warns(s) == [msg], out[6]
+    run(s, 1)  # not blocking: strict runs
+    assert msg not in run(s, 2)[6] and "a couple" not in run(s, 2)[0]  # checks off: still not written
+    # the formation next to it is still written, and the other way round
+    s = st("i2va", relation="a couple", formation="seated around a table", **TRIO)
+    assert "<Picture 1>, seated around a table, keep" in desc(s) and warns(s) == [msg], run(s)[6]
+    s = st("i2va", relation="old friends", formation="facing each other", **TRIO)
+    assert "<Picture 1>, old friends, keep" in desc(s) and "facing" not in desc(s), desc(s)
+    assert warns(s) == ['"facing each other" is for two people, but 3 appear together, so it is not written.'], run(s)[6]
+    # with two of the three in the first group it fits, and is written
+    s = st("i2va", relation="a couple", **join(TRIO, {"s1_subj3_here": False}))
+    assert "The two people shown in <Picture 1>, a couple, keep their appearance and clothing: the woman on the left and the man in the center." in desc(s), desc(s)
+    assert warns(s) == []
+
+
+def test_formation_limits():
+    two, three = join(person(2, identity=M)), join(person(2, identity=M), person(3, identity=CHILD))
+    s = st(formation="standing in a line", **two)
+    assert "A woman and a man appear together. " in desc(s) and warns(s) == ['"standing in a line" is for three people, but 2 appear together, so it is not written.'], run(s)[6]
+    s = st(formation="standing in a line", **three)
+    assert "A woman, a man and a child appear together, standing in a line." in desc(s) and warns(s) == []
+    s = st(formation="facing each other", **three)
+    assert "appear together. " in desc(s) and warns(s) == ['"facing each other" is for two people, but 3 appear together, so it is not written.']
+    for f in ("side by side", "seated around a table", "walking together", "in a circle"):
+        for cast in (two, three):
+            s = st(formation=f, **cast)
+            assert f"appear together, {f}." in desc(s) and warns(s) == [], (f, desc(s))
+    # the formation only names how they are arranged: it sets nobody's position here (the editor does that, and saves the positions)
+    assert "of the frame" not in desc(st(formation="side by side", **two))
+
+
+def test_relation_with_no_group_warns():
+    # one person; people introduced in different shots; one in each picture: there is no sentence to carry it
+    for s in (st(relation="old friends"), st(shots=2, relation="old friends", **join(person(2, identity=M), {"s1_subj2_here": False})),
+              st("fl2va", relation="old friends", **join(person(2, identity=M, source="Picture 2"))),
+              st(relation="old friends", subj1_identity="")):
+        out = run(s)
+        assert "old friends" not in out[0], out[0]
+        assert warns(s) == ['"old friends" isn\'t written because nobody first appears together with someone else.'], out[6]
+    s = st(shots=2, relation="a couple", formation="side by side", **join(person(2, identity=M), {"s1_subj2_here": False}))
+    assert warns(s) == ['"a couple" isn\'t written because nobody first appears together with someone else.',
+                        '"side by side" isn\'t written because nobody first appears together with someone else.'], run(s)[6]
+    run(s, 1)  # not blocking
+    # the first group is in a shot that is not written: no sentence either
+    s = st(shots=1, relation="rivals", **join(person(2, identity=M), {"s1_subj2_here": False, "s2_subj2_here": True}))
+    assert len(warns(s)) == 1
+    # Full reference has no group sentence at all, and says so
+    s = st("ref2va", relation="old friends", formation="side by side", subj2_identity=M)
+    out = run(s)
+    assert "old friends" not in out[0] and "side by side" not in out[0], out[0]
+    assert warns(s) == ['"old friends" isn\'t written: Full reference names its subjects one by one and has no sentence for people who appear together.',
+                        '"side by side" isn\'t written: Full reference names its subjects one by one and has no sentence for people who appear together.'], out[6]
+    assert warns(st("ref2va", subj2_identity=M)) == [] and warns(st()) == []
+
+
+def test_relation_and_formation_edge_values():
+    two = join(person(2, identity=M))
+    base = run(st(**two))
+    # not text: the default, nothing written, no note (h3_ui drops them, as the editor does)
+    for bad in (5, None, True, ["old friends"], {"a": 1}):
+        assert run(st(relation=bad, formation=bad, **two)) == base, bad
+    up = ui.upgrade_vals({"relation": 5, "formation": None})
+    assert up == {} and ui.upgrade_vals({"relation": "rivals", "formation": "side by side"}) == {"relation": "rivals", "formation": "side by side"}
+    assert run(st(relation="   ", formation="\t", **two)) == base
+    # the earlier wording ignores both
+    assert run(st(wording=None, relation="old friends", formation="side by side", **two)) == run(st(wording=None, **two))
+    # an options file without the two lists (or without "cast"): the same text
+    want = run(st(relation="a couple", formation="side by side", **two))
+    for change in (lambda c: c.pop("cast"), lambda c: c["cast"].pop("relations"), lambda c: c["cast"].update(formations=[])):
+        assert with_cfg(change, lambda: run(st(relation="a couple", formation="side by side", **two))) == want
+    # marked to vary: not drawn
+    s = st(relation="old friends", **two)
+    s["vary"] = ["relation", "formation"]
+    assert run(s)[3] == "(nothing set to random)" and "as old friends" in run(s)[0]
 
 
 def test_group_then_short_names():

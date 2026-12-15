@@ -437,7 +437,11 @@ CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-a
         "accent": ["", "British", "American Southern", "French", "Indian", "Australian", "Scottish"],
         # extras: plurals only, so that each of them agrees with each of the verbs of extras_doing ("commuters hurry past")
         "extras": ["", "a few passers-by", "a handful of people", "dozens of people", "other customers", "commuters", "spectators"],
-        "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"]}
+        "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"],
+        # how the people who first appear together know each other, and how they are arranged (vals "relation", "formation")
+        "relations": ["", "old friends", "strangers", "siblings", "coworkers", "rivals", "neighbours", "a couple", "a parent and child",
+                      "a teacher and student"],
+        "formations": ["", "side by side", "facing each other", "seated around a table", "walking together", "standing in a line"]}
 CAST_FIELDS = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
 HUMAN = "human"
 SHORT_ORDER = ("position", "attire", "hair", "appearance", "age")  # what may tell two of the same kind apart, in this order
@@ -600,6 +604,40 @@ def group_sentence(k, items, humans, relation="", formation=""):
     if any(", " in x for x in items):
         return f"{cap(count)} {noun} appear together{tail}: {listing(items)}."
     return f"{cap(listing(items))} appear together{tail}."
+
+
+# ---- relation and formation: written into the clip's first group sentence, when the group's size fits ----
+PAIR_RE = re.compile(r"an? ", re.I)  # a relation that starts with "a " or "an " names a pair: a couple, a parent and child
+FORMATION_SIZE = {"facing each other": (2, 2), "standing in a line": (3, 3)}  # any other formation: two or more
+
+
+def group_need(kind, value):
+    """-> (at least, at most or None): how many people a relation or a formation is for."""
+    if kind == "relation":
+        return (2, 2) if PAIR_RE.match(value) else (2, None)
+    return FORMATION_SIZE.get(value, (2, None))
+
+
+def group_fits(kind, value, n):
+    lo, hi = group_need(kind, value)
+    return n >= lo and (hi is None or n <= hi)
+
+
+def unwritten_note(kind, value, n=0, ref=False):
+    """Why a relation or a formation is not in the prompt (never left out without a word). n: the size of the clip's first
+    group, 0 when nobody first appears together with someone else; ref: Full reference, which has no group sentence."""
+    if ref:
+        return f'"{value}" isn\'t written: Full reference names its subjects one by one and has no sentence for people who appear together.'
+    if not n:
+        return f'"{value}" isn\'t written because nobody first appears together with someone else.'
+    lo, hi = group_need(kind, value)
+    count = NUM_WORDS[lo - 2] if 2 <= lo < len(NUM_WORDS) + 2 else str(lo)
+    return f'"{value}" is for {count}{"" if lo == hi else " or more"} people, but {n} appear together, so it is not written.'
+
+
+def group_words(kw):
+    """-> [("relation", value), ("formation", value)] as set, trimmed; '' when not set or not text."""
+    return [(k, trim(kw.get(k)) if isinstance(kw.get(k), str) else "") for k in ("relation", "formation")]
 
 
 def extras_doing_default(c):
@@ -1196,6 +1234,7 @@ class H3PromptBuilder:
 
         # ---- shots ----
         shots, last_cut, introduced, voiced, fresh = [], 0.0, set(), set(), set()
+        grouped = False  # the clip's first group sentence is written: it carries the relation and the formation
         checking = level != CHECKS[2]
         nums = speaker_numbers(kw, shot_count, slots, checking) if W >= 2 else {}
         for i in range(1, shot_count + 1):
@@ -1224,8 +1263,14 @@ class H3PromptBuilder:
                     for j in members:
                         pos = pos_of(j)
                         items.append(pic_item(kw, j, slots)[0] if k else full2(kw, j) + (f", {pos} of the frame" if pos else ""))
-                    # (a relation and a formation go into the clip's first group sentence: the last two arguments)
-                    subs.append(group_sentence(k, items, [is_human(kw, j) for j in members], "", ""))
+                    words = []  # the relation and the formation: in the clip's first group sentence, when its size fits
+                    for kind, x in ([] if grouped else group_words(kw)):
+                        ok = not x or group_fits(kind, x, len(members))
+                        words.append(x if ok else "")
+                        if not ok and checking:
+                            notes.append((False, unwritten_note(kind, x, len(members))))
+                    grouped = True
+                    subs.append(group_sentence(k, items, [is_human(kw, j) for j in members], *words))
                     introduced.update(members)
                     if k:
                         fresh.update(members)
@@ -1347,6 +1392,9 @@ class H3PromptBuilder:
                     parts.append(cap(f"{who} {verb}{', ' if ref else ': '}{tag}"))
             parts.append(tail)
             shots.append(f"[Shot {i}] " + " ".join(x for x in parts if x))
+
+        if W >= 2 and not grouped and checking:  # never left out without a word
+            notes += [(False, unwritten_note(kind, x, 0, ref)) for kind, x in group_words(kw) if x]
 
         # ---- audio ----
         if kw.get("silent_clip"):
