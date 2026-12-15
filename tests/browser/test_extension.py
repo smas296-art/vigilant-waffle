@@ -1,6 +1,7 @@
 """js/h3_builder.js inside a stand-in ComfyUI (tests/browser/fake_comfy) that lays files out the way ComfyUI
 serves them: /scripts/app.js, /scripts/api.js, /extensions/h3pb/{h3_builder.js,builder.html}.
 Needs Playwright:  python tests/browser/test_extension.py"""
+import base64
 import importlib
 import json
 import os
@@ -1096,6 +1097,59 @@ def test_save_after_undo_reaches_the_live_node(page, base):
     close_editor(page, fr)
 
 
+
+
+PNG_1PX = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+PEOPLE = dict(NEW, ui=dict(NEW["ui"], mode="i2va"), vals=dict(NEW["vals"], subj1_identity="human \u00b7 woman", subj2_identity="human \u00b7 man", subj2_source="Picture 1"))
+STAGE_IMG = "(()=>{const e=$('stageImg');return e?e.getAttribute('src'):null})()"
+
+
+def test_stage_backdrop_from_graph(page, base):
+    """The stage of an image mode shows the picture of the Load Image node that feeds the H3 node's first frame, at the
+    address ComfyUI serves it; a loader that hands nothing on gives no backdrop; the file name never becomes markup."""
+    asked = []
+    page.route("**/api/view?**", lambda r: (asked.append(r.request.url), r.fulfill(status=200, content_type="image/png", body=PNG_1PX)))
+    workflow(page, base, PEOPLE)
+    page.evaluate("w.h3b=make.h3Image(); link(n,'prompt',w.h3b,'prompt'); link(w.pic1,'IMAGE',w.h3b,'first_frame')")
+    g = page.evaluate(READ)
+    first = [h["inputs"]["first_frame"] for h in g["h3"] if "first_frame" in h["inputs"]]
+    assert [x["preview"] for x in first] == ["/api/view?filename=one.png&type=input&subfolder="], g["h3"]
+    fr = open_editor(page)
+    fr.click("#tabs button[data-t=subjects]")
+    assert fr.evaluate(STAGE_IMG) is None or fr.evaluate("$('stageCard').open") is False
+    fr.click("#stageCard summary")
+    fr.wait_for_function("$('stageImg')&&$('stageImg').naturalWidth>0")
+    assert fr.evaluate(STAGE_IMG) == "/api/view?filename=one.png&type=input&subfolder="
+    assert fr.evaluate("$('stageImg').getClientRects().length>0&&$('stage').classList.contains('pic')") is True
+    assert any(u.endswith("/api/view?filename=one.png&type=input&subfolder=") for u in asked), asked
+    assert fr.evaluate("[1,2].map(j=>!!$('stTok'+j))") == [True, True]
+    close_editor(page, fr)
+    # a picture in a subfolder, with ComfyUI's "[input]" mark
+    page.evaluate("w.pic1.widget('image').value='shots/day 1/one.png [input]'")
+    fr = open_editor(page)
+    fr.click("#tabs button[data-t=subjects]")
+    fr.click("#stageCard summary")
+    fr.wait_for_function("$('stageImg')&&$('stageImg').naturalWidth>0")
+    assert fr.evaluate(STAGE_IMG) == "/api/view?filename=one.png&type=input&subfolder=shots%2Fday%201"
+    close_editor(page, fr)
+    # a hostile file name stays an address
+    page.evaluate(f"w.pic1.widget('image').value={json.dumps(EVIL + '.png')}")
+    fr = open_editor(page)
+    fr.click("#tabs button[data-t=subjects]")
+    fr.click("#stageCard summary")
+    fr.wait_for_function("$('stageImg')&&$('stageImg').naturalWidth>0")
+    src = fr.evaluate(STAGE_IMG)
+    assert src.startswith("/api/view?filename=") and "%3Cimg" in src and not set("<>\"' ") & set(src), src
+    assert fr.evaluate("document.querySelectorAll('img').length") == 1 and fr.evaluate("document.querySelectorAll('#panels script').length") == 0
+    assert page.evaluate("window.pwned") is None and fr.evaluate("window.pwned") is None
+    close_editor(page, fr)
+    # a bypassed loader hands the H3 node nothing: no backdrop
+    page.evaluate("w.pic1.widget('image').value='one.png'; w.pic1.mode=4")
+    fr = open_editor(page)
+    fr.click("#tabs button[data-t=subjects]")
+    fr.click("#stageCard summary")
+    assert fr.evaluate(STAGE_IMG) is None and fr.evaluate("$('stage').classList.contains('pic')") is False
+    assert fr.evaluate("[1,2].map(j=>!!$('stTok'+j))") == [True, True]  # the plain stage
 
 
 if __name__ == "__main__":

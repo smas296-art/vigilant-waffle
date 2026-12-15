@@ -337,6 +337,8 @@
     "marks": ["", "round glasses", "a scar on the left cheek", "freckles", "a tattoo on the forearm", "a silver necklace"],
     "accent": ["", "British", "American Southern", "French", "Indian", "Australian", "Scottish"],
     "extras": ["", "a few passers-by", "a handful of people", "dozens of people", "other customers", "commuters", "spectators"],
-    "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"]
+    "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"],
+    "relations": ["", "old friends", "strangers", "siblings", "coworkers", "rivals", "neighbours", "a couple", "a parent and child", "a teacher and student"],
+    "formations": ["", "side by side", "facing each other", "seated around a table", "walking together", "standing in a line"]
   }
 }

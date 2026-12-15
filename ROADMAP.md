@@ -2,8 +2,8 @@
 
 Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
 
-The stable version is on `main`. The redesign lives on the `redesign` branch: 13 of its 18 tasks are built, reviewed
-and passing every test. Work is **paused** after Task 13 (15 December 2026). Nothing from `redesign` is on `main` yet.
+The stable version is on `main`. The redesign lives on the `redesign` branch: 14 of its 18 tasks are built and passing
+every test (Task 14 is built and awaits its review). Work is **paused** after Task 14 (15 December 2026). Nothing from `redesign` is on `main` yet.
 
 ## Why a redesign
 
@@ -31,12 +31,12 @@ Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.
 | 11 | Wiring card | Shows how the builder is plugged into the H3 node, flags problems, one-click fixes (one Ctrl+Z, never replaces your links) |
 | 12 | Cast strip | Subjects becomes "Cast & stage": a coloured card per person, one editor with chips, no dropdowns |
 | 13 | Cast wording | Age, build, hair, mood, colours, marks, accent; a group sentence for people who appear together; background extras |
+| 14 | Stage, relations and formations | A small stage for placing people (the input picture behind it in image modes); "old friends", "a couple"; "side by side"; what cannot be written is marked and warned, never dropped |
 
 ## To do
 
 | # | Task | Status |
 |---|---|---|
-| 14 | Stage, relations and formations: place people on a small stage; "old friends", "a couple"; nothing silently dropped | Started. Python side only, parked on `redesign-task14-wip` (unreviewed, parity test fails there) |
 | 15 | Batch dice for the new cast fields, with identical combination counts in the editor and the node | Not started |
 | 16 | Saved-character library: ComfyUI user data, browser storage stand-alone, Export and Import | Not started |
 | 17 | Full reference layout: one definition per line, retention lines with shot notes | Not started |
@@ -103,5 +103,5 @@ The browser suites accept test names as arguments to run just those.
 
 ## Getting to `main`
 
-`redesign` merges once Tasks 14 to 18 are done, the final review has passed, and the real-ComfyUI checks above have
+`redesign` merges once Tasks 15 to 18 are done, the final review has passed, and the real-ComfyUI checks above have
 been confirmed.

@@ -28,7 +28,8 @@ OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
 NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
-                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads ")
+                     r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads "
+                     r"|^\"[^\"]+\" (is for (two|three)( or more)? people, but \d appear together, so it is not written\.$|isn't written)")
 CUT_RE = re.compile(r"At (\d\d):(\d\d\.\d{3}), the camera cuts to")
 # hand-set cuts for shots 2..5, as the editor saves them: spread out, bunched at the end, even spacing (nothing saved),
 # uneven, bunched at the start, and out of order (which both sides must put in order the same way)
@@ -95,6 +96,22 @@ COAT, RAIN = "human" + SEP + "in a long red wool coat", "human" + SEP + "in a ye
 CAST_OPTS = {a: [o for o in core.cast_options(core.cfg(), a) if o] for a in core.CAST}
 VISUAL = ("age", "build", "hair", "marks", "palette", "mood")
 PHRASE = {"age": "{}", "build": "{}", "hair": "with {}", "marks": "with {}", "palette": "dressed in {}"}
+# Relations and formations. Full reference cases take them in turn (the first of each list is "not set"; none is ever written
+# there). Every other case has its own pair, GROUP_PLAN: case -> (relation, formation, whether subjects 2 and 3 stay out of
+# shot 1). So they meet groups of two and of three, in a picture and in words, where they fit the people who first appear
+# together and where they do not (a pair with three, "facing each other" with three, a line of three with two); with subjects
+# 2 and 3 out of shot 1, one person at a time (nobody together: nothing can be written), or a first group in shot 2.
+RELS, FORMS = [""] + CAST_OPTS["relations"], [""] + CAST_OPTS["formations"]
+GROUP_PLAN = {1: ("old friends", "facing each other", False), 2: ("siblings", "seated around a table", True), 5: ("rivals", "side by side", False),
+              7: ("old friends", "side by side", True), 10: ("rivals", "seated around a table", True), 11: ("", "standing in a line", False),
+              13: ("a couple", "facing each other", False), 17: ("neighbours", "side by side", False), 22: ("a parent and child", "", False),
+              23: ("siblings", "facing each other", False), 25: ("old friends", "seated around a table", False), 26: ("strangers", "standing in a line", False),
+              31: ("a couple", "walking together", False), 35: ("a parent and child", "seated around a table", False), 37: ("a teacher and student", "", False),
+              38: ("a couple", "walking together", True), 41: ("a couple", "standing in a line", False), 43: ("", "standing in a line", False),
+              46: ("neighbours", "side by side", True), 47: ("a teacher and student", "standing in a line", False), 50: ("strangers", "walking together", True),
+              53: ("", "", False), 55: ("coworkers", "facing each other", False), 58: ("a couple", "facing each other", True)}
+assert all(r in RELS and f in FORMS for r, f, _ in GROUP_PLAN.values())
+GROUP_TAIL = r"(?: as [^.:;,]+)?(?:, [^.:;]+)?"  # what a relation and a formation add to "appear together"
 TOLD_APART = [{"subj1_attire": COAT, "subj2_attire": RAIN},
               {"subj1_attire": COAT, "subj2_attire": COAT, "subj1_hair": "grey hair", "subj2_hair": "braided hair"},
               {"subj1_attire": "", "subj2_attire": "", "subj1_hair": "", "subj2_hair": "", "subj1_appearance": "human" + SEP + "tall", "subj2_appearance": "human" + SEP + "petite"},
@@ -117,6 +134,7 @@ def cast_case(t):
     vals.update(extras_who="", extras_doing=CAST_OPTS["extras_doing"][t % 4], extras_pic=False)
     if t % 3 == 2:
         vals.update(extras_who=CAST_OPTS["extras"][t % 6], extras_pic=t % 6 == 5)
+    vals.update(relation=RELS[t % len(RELS)], formation=FORMS[(t // 3) % len(FORMS)])
     if mode != "ref2va":
         same = [x for x in range(N) if mode_of(x) == mode]
         m, which = same.index(t) % 6, core.MODES.index(mode)
@@ -126,6 +144,7 @@ def cast_case(t):
         if mode == "fl2va" and m in (0, 2):  # first + last: these casts are in the last frame
             src = ("Picture 2",) * 3
         vals.update({f"subj{j}_source": x for j, x in enumerate(src, 1)})
+        vals.update(relation=GROUP_PLAN[t][0], formation=GROUP_PLAN[t][1])
         if m in (1, 4):
             vals.update(subj1_position="(none)", subj2_position="(none)", subj3_position="(none)")
         if m == 1:
@@ -146,6 +165,8 @@ def cast_case(t):
     for i in range(1, 6):
         for j in (1, 2, 3):
             vals[f"s{i}_subj{j}_here"] = (i == 1 and ids is not None) or (i + j + te) % 4 != 0
+    if ids is not None and GROUP_PLAN[t][2]:
+        vals.update(s1_subj2_here=False, s1_subj3_here=False)
     return {"ids": ids, "vals": vals}
 
 
@@ -228,7 +249,7 @@ def setup_js(t):
       {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
       /* the look and the chips. Everything set so far is the user's, the chips too; then the look and the chips of this case
          take over what they govern. Where the look sets the chips, they are not the user's. */
-      own=new Set(govIds().concat(CHIPS));
+      own=new Set(govIds().concat(CHIPS,[1,2,3].map(j=>'subj'+j+'_position')));  // (the places are the user's: no formation moves them)
       const [mount,coverage,tempo]={json.dumps(chips_of(t))};
       $('look').value={json.dumps(look_of(t))};$('lookDice').checked=true;
       $('mount').value=mount;$('coverage').value=coverage;$('tempo').value=tempo;
@@ -297,6 +318,19 @@ def test_cast_functions_match_the_node(page, base):
     assert "The two figures shown in <Picture 2> keep their appearance: the woman and the stray dog on the left." in seen
     assert "The woman and the stray dog on the left appear together as a couple, seated around a table." in seen
     assert "Five people appear together: the woman, the stray dog on the left, p, q and r." not in seen and len(seen) > 150, len(seen)
+    # who a relation or a formation is for, and the note when it is not written
+    values = ["old friends", "a couple", "A couple", "an aunt and nephew", "An odd pair", "allies", "acquaintances", "a", "an", "a  pair", "strangers",
+              "facing each other", "standing in a line", "side by side", "in a circle", "", "toString", "constructor", "__proto__"]
+    for kind in ("relation", "formation"):
+        for x in values:
+            assert fr.evaluate("a=>groupNeed(...a)", [kind, x]) == list(core.group_need(kind, x)), (kind, x)
+            for n in range(0, 6):
+                assert fr.evaluate("a=>groupFits(...a)", [kind, x, n]) == core.group_fits(kind, x, n), (kind, x, n)
+                for isref in (False, True):
+                    assert fr.evaluate("a=>unwrittenNote(...a)", [kind, x, n, isref]) == core.unwritten_note(kind, x, n, isref), (kind, x, n, isref)
+    assert fr.evaluate("[PAIR_RE.source,PAIR_RE.flags,FORMATION_SIZE]") == ["^an? ", "i", {k: list(x) for k, x in core.FORMATION_SIZE.items()}]
+    assert core.PAIR_RE.pattern == "an? " and core.PAIR_RE.flags & re.I
+    assert fr.evaluate("CAST") == core.CAST
     many = fr.evaluate("groupSentence(0,Array(11).fill('a, b'),Array(11).fill(true))")  # past the number words
     assert many == core.group_sentence(0, ["a, b"] * 11, [True] * 11) and many.startswith("11 people appear together: a, b; a, b; "), many
     # who first appears together: by picture, in the order of each group's first member
@@ -552,17 +586,17 @@ def test_preview_equals_queued_prompt(page, base):
                     continue
                 assert (PHRASE[a].format(x) if a != "age" and a != "build" else " " + x + " ") not in desc, (t, j, a, x, desc)
                 kept_out = True
-        picgroup = re.findall(r"The (two|three) (people|figures) shown in <Picture (\d)> keep their appearance(?: and clothing)?: ", desc)
+        picgroup = re.findall(r"The (two|three) (people|figures) shown in <Picture (\d)>(?:, [^:.]+,)? keep their appearance(?: and clothing)?: ", desc)
         fresh = any(core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + ", " in desc or core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + " " in desc
                     for j in tied if core.live2(vals, j)) and bool(picgroup)
         for what, there in (("a group sentence for two people of a picture", any(g[0] == "two" for g in picgroup)),
                             ("a group sentence for three people of a picture", any(g[0] == "three" for g in picgroup)),
                             ("a group in the second picture", any(g[2] == "2" for g in picgroup)),
                             ("a group with someone who is not a person", bool(re.search(r"(The|Two|Three|two|three) figures (shown in|appear together)", desc))
-                             or (" appear together." in desc and not isref and len([j for j in inshot if not human[j]]) > 0 and bool(re.search(r"[A-Z][^.:]* and an? [^.:]* appear together\.", desc)))),
-                            ("a group sentence for people described in words", bool(re.search(r"[A-Z][^.:;]* and [^.:;]* appear together\.", desc))),
-                            ("a group sentence with semicolons", bool(re.search(r"(Two|Three) (people|figures) appear together: [^.]*; and ", desc))),
-                            ("three described in words together", bool(re.search(r"Three (people|figures) appear together: |[A-Z][^.:;]*, [^.:;]* and [^.:;]* appear together\.", desc))),
+                             or (" appear together" in desc and not isref and len([j for j in inshot if not human[j]]) > 0 and bool(re.search(r"[A-Z][^.:]* and an? [^.:]* appear together" + GROUP_TAIL + r"\.", desc)))),
+                            ("a group sentence for people described in words", bool(re.search(r"[A-Z][^.:;]* and [^.:;]* appear together" + GROUP_TAIL + r"\.", desc))),
+                            ("a group sentence with semicolons", bool(re.search(r"(Two|Three) (people|figures) appear together" + GROUP_TAIL + r": [^.]*; and ", desc))),
+                            ("three described in words together", bool(re.search(r"Three (people|figures) appear together" + GROUP_TAIL + r": |[A-Z][^.:;]*, [^.:;]* and [^.:;]* appear together" + GROUP_TAIL + r"\.", desc))),
                             ("a group of the picture and someone new", bool(picgroup) and len(tied) < len(inshot)),
                             ("someone of the picture alone and a group in words", not picgroup and bool(tied) and " appear together" in desc),
                             ("the first own sentence after a picture's group adds expression, mood or prop", fresh),
@@ -583,6 +617,38 @@ def test_preview_equals_queued_prompt(page, base):
                             ("extras from the picture", bool(re.search(r"In the background, the (other )?people shown in <Picture \d> ", desc))),
                             ("extras in Full reference", isref and "In the background, " in desc),
                             ("the picture switch for extras where there is no picture", vals["extras_pic"] and mode not in core.FRAME_PICS and "people shown in" not in desc)):
+            seen[what] = seen.get(what, 0) + bool(there)
+        # the relation and the formation: in the clip's first group sentence when its size fits, else a note, never neither
+        rel, form, stage = vals["relation"], vals["formation"], fr.evaluate("last.stage")
+        gn, wrote = stage["n"], {}
+        for kind, x in (("relation", rel), ("formation", form)):
+            noted = [w for w in warns if w.startswith(f'"{x}" is')]
+            wrote[kind] = bool(x) and bool(re.search(r"(shown in <Picture \d>,[^:]* |appear together[^.:]* )" + re.escape(x) + r"[,.:]", desc))
+            assert len(noted) + wrote[kind] == bool(x), (t, kind, x, noted, desc)
+            assert stage["notes"][kind] == (noted[0] if noted else ""), (t, stage)
+            assert not wrote[kind] or (core.group_fits(kind, x, gn) and not isref), (t, kind, x, gn)
+        assert gn in (0, 2, 3) and (not isref or gn == 0), (t, stage)
+        pair = bool(core.PAIR_RE.match(rel))
+        for what, there in (("a relation for two", wrote["relation"] and gn == 2), ("a relation for three", wrote["relation"] and gn == 3),
+                            ("a relation for the people of a picture", wrote["relation"] and bool(re.search(r"The (two|three) \w+ shown in <Picture \d>, " + re.escape(rel) + ",", desc))),
+                            ("a relation for people described in words", wrote["relation"] and f" appear together as {rel}" in desc),
+                            ("a pair relation, written for two", wrote["relation"] and pair and gn == 2),
+                            ("a formation for two", wrote["formation"] and gn == 2), ("a formation for three", wrote["formation"] and gn == 3),
+                            ("a formation for the people of a picture", wrote["formation"] and bool(re.search(r"shown in <Picture \d>,( [^:,]+,)? " + re.escape(form) + ", keep", desc))),
+                            ("a formation for people described in words", wrote["formation"] and bool(re.search(" appear together( as [^.:;,]+)?, " + re.escape(form) + "[.:]", desc))),
+                            ("a relation and a formation in one sentence", wrote["relation"] and wrote["formation"] and (f", {rel}, {form}, keep" in desc or f" appear together as {rel}, {form}" in desc)),
+                            ("a relation or a formation before the colon", bool(re.search(r"(Two|Three) (people|figures) appear together( as [^.:;,]+|, [^.:;]+| as [^.:;,]+, [^.:;]+): ", desc))),
+                            ("a group sentence with neither, though one is set", gn > 0 and bool(rel or form) and not wrote["relation"] and not wrote["formation"]),
+                            ("a group sentence in a later shot that carries them", stage["shot"] > 1 and (wrote["relation"] or wrote["formation"])),
+                            ("a pair relation with three people, not written", pair and gn == 3 and f'"{rel}" is for two people, but 3 appear together, so it is not written.' in warns),
+                            ("a formation for two with three people, not written", form == "facing each other" and '"facing each other" is for two people, but 3 appear together, so it is not written.' in warns),
+                            ("a formation for three with two people, not written", form == "standing in a line" and '"standing in a line" is for three people, but 2 appear together, so it is not written.' in warns),
+                            ("a relation with nobody together, not written", not isref and f'"{rel}" isn\'t written because nobody first appears together with someone else.' in warns),
+                            ("a formation with nobody together, not written", not isref and f'"{form}" isn\'t written because nobody first appears together with someone else.' in warns),
+                            ("a relation in Full reference, not written", isref and any(w.startswith(f'"{rel}" isn\'t written: Full reference') for w in warns)),
+                            ("a formation in Full reference, not written", isref and any(w.startswith(f'"{form}" isn\'t written: Full reference') for w in warns)),
+                            ("one written and the other not", wrote["relation"] != wrote["formation"] and bool(rel) and bool(form)),
+                            ("neither set", not rel and not form)):
             seen[what] = seen.get(what, 0) + bool(there)
         assert ("In the background, " in desc) == bool(vals["extras_who"] or (vals["extras_pic"] and mode in core.FRAME_PICS)), (t, desc)
         for j in slots:  # an accent is a person's

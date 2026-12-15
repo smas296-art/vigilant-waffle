@@ -168,6 +168,35 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .more summary:hover{color:var(--fg)}
 .more .cf:first-of-type{border-top:0}
 .castopt{padding:0 4px}
+/* the stage: a small frame with a zone per position and a tray for "(none)"; a token per person, in their colour */
+.card.stagec{padding-top:8px;padding-bottom:8px;margin-bottom:12px}
+.card.stagec summary{margin-bottom:0;color:var(--fg)}
+.card.stagec.nw summary span{color:var(--warn)}
+.stagew{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:8px 16px;align-items:start;padding:8px 0 10px}
+@media (max-width:560px){.stagew{grid-template-columns:minmax(0,1fr)}}
+.stage{display:grid;gap:6px;min-width:0}
+.stf{position:relative;aspect-ratio:16/9;border:1px solid var(--bd);border-radius:11px;background:var(--soft);overflow:hidden;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:1fr 1.5fr 1fr;grid-template-areas:"b b b" "l c r" "f f f"}
+.stf>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
+.sz{position:relative;min-width:0;min-height:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;align-content:center;padding:13px 4px 3px;cursor:pointer;border:1px dashed transparent;transition:background .15s,border-color .15s}
+.stf .sz{border-color:color-mix(in srgb,var(--mut) 28%,transparent)}
+.sz.zb{grid-area:b}.sz.zl{grid-area:l}.sz.zc{grid-area:c}.sz.zr{grid-area:r}.sz.zf{grid-area:f}
+.sz:hover,.sz.hov{background:var(--acc2);border-color:var(--acc)}
+.szl{position:absolute;top:2px;left:6px;font:600 9.5px var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--mut);pointer-events:none;white-space:nowrap}
+.stage.pic .stf .szl{color:#fff;text-shadow:0 0 3px #000,0 0 2px #000}
+.stage.pic .stf .sz{border-color:rgba(255,255,255,.55)}
+.stage.pic .stf .sz:hover,.stage.pic .stf .sz.hov{background:rgba(255,255,255,.22);border-color:#fff}
+.sz.zn{border:1px dashed var(--bd);border-radius:10px;min-height:38px;justify-content:flex-start;padding:4px 8px 4px 88px}
+.sz.zn .szl{top:50%;transform:translateY(-50%);left:10px}
+.tok{position:relative;z-index:1;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:var(--pc);color:#fff;font:700 12px var(--font);display:grid;place-items:center;padding:0;cursor:grab;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.35);user-select:none;-webkit-user-select:none}
+.tok.on{box-shadow:0 0 0 2px var(--pc),0 1px 4px rgba(0,0,0,.35)}
+.tok:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+.tok.drag{cursor:grabbing;pointer-events:none;z-index:5;opacity:.9}
+.stside{min-width:0;display:grid;gap:7px;align-content:start}
+.stside .hint{margin:0}
+.stwarn{font-size:12.5px;color:var(--warn);background:var(--warnbg);border-radius:10px;padding:7px 10px;line-height:1.45;display:grid;gap:3px}
+/* a relation or a formation that is picked but not written: in sight, and marked in words, not by colour alone */
+.chip.nw,.chip.nw.on{border-style:dashed;border-color:var(--warn);color:var(--warn);background:var(--warnbg);box-shadow:none}
+.chip.nw::after{content:" \00b7  not written";font-weight:400}
 .card.extras{padding-top:8px;padding-bottom:8px;margin-bottom:8px}
 .card.extras summary{margin-bottom:0;color:var(--fg)}
 .xpic{padding:4px 0 8px}
@@ -969,6 +998,26 @@ const DEF={
       "watch quietly",
       "talk among themselves",
       "hurry past"
+    ],
+    "relations": [
+      "",
+      "old friends",
+      "strangers",
+      "siblings",
+      "coworkers",
+      "rivals",
+      "neighbours",
+      "a couple",
+      "a parent and child",
+      "a teacher and student"
+    ],
+    "formations": [
+      "",
+      "side by side",
+      "facing each other",
+      "seated around a table",
+      "walking together",
+      "standing in a line"
     ]
   }
 };
@@ -1451,7 +1500,10 @@ const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged
   marks:["","round glasses","a scar on the left cheek","freckles","a tattoo on the forearm","a silver necklace"],
   accent:["","British","American Southern","French","Indian","Australian","Scottish"],
   extras:["","a few passers-by","a handful of people","dozens of people","other customers","commuters","spectators"],
-  extras_doing:["go about their business","watch quietly","talk among themselves","hurry past"]};
+  extras_doing:["go about their business","watch quietly","talk among themselves","hurry past"],
+  /* how the people who first appear together know each other, and how they are arranged (vals "relation", "formation") */
+  relations:["","old friends","strangers","siblings","coworkers","rivals","neighbours","a couple","a parent and child","a teacher and student"],
+  formations:["","side by side","facing each other","seated around a table","walking together","standing in a line"]};
 const CAST_FIELDS=["age","build","hair","mood","palette","marks","accent"],HUMAN="human";  // subj{j}_*: people only
 const SHORT_ORDER=["position","attire","hair","appearance","age"];  // what may tell two of the same kind apart, in this order
 const NUM_WORDS=["two","three","four","five","six","seven","eight","nine"];
@@ -1525,6 +1577,22 @@ function groupSentence(k,items,humans,relation="",formation=""){
   const tail=(relation?` as ${relation}`:"")+(formation?`, ${formation}`:"");
   if(items.some(x=>x.includes(", ")))return`${cap(count)} ${noun} appear together${tail}: ${listing(items)}.`;
   return`${cap(listing(items))} appear together${tail}.`}
+/* ---- relation and formation: written into the clip's first group sentence, when the group's size fits
+   (h3_core: PAIR_RE, FORMATION_SIZE, group_need, group_fits, unwritten_note, group_words) ---- */
+const PAIR_RE=/^an? /i;  // a relation that starts with "a " or "an " names a pair: a couple, a parent and child
+const FORMATION_SIZE={"facing each other":[2,2],"standing in a line":[3,3]};  // any other formation: two or more
+/* -> [at least, at most or null]: how many people a relation or a formation is for */
+const groupNeed=(kind,value)=>kind==="relation"?(PAIR_RE.test(value)?[2,2]:[2,null]):has(FORMATION_SIZE,value)?FORMATION_SIZE[value]:[2,null];
+const groupFits=(kind,value,n)=>{const[lo,hi]=groupNeed(kind,value);return n>=lo&&(hi===null||n<=hi)};
+/* Why a relation or a formation is not in the prompt (never left out without a word). n: the size of the clip's first group, 0
+   when nobody first appears together with someone else; ref: Full reference, which has no group sentence. */
+function unwrittenNote(kind,value,n=0,ref=false){
+  if(ref)return`"${value}" isn't written: Full reference names its subjects one by one and has no sentence for people who appear together.`;
+  if(!n)return`"${value}" isn't written because nobody first appears together with someone else.`;
+  const[lo,hi]=groupNeed(kind,value),count=lo>=2&&lo<NUM_WORDS.length+2?NUM_WORDS[lo-2]:String(lo);
+  return`"${value}" is for ${count}${lo===hi?"":" or more"} people, but ${n} appear together, so it is not written.`}
+/* -> [["relation", value], ["formation", value]] as set, trimmed */
+const groupWords=()=>["relation","formation"].map(k=>[k,trim(v(k))]);
 const extrasDoingDefault=()=>castOpts("extras_doing").find(o=>trim(o))||CAST.extras_doing[0];
 /* Background people, who get no label and no speaker number: the sentence for shot `shot`, "" when it has none. pic: the mode's
    first input picture or 0; others: someone of the cast is in that picture; picShot: the shot that picture belongs to (1, or the
@@ -1552,7 +1620,7 @@ function linesOf(j,shots=ui.shots){const out=[],all=range(cfg.subjects.max_subje
   return out}
 /* who has a card: an identity, a card opened with Add, or lines that still name the slot (so they are never out of sight) */
 function castSlots(){return range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)||castOpen.has(j)||linesOf(j).length)}
-function resetPerson(j){for(const id of personIds(j)){const e=$(id);if(e.type==="checkbox")e.checked=FRESH[id];else e.value=FRESH[id];locks.delete(id);own.delete(id);held.delete(id);stale.delete(id)}filterSubj(j)}
+function resetPerson(j){for(const id of personIds(j)){const e=$(id);if(e.type==="checkbox")e.checked=FRESH[id];else e.value=FRESH[id];locks.delete(id);own.delete(id);held.delete(id);stale.delete(id);if(placed&&has(placed,id))placed[id]=FRESH[id]}filterSubj(j)}
 const castFocus=id=>{const e=$(id);if(e)e.focus()};
 function pickPerson(j){ui.person=j;render();castFocus("castPick"+j)}
 /* Take slot j out of every line and every "toward", in every shot, used or not: [lines of their own that now have no speaker,
@@ -1570,10 +1638,12 @@ function addPerson(){const cards=castSlots(),j=range(cfg.subjects.max_subjects).
   commit();detachPerson(j);resetPerson(j);castOpen.add(j);ui.person=j;paintLocks();render();castFocus("castPick"+j)}
 function clearPerson(j){commit();const n=linesOf(j).length;resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);
   toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:""),"reset",n?4200:0)}
-function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j);
+function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j),was=groupWords().filter(([kind,x])=>x&&last&&last.stage&&!last.stage.notes[kind]);
   resetPerson(j);castOpen.delete(j);const left=castSlots();ui.person=left.filter(x=>x>j)[0]||left[left.length-1]||1;paintLocks();render();castFocus("castPick"+ui.person);
+  const lost=was.filter(([kind])=>last.stage.notes[kind]).map(p=>p[1]);  // a relation or a formation the smaller cast cannot carry: kept, marked, and said here
   toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:"")
-    +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:""),"trash",solo||joint||aimed?5200:0)}
+    +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:"")
+    +lost.map(x=>` \u00b7 "${x}" is no longer written`).join(""),"trash",solo||joint||aimed||lost.length?5200:0)}
 /* A select as a row of chips: one button per option on offer; the pressed one is the value. Pressing it again takes the value off
    where the field has a "none". The click goes through the select's own change handler, like a pick in the dropdown did. */
 function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(new Event("change"));
@@ -1581,10 +1651,11 @@ function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(n
 function paintChips(id,o={}){const s=$(id),box=$("ch_"+id);if(!s||!box)return 0;
   const none=[...s.options].find(x=>x.value===""||x.value==="(none)"),
     list=[...s.options].filter(x=>x!==none&&!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled)&&(!o.keep||o.keep(x))),
-    groups=new Set(list.map(x=>x.parentElement.tagName==="OPTGROUP"?x.parentElement.label:"")),key=JSON.stringify([list.map(x=>x.value),s.value,groups.size]);
+    groups=new Set(list.map(x=>x.parentElement.tagName==="OPTGROUP"?x.parentElement.label:"")),flag=x=>!!o.flag&&!!o.flag(x),
+    key=JSON.stringify([list.map(x=>[x.value,flag(x)]),s.value,groups.size,o.why||""]);
   if(box.dataset.key!==key){box.dataset.key=key;  // repainted only when something changed, so the keyboard focus stays where it is
-    box.replaceChildren(...list.map(x=>{const on=x.value===s.value;
-      return h("button",{type:"button",class:"chip"+(on?" on":""),"aria-pressed":String(on),data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}))}
+    box.replaceChildren(...list.map(x=>{const on=x.value===s.value,nw=flag(x);  // nw: picked, but not written (o.why says why)
+      return h("button",{type:"button",class:"chip"+(on?" on":"")+(nw?" nw":""),"aria-pressed":String(on),"aria-label":nw?`${x.textContent}, not written`:null,title:nw?o.why:null,data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}))}
   return list.length}
 /* Where a subject comes from. A picture mode: one chip per frame picture, lit by the prompt's own rule (compose's inPic), and "New
    to the scene"; Subject 1 is always in a picture there. Full reference: what is plugged in, and "Described in words". */
@@ -1633,6 +1704,101 @@ function paintExtras(){const fp=FRAME_PICS[ui.mode]||[],pic=fp.length>0&&v("extr
   $("extrasCard").hidden=!fp.length&&!n;
   $("extrasHint").textContent=`People behind the cast: one sentence in ${pic&&ui.mode==="l2va"?"the last shot, where <Picture 1> is the final frame":"Shot 1"}. They get no card, no label and no speaker number.`;
   const who=pic?"the other people in the picture":trim(v("extras_who"));$("extrasSum").textContent=who?`\u00b7 ${who} ${trim(v("extras_doing"))}`:""}
+/* ---------- the stage: where people are, and the formation that can place them ----------
+   The stage is another view of each person's position field: a zone per position, a tray for "(none)", a token per person. It
+   invents no place the prompt cannot say. A formation that has places (FORMATION_PLACES) sets them for the people it is written
+   about: the members of the clip's first group, when they are described in words. People who are in an input picture are not
+   placed: where they are is the picture's to say, and a guess would contradict it.
+   A position the user set by hand is in `own` and is never written by a formation; every other position always holds what
+   places() gives (or "(none)"), which depends on the formation, the group and the hand-set positions only, not on the order of
+   the clicks. `placed` remembers what each position held after the last look, so a value that changed since (a chip, the stage,
+   a field set from outside) is known to be the user's. The node never reads any of this: it gets the positions. */
+const POS_RE=/^subj([0-9]+)_position$/,posId=j=>`subj${j}_position`;
+const AT={L:"on the left",C:"in the center",R:"on the right",F:"in the foreground",B:"in the background",N:"(none)"};
+const FORMATION_PLACES={"side by side":{2:[AT.L,AT.R],3:[AT.L,AT.C,AT.R]},"facing each other":{2:[AT.L,AT.R]},"standing in a line":{3:[AT.L,AT.C,AT.R]}};
+let placed=null,stageBad="";
+/* the places formation f has for a group like G (compose's stage), or null */
+const placeList=(G,f)=>!!G&&G.n>0&&!G.k&&!!f&&has(FORMATION_PLACES,f)&&groupFits("formation",f,G.n)&&has(FORMATION_PLACES[f],G.n)?FORMATION_PLACES[f][G.n]:null;
+/* -> {slot: position} for the members the formation places: those not placed by hand share, in slot order, the places nobody
+   took by hand (spread out when there are more places than people). skip: a position id to treat as not set by hand. */
+function places(G,skip){const out={},list=placeList(G,trim(v("formation")));if(!list)return out;
+  const mine=G.members.filter(j=>posId(j)===skip||!own.has(posId(j))),taken=G.members.filter(j=>!mine.includes(j)).map(j=>v(posId(j))),free=list.filter(p=>!taken.includes(p));
+  mine.forEach((j,q)=>{if(free.length)out[j]=free[mine.length>1?Math.floor(q*(free.length-1)/(mine.length-1)+0.5):(free.length-1)>>1]});
+  return out}
+/* Keep "not set by hand = the formation's place, or none" true. -> whether a position changed (the prompt is then composed again). */
+function syncPlaces(G){const ids=range(cfg.subjects.max_subjects).map(posId).filter(id=>$(id)),want=(P,id)=>P[+id.match(POS_RE)[1]]||FRESH[id];
+  if(placed)for(const id of ids)if(!own.has(id)&&$(id).value!==placed[id])own.add(id);
+  let P=places(G);
+  /* a state that was just loaded: a position that is not what the formation gives is the user's (an old state has no marks at all) */
+  if(!placed)for(let turn=0;turn<=ids.length;turn++){const odd=ids.filter(id=>!own.has(id)&&$(id).value!==want(P,id));if(!odd.length)break;odd.forEach(id=>own.add(id));P=places(G)}
+  let moved=false;placed={};
+  for(const id of ids){const e=$(id);if(!own.has(id)&&e.value!==want(P,id)){e.value=want(P,id);moved=true}placed[id]=e.value}
+  return moved}
+/* a position picked by hand (chip, stage, keyboard): the user's, unless it is the very place the formation gives */
+function ownPlace(j){const id=posId(j),x=v(id);if(x===(places(last&&last.stage,id)[j]||FRESH[id])){own.delete(id);if(placed)placed[id]=x}else own.add(id)}
+function setPlace(j,x,focus){const s=$(posId(j));if(!s||!strip(v(`subj${j}_identity`)))return;ui.person=j;
+  if(s.value===x)render();else{s.value=x;s.dispatchEvent(new Event("change"))}
+  if(focus){const t=$("stTok"+j);if(t)t.focus()}}
+function followFormation(){commit();for(const j of(last&&last.stage?last.stage.members:[]))own.delete(posId(j));render();toast("Places follow the formation again","reset")}
+const zoneAt=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.closest?e.closest("#stage [data-pos]"):null};
+/* a token under the pointer: a press without a move picks the person; a move drags, and letting go over a zone places them */
+function tokDown(e,j){if(e.button)return;const t=e.currentTarget,x0=e.clientX,y0=e.clientY;let moved=false,hov=null;
+  try{t.setPointerCapture(e.pointerId)}catch(_){}
+  const over=z=>{if(z===hov)return;if(hov)hov.classList.remove("hov");hov=z;if(z)z.classList.add("hov")};
+  const move=ev=>{const dx=ev.clientX-x0,dy=ev.clientY-y0;if(!moved&&dx*dx+dy*dy<16)return;moved=true;t.classList.add("drag");t.style.transform=`translate(${dx}px,${dy}px)`;over(zoneAt(ev.clientX,ev.clientY))};
+  const end=ev=>{t.removeEventListener("pointermove",move);t.removeEventListener("pointerup",end);t.removeEventListener("pointercancel",end);
+    const z=moved&&ev.type==="pointerup"?zoneAt(ev.clientX,ev.clientY):null;over(null);t.classList.remove("drag");t.style.transform="";
+    if(z)setPlace(j,z.dataset.pos,true)};
+  t.addEventListener("pointermove",move);t.addEventListener("pointerup",end);t.addEventListener("pointercancel",end)}
+/* the arrow keys move a token to the neighbouring zone; from the tray (or a place the stage does not have) they go to the centre */
+const STEP={ArrowLeft:{[AT.C]:AT.L,[AT.R]:AT.C,[AT.B]:AT.L,[AT.F]:AT.L},ArrowRight:{[AT.C]:AT.R,[AT.L]:AT.C,[AT.B]:AT.R,[AT.F]:AT.R},
+  ArrowUp:{[AT.L]:AT.B,[AT.C]:AT.B,[AT.R]:AT.B,[AT.F]:AT.C},ArrowDown:{[AT.L]:AT.F,[AT.C]:AT.F,[AT.R]:AT.F,[AT.B]:AT.C}};
+function tokKey(e,j){const cur=v(posId(j));let to=null;
+  if(e.key==="Delete"||e.key==="Backspace")to=AT.N;
+  else if(has(STEP,e.key))to=has(STEP[e.key],cur)?STEP[e.key][cur]:[AT.L,AT.C,AT.R,AT.F,AT.B].includes(cur)?cur:AT.C;
+  if(to===null)return;e.preventDefault();setPlace(j,to,true)}
+/* The input picture the stage shows in an image mode: the mode's first frame picture. From the workflow, when the add-on reports
+   the Load Image that feeds that socket of the H3 node (only an address of the form ComfyUI serves input pictures at is
+   believed); else the image dropped on that picture's card on the References tab. The address is only ever an <img>'s src. */
+const VIEW_RE=/^\/api\/view\?[A-Za-z0-9%&=._~!*'()+-]*$/;
+function stagePicture(){const fp=FRAME_PICS[ui.mode]||[];if(!fp.length)return null;const k=fp[0],sock=FRAMES[ui.mode][k];
+  if(GRAPH&&GRAPH.ok)for(const H of GRAPH.h3){const x=has(H.inputs,sock)?H.inputs[sock]:null;
+    if(x&&!x.bypassed&&!x.muted&&!x.missing&&typeof x.preview==="string"&&VIEW_RE.test(x.preview))return{k,sock,url:x.preview,from:"graph"}}
+  const im=$("picCard"+k)?$("picCard"+k).querySelector(".drop img"):null;
+  return im&&im.src?{k,sock,url:im.src,from:"drop"}:{k,sock,url:"",from:""}}
+/* The stage card, after compose(): r.stage is the clip's first group and what of the relation and the formation is not written. */
+function paintStage(r){const card=$("stageCard");if(!card)return;
+  const S=r.stage,ref=ui.mode==="ref2va",ms=cfg.subjects.max_subjects,slots=range(ms).filter(j=>strip(v(`subj${j}_identity`))),box=$("stage"),frame=$("stageFrame");
+  /* the backdrop */
+  const pic=stagePicture(),url=pic&&pic.url&&pic.url!==stageBad?pic.url:"";let img=$("stageImg");
+  if(!url){if(img)img.remove()}
+  else{if(!img){img=h("img",{id:"stageImg",alt:""});img.draggable=false;img.onerror=()=>{stageBad=img.getAttribute("src")||"";render()};frame.prepend(img)}
+    if(img.getAttribute("src")!==url)img.src=url;img.alt=`Picture ${pic.k}`}
+  box.classList.toggle("pic",!!url);
+  const back=$("stageBack");back.hidden=!pic;
+  if(pic)back.textContent=url?`Backdrop: <Picture ${pic.k}>, ${pic.from==="graph"?"from the Load Image node in your workflow":"the image you dropped on the References tab"}.`
+    :`To see <Picture ${pic.k}> behind the stage, ${EMBED?`plug a Load Image node into ${pic.sock} of the H3 node, or `:""}drop the image on its card on the References tab.`;
+  /* the tokens */
+  const zones=[...box.querySelectorAll("[data-pos]")],facts=slots.map(j=>[j,v(posId(j)),strip(v(`subj${j}_identity`)),j===ui.person]),key=JSON.stringify(facts);
+  if(box.dataset.key!==key){box.dataset.key=key;box.querySelectorAll(".tok").forEach(t=>t.remove());
+    for(const[j,pos,id,on]of facts){const z=zones.find(z=>z.dataset.pos===pos)||zones.find(z=>z.dataset.pos===AT.N),where=pos&&pos!==AT.N?pos:"not placed";
+      z.append(h("button",{type:"button",class:`tok p${pcOf(j)}`+(on?" on":""),id:"stTok"+j,title:`${cap(id)} \u00b7 ${where}`,
+        "aria-label":`${cap(id)}, Subject ${j}, ${where}. Arrow keys move, Delete takes off the stage.`,"aria-pressed":String(on),
+        onpointerdown:e=>tokDown(e,j),onkeydown:e=>tokKey(e,j),onclick:()=>{if(ui.person!==j){ui.person=j;render();const t=$("stTok"+j);if(t)t.focus()}}},(id[0]||"?").toUpperCase()))}}
+  /* relation and formation: what the group can carry is on offer; one that is picked stays in sight, marked when it is not written */
+  for(const kind of["relation","formation"]){const why=S.notes[kind];
+    $("f_"+kind).hidden=!paintChips(kind,{keep:x=>x.selected||(S.n>0&&groupFits(kind,x.value,S.n)),flag:x=>x.selected&&!!why,why})}
+  const list=placeList(S,trim(v("formation"))),byHand=list?S.members.filter(j=>own.has(posId(j))):[];
+  for(const j of range(ms)){const f=$(`f_subj${j}_position`),on=byHand.includes(j);f.classList.toggle("own",on);f.title=on?"Set by hand: the formation leaves this place alone. \u201cFollow the formation\u201d on the stage hands it back.":""}
+  $("stageFollow").hidden=!byHand.length;
+  const names=S.members.map(j=>short2(j,slots));
+  $("stageNote").textContent=ref?"Full reference names its subjects one by one, so it has no sentence for a relation or a formation. A position still goes into each subject's definition."
+    :slots.length<2?"A relation and a formation describe people who appear together. Add a second person to pick one."
+    :!S.n?"Nobody first appears together with someone else (they come in in different shots or pictures), so no sentence can carry a relation or a formation."
+    :`Written into Shot ${S.shot}, in the sentence that introduces ${listing(names)} together.`+(S.k?` They are in <Picture ${S.k}>: pick what the picture shows, and put each person where they are in it.`:list?" The formation places whoever you have not placed by hand.":"");
+  const off=["relation","formation"].map(k=>S.notes[k]).filter(Boolean),warn=$("stageWarn");warn.hidden=!off.length;warn.replaceChildren(...off.map(m=>h("div",{},m)));
+  const sum=groupWords().filter(p=>p[1]).map(([kind,x])=>x+(S.notes[kind]?" (not written)":""));
+  $("stageSum").textContent=sum.length?"\u00b7 "+sum.join(" \u00b7 "):"";card.classList.toggle("nw",off.length>0)}
 /* The strip and the editor, after compose(): r.nums is the (S n) the prompt prints for each speaker, r.inPic who is in which picture. */
 function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subjects.max_subjects;
   let cards=castSlots();if(!cards.length){castOpen.add(1);cards=[1]}
@@ -1724,7 +1890,7 @@ function build(){
   for(const n of range(NP)){
     const fi=h("input",{type:"file",accept:"image/*",hidden:true});
     const dz=h("div",{class:"drop",tabIndex:0,role:"button","aria-label":`Preview an image for Picture ${n}`},h("div",{class:"dzt"},svg("upload"),h("span",{},"Drop an image or click to preview")));
-    const setImg=f=>{if(!f||!f.type.startsWith("image/"))return;dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());const rm=h("button",{type:"button",class:"rm",title:"Remove",onclick:e=>{e.stopPropagation();dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());fi.value="";dz.classList.remove("has")}},svg("x"));dz.append(h("img",{src:URL.createObjectURL(f),alt:f.name}),rm,h("div",{class:"fn"},f.name));dz.classList.add("has")};
+    const setImg=f=>{if(!f||!f.type.startsWith("image/"))return;dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());const rm=h("button",{type:"button",class:"rm",title:"Remove",onclick:e=>{e.stopPropagation();dz.querySelectorAll("img,.rm,.fn").forEach(x=>x.remove());fi.value="";dz.classList.remove("has");render()}},svg("x"));dz.append(h("img",{src:URL.createObjectURL(f),alt:f.name}),rm,h("div",{class:"fn"},f.name));dz.classList.add("has");render()};  // (render: the stage shows it)
     fi.onchange=()=>setImg(fi.files[0]);dz.onclick=()=>fi.click();dz.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();fi.click()}};
     dz.ondragover=e=>{e.preventDefault();dz.classList.add("hov")};dz.ondragleave=()=>dz.classList.remove("hov");dz.ondrop=e=>{e.preventDefault();dz.classList.remove("hov");setImg(e.dataTransfer.files[0])};
     pg.append(h("div",{class:"card",id:"picCard"+n},h("div",{class:"ch"},h("h3",{},`<Picture ${n}>`),h("span",{class:"sp"}),h("span",{class:"pill off",id:"picUse"+n})),dz,fi,h("div",{class:"hint",id:"picWho"+n,style:"margin-top:0",hidden:true}),sel(`pic${n}_role`,PIC_ROLES,"role")));
@@ -1742,12 +1908,28 @@ function build(){
      is the select it always was, with the same id, under a row of chips: the saved state, the dice, presets and undo read the
      select and never see the chips. A slot nobody is in shows no card and no form. */
   const psb=mkp("subjects");
-  psb.append(note("","Everyone in the clip: introduced once, then called by a short name."),
-    h("div",{class:"cast",id:"castStrip",role:"group","aria-label":"Cast"}));
+  psb.append(note("","Everyone in the clip: introduced once, then called by a short name."));
   const chipS=(id,label,opts,o={})=>{const f=sel(id,opts,label,o);f.classList.add("cf");
     f.append(h("div",{class:"cfb"},o.pre,h("div",{class:"chips",id:"ch_"+id,role:"group","aria-label":label}),o.post));return f};
   /* a "cast" list as the options of a chip row: "" (nothing picked, the default) first, whatever the file's order */
   const castList=key=>[["",1]].concat(castPairs(key).filter(p=>p[0]!==""));
+  /* the stage: a zone per position and a tray, a token per person (paintStage); under it how they know each other and how they
+     are arranged. Closed until asked for. */
+  const ZONE={[AT.L]:["zl","left"],[AT.C]:["zc","center"],[AT.R]:["zr","right"],[AT.F]:["zf","foreground"],[AT.B]:["zb","background"],[AT.N]:["zn","not placed"]};
+  const zoneOf=p=>{const[cls,lab]=ZONE[p]||["zx",p];return h("div",{class:"sz "+cls,data:{pos:p},title:p===AT.N?"Not placed: no position is written":`Put the selected person ${p}`,
+    onclick:e=>{if(!e.target.closest(".tok"))setPlace(ui.person,p)}},h("span",{class:"szl"},lab))};
+  psb.append(h("details",{class:"card more stagec",id:"stageCard"},
+    h("summary",{},svg("chev"),"Stage, relation and formation",h("span",{id:"stageSum"})),
+    h("div",{class:"stagew"},
+      h("div",{class:"stage",id:"stage",role:"group","aria-label":"Stage"},h("div",{class:"stf",id:"stageFrame"},...POSITIONS.filter(p=>p!==AT.N).map(zoneOf)),zoneOf(AT.N)),
+      h("div",{class:"stside"},
+        h("div",{class:"hint"},"Drag a person to where they are, or pick one and click a place; the arrow keys work too. This sets their Position, nothing else."),
+        h("div",{class:"hint",id:"stageBack",hidden:true}),
+        h("div",{class:"hint",id:"stageNote"}),
+        h("div",{class:"stwarn",id:"stageWarn",role:"status",hidden:true}),
+        h("div",{},h("button",{type:"button",class:"mini",id:"stageFollow",hidden:true,title:"Give the places set by hand back to the formation",onclick:followFormation},svg("reset"),"Follow the formation")))),
+    chipS("relation","Relation",castList("relations")),chipS("formation","Formation",castList("formations"))),
+    h("div",{class:"cast",id:"castStrip",role:"group","aria-label":"Cast"}));
   for(const j of range(ms)){
     const chipF=(a,label,opts,o={})=>chipS(`subj${j}_${a}`,label,opts,o);
     /* (the cast's further fields carry no dice: the node does not draw them yet) */
@@ -1758,7 +1940,7 @@ function build(){
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
       chipF("identity","Who",flatP(S.identity),{shuf:true,onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
       ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true})),
-      chipF("position","Position",POSITIONS),
+      chipF("position","Position",POSITIONS,{onchange:()=>ownPlace(j)}),
       chipF("source","Source",SRC,{post:h("div",{class:"hint",id:"srcHint"+j})}),chipF("retention","Retention",RET),
       more);
     psb.append(c);
@@ -1941,7 +2123,7 @@ function compose(frames=real().frames){
   const R=real(),W=[],asked=ui.shots,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
   /* cut times follow the length; a shot that has no tenth of a second left is not written, here or in any note */
   const cutx=cutTenths(frames,range(asked).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,asked))),n=cutx.length+1;
-  for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
+  for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj|^(relation|formation)$/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
   if(ui.lenMode==="custom"&&+v("customLen")!==ui.len&&R.from==="own")W.push(["clip",`Custom length ${v("customLen")} snapped to ${ui.len} frames (lengths must be 17k+5).`,"fix"]);
   if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
   let wh=sizeOf(v("shape"),v("tier"),v("draft"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
@@ -1960,6 +2142,9 @@ function compose(frames=real().frames){
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
     picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
     short=j=>short2(j,slots),fresh=new Set();  // fresh: named by a picture's group sentence, their own first sentence still to come
+  /* the clip's first group sentence carries the relation and the formation. stage: that group (n: its size, 0 when there is none), and
+     for each of the two the checker's sentence when it is set and not written ("" otherwise) */
+  let grouped=false;const stage={n:0,shot:0,k:0,members:[],notes:{relation:"",formation:""}};
   const inPic={};for(const k of fp)inPic[k]=slots.filter(j=>picOf(j)===k);  // the References tab lists them on each picture's card
   /* [text, comma before the verb]: <Subject N> in Full reference, else the first mention once per clip, then the short name (h3_core name()) */
   /* own: this opens the subject's own sentence (not someone's action toward them) */
@@ -1991,7 +2176,11 @@ function compose(frames=real().frames){
     /* one sentence for those who first appear together, ahead of their own sentences */
     if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
       const items=members.map(j=>{const pos=posOf(j);return mark(k?picItem(j,slots)[0]:full2(j)+(pos?`, ${pos} of the frame`:""),j)});
-      subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),"",""));  // (a relation and a formation go into the clip's first group sentence: the last two arguments)
+      const words=["",""];  // the relation and the formation: in the clip's first group sentence, when its size fits
+      if(!grouped){Object.assign(stage,{n:members.length,shot:i,k,members});
+        groupWords().forEach(([kind,x],q)=>{if(!x||groupFits(kind,x,members.length))words[q]=x;else W.push(["subjects",stage.notes[kind]=unwrittenNote(kind,x,members.length)])})}
+      grouped=true;
+      subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),words[0],words[1]));
       for(const j of members){intro.add(j);if(k)fresh.add(j)}}
     for(const j of present){
       const[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
@@ -2019,6 +2208,7 @@ function compose(frames=real().frames){
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
+  if(!grouped)for(const[kind,x]of groupWords())if(x)W.push(["subjects",stage.notes[kind]=unwrittenNote(kind,x,0,ref)]);  // never left out without a word
   let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
   checkText("Extra soundscape",v("exsnd"),W,"audio");
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
@@ -2050,7 +2240,7 @@ function compose(frames=real().frames){
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks};
+  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage};
 }
 
 /* ---------- painting ---------- */
@@ -2108,8 +2298,9 @@ function render(){
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
-  const r=compose();last=r;paintOutput(r);
-  paintCast(r);paintExtras();paintDice();
+  let r=compose();if(syncPlaces(r.stage))r=compose();  // a formation places people once it is known who first appears together
+  last=r;paintOutput(r);
+  paintCast(r);paintStage(r);paintExtras();paintDice();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */
   const seen=j=>range(r.cutx.length+1).some(i=>v(`s${i}_subj${j}_here`));
@@ -2286,8 +2477,8 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
    s{i}_cut (seconds) -> s{i}_cutp (the proportion of the state's own length, four decimals, within 0.0001..0.9999):
    cut / (len / 24). At that length it prints the same time as before.
-   Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent), a subject's position or
-   an extras field that is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
+   Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent), a subject's position,
+   the relation, the formation or an extras field that is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
    takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
@@ -2298,7 +2489,7 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
-  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic)))$/);
+  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
     if(m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))delete vals[k]}
   return{...s,vals}}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
@@ -2318,7 +2509,7 @@ function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!sa
      opening it, and what it holds at the defaults follows chips and looks like a new field. Only a mode switch is kept from
      the look, framing and place such a state names, or shows in a picture mode without naming them (`held`). */
   const old=!Array.isArray(s.own),isHeld=id=>{const m=typeof id==="string"&&id.match(GOV);return!!m&&PIC_KINDS.includes(m[2])&&!!$(id)};
-  own=new Set(old?[]:s.own.filter(id=>typeof id==="string"&&isGov(id)&&$(id)));
+  own=new Set(old?[]:s.own.filter(id=>typeof id==="string"&&(isGov(id)||POS_RE.test(id))&&$(id)));placed=null;  // (positions: syncPlaces, in render())
   held=new Set(old?Object.keys(FRESH).filter(id=>isHeld(id)&&v(id)===FRESH[id]&&(has(s.vals,id)||FRAME_PICS[ui.mode])):Array.isArray(s.held)?s.held.filter(isHeld):[]);
   /* Shots and cuts a loaded state brings are the user's (more than one shot under no tempo chip): a look clicked next keeps them. */
   syncOwn();if(!same&&tempoNow()==="custom"&&ui.shots>1)own.add("tempo");
@@ -2437,7 +2628,7 @@ function paintDrawer(){
       hs.length?h("div",{},h("div",{class:"row",style:"justify-content:flex-end;margin-bottom:8px"},confirmBtn("Clear history","trash",()=>{store.set(HK,[]);paintDrawer()})),...hs.map(x=>item(new Date(x.t).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),new Date(x.t).toLocaleDateString(),x.mode,x.plain,[h("button",{type:"button",class:"mini",title:"Copy",onclick:()=>copyText(x.plain)},svg("copy")),h("button",{type:"button",class:"mini",title:"Restore in the editor",onclick:()=>{setState(x.state);closeDrawer();toast("Restored","clock")}},svg("open"))]))):h("div",{class:"empty"},"Nothing yet. Prompts appear here when you press Copy."));
   }else{
     const M=MAC?"\u2318":"Ctrl";
-    fill(b,h("p",{class:"dsub"},"Single-letter shortcuts work when you're not typing in a box."),...[[M+" Enter","Copy the prompt"],["S","Shuffle unlocked dropdowns"],[M+" Z","Undo"],[M+" Shift Z","Redo"],["1 to 5","Switch mode"],["[ and ]","Previous / next tab"],["B","Batch"],["P","Presets"],["H","History"],["?","This list"],["Esc","Close this panel"]].map(([k,d])=>h("div",{class:"kr"},h("span",{},d),h("span",{class:"kbd"},k))));
+    fill(b,h("p",{class:"dsub"},"Single-letter shortcuts work when you're not typing in a box."),...[[M+" Enter","Copy the prompt"],["S","Shuffle unlocked dropdowns"],[M+" Z","Undo"],[M+" Shift Z","Redo"],["1 to 5","Switch mode"],["[ and ]","Previous / next tab"],["B","Batch"],["P","Presets"],["H","History"],["?","This list"],["Esc","Close this panel"],["Arrow keys","On a person on the stage: move them"],["Delete","On a person on the stage: take them off"]].map(([k,d])=>h("div",{class:"kr"},h("span",{},d),h("span",{class:"kbd"},k))));
   }
 }
 function savePreset(){const nm=($("pName").value||"").trim()||`Preset ${store.get(PK,[]).length+1}`;const l=store.get(PK,[]).filter(p=>p.name!==nm);l.unshift({name:nm,t:Date.now(),state:getState(),plain:last.plain});store.set(PK,l);paintDrawer();toast(`Saved "${nm}"`,"bookmark")}

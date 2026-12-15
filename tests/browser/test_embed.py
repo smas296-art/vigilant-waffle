@@ -1,4 +1,5 @@
 """The builder page in stand-alone and embedded mode. Needs Playwright:  python tests/browser/test_embed.py"""
+import base64
 import hashlib
 import json
 import os
@@ -3612,12 +3613,14 @@ def test_position_that_is_not_text_matches_the_node(page, base):
 
 
 def test_cast_tab_is_compact(page, base):
-    """Three people: no dropdown left on the tab, and a much shorter page than three forms of nine dropdowns (1360 px)."""
+    """Three people: no dropdown left on the tab, and a much shorter page than three forms of nine dropdowns (1360 px).
+    The limit was 900 px before the stage: its closed header row (54 px, with the relation and formation in it) is on the
+    tab for everyone, so the limit is 960 px, still 400 px under the old page. Opening the stage is the user's choice."""
     for mode in ("t2va", "i2va", "fl2va", "l2va", "ref2va"):
         frame, fr = open_embedded(page, base, {"state": cast(mode, pic1_role="subject definition"), "embeddings": []})
         frame.locator("#tabs button[data-t=subjects]").click()
         assert fr.evaluate(VISIBLE_SELECTS) == [], mode
-        assert fr.evaluate("Math.round($('p_subjects').getBoundingClientRect().height)") < 900, mode
+        assert fr.evaluate("$('stageCard').open") is False and fr.evaluate("Math.round($('p_subjects').getBoundingClientRect().height)") < 960, mode
         assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0], mode
         # nothing sticks out of its card
         wide = fr.evaluate("[...$('p_subjects').querySelectorAll('*')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX==='visible').map(e=>e.id||e.className)")
@@ -3822,6 +3825,423 @@ def test_picture_card_lists_only_who_is_in_a_shot(page, base):
     fr.evaluate("for(const j of [1,2,3])$('subj'+j+'_identity').value='';render()")
     assert who() == "Nobody is tied to this picture yet.", who()
 
+
+
+# ---- Task 14: the stage, relations and formations ----
+NOWHERE = {f"subj{j}_position": "(none)" for j in (1, 2, 3)}
+POS3 = "[1,2,3].map(j=>v('subj'+j+'_position'))"
+PLACE_IDS = "[...own].filter(id=>/_position$/.test(id)).sort()"
+TOKENS = "[1,2,3].map(j=>{const t=$('stTok'+j);return t?t.closest('[data-pos]').dataset.pos:null})"
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+
+
+def open_stage(page, base, st):
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    assert fr.evaluate("$('stageCard').open") is False  # closed until asked for: the tab stays short
+    frame.locator("#stageCard summary").click()
+    return frame, fr
+
+
+def drag(page, frame, a, b, dx=0, dy=0):
+    """Press on the middle of `a`, move in steps to the middle of `b` (plus an offset), let go."""
+    p, q = frame.locator(a).bounding_box(), frame.locator(b).bounding_box()
+    page.mouse.move(p["x"] + p["width"] / 2, p["y"] + p["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(q["x"] + q["width"] / 2 + dx, q["y"] + q["height"] / 2 + dy, steps=6)
+    page.mouse.up()
+
+
+def zone(pos):
+    return f"#stage [data-pos={json.dumps(pos)}]"
+
+
+def test_stage_drag_sets_position(page, base):
+    """The stage is another way to set each person's position field: a token per person, a zone per position and a tray
+    for "(none)". Dragging, clicking and the arrow keys set the field; the position chips move the token."""
+    frame, fr = open_stage(page, base, cast("t2va", **NOWHERE))
+    assert sorted(fr.evaluate("[...$('stage').querySelectorAll('[data-pos]')].map(z=>z.dataset.pos)")) == sorted(POSITION_OPTS)
+    assert fr.evaluate(TOKENS) == ["(none)"] * 3 and fr.evaluate("document.querySelectorAll('#stage img').length") == 0
+    # each token wears its person's colour and says who it is
+    assert fr.evaluate("[1,2,3].map(j=>$('stTok'+j).classList.contains('p'+j))") == [True] * 3
+    assert fr.evaluate("$('stTok2').getAttribute('aria-label')").startswith("Man, Subject 2, not placed")
+    # a drag
+    drag(page, frame, "#stTok2", zone("on the left"))
+    assert fr.evaluate(POS3) == ["(none)", "on the left", "(none)"] and fr.evaluate(TOKENS) == ["(none)", "on the left", "(none)"]
+    assert fr.evaluate("ui.person") == 2 and cchip(frame, "subj2_position", "on the left").get_attribute("aria-pressed") == "true"
+    assert fr.evaluate(PLACE_IDS) == ["subj2_position"]
+    assert "a man in a formal black suit, on the left of the frame" in fr.evaluate("last.plain")
+    # the chip moves the token
+    cchip(frame, "subj2_position", "in the background").click()
+    assert fr.evaluate(TOKENS)[1] == "in the background"
+    # let go outside the stage: nothing changes
+    drag(page, frame, "#stTok2", "#castCard1")
+    assert fr.evaluate(POS3) == ["(none)", "in the background", "(none)"]
+    # a click picks the person (no move), and a click on a zone puts the picked person there
+    frame.locator("#stTok3").click()
+    assert fr.evaluate("ui.person") == 3 and fr.evaluate(POS3)[2] == "(none)"
+    frame.locator(zone("in the foreground")).click(position={"x": 6, "y": 6})
+    assert fr.evaluate(POS3) == ["(none)", "in the background", "in the foreground"]
+    # the keyboard: arrows move to the neighbouring zone, Delete takes the person off the stage; the focus stays on the token
+    frame.locator("#stTok1").focus()
+    steps = [("ArrowRight", "in the center"), ("ArrowLeft", "on the left"), ("ArrowLeft", "on the left"), ("ArrowUp", "in the background"),
+             ("ArrowDown", "in the center"), ("ArrowRight", "on the right"), ("ArrowDown", "in the foreground"), ("ArrowUp", "in the center"),
+             ("Delete", "(none)"), ("ArrowLeft", "in the center")]
+    for key, want in steps:
+        page.keyboard.press(key)
+        assert fr.evaluate("[v('subj1_position'),document.activeElement.id]") == [want, "stTok1"], (key, want)
+    assert fr.evaluate("ui.person") == 1 and fr.evaluate("$('stTok1').getAttribute('aria-label')").startswith("Woman, Subject 1, in the center")
+    # what is saved is the position field, and the node writes the same prompt
+    state = fr.evaluate("stateForSave()")
+    assert [state["vals"][f"subj{j}_position"] for j in (1, 2, 3)] == ["in the center", "in the background", "in the foreground"]
+    assert fr.evaluate("last.plain") == node_run(state)[0]
+    # someone with no identity has no token; a removed person's token goes
+    frame.locator("#castRm3").click()
+    assert fr.evaluate(TOKENS) == ["in the center", "in the background", None]
+    # a touch drag is not taken for scrolling
+    assert fr.evaluate("getComputedStyle($('stTok1')).touchAction") == "none"
+
+
+def test_formation_places_people_but_keeps_hand_placed(page, base):
+    """A formation that sets places sets them for the people it is written about, never over a place set by hand, and the
+    result is the same whatever the order of the clicks."""
+    frame, fr = open_stage(page, base, cast("t2va", **NOWHERE))
+    L, C, R = "on the left", "in the center", "on the right"
+    assert "standing in a line" in cchips(fr, "formation") and "facing each other" not in cchips(fr, "formation")  # three people
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == [] and fr.evaluate(TOKENS) == [L, C, R]
+    plain = fr.evaluate("last.plain")
+    assert "Three people appear together, side by side: a woman, on the left of the frame; a man in a formal black suit, in the center of the frame; and a child, on the right of the frame." in plain, plain
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    cchip(frame, "formation", "walking together").click()  # names how they move, places nobody
+    assert fr.evaluate(POS3) == ["(none)"] * 3 and "appear together, walking together. " in fr.evaluate("last.plain")
+    cchip(frame, "formation", "standing in a line").click()
+    assert fr.evaluate(POS3) == [L, C, R]
+    # a place set by hand stays, through every formation and without one
+    frame.locator("#castPick2").click()
+    cchip(frame, "subj2_position", "in the foreground").click()
+    assert fr.evaluate(POS3) == [L, "in the foreground", R] and fr.evaluate(PLACE_IDS) == ["subj2_position"]
+    assert fr.evaluate("$('f_subj2_position').classList.contains('own')") is True and fr.evaluate("$('f_subj1_position').classList.contains('own')") is False
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == [L, "in the foreground", R]
+    hand_last = fr.evaluate("stateForSave()")
+    cchip(frame, "formation", "side by side").click()  # off
+    assert fr.evaluate("v('formation')") == "" and fr.evaluate(POS3) == ["(none)", "in the foreground", "(none)"]
+    # the other order of clicks: by hand first, then the formation
+    frame2, fr2 = open_stage(page, base, cast("t2va", **NOWHERE))
+    drag(page, frame2, "#stTok2", zone("in the foreground"))
+    cchip(frame2, "formation", "side by side").click()
+    hand_first = fr2.evaluate("stateForSave()")
+    assert hand_first["vals"] == hand_last["vals"] and hand_first["own"] == hand_last["own"]
+    frame, fr = frame2, fr2
+    # someone placed by hand on one of the formation's places: the others take what is left
+    drag(page, frame, "#stTok2", zone(L))
+    assert fr.evaluate(POS3) == [C, L, R] and fr.evaluate(PLACE_IDS) == ["subj2_position"]
+    # ... and "(none)" by hand is a choice too
+    cchip(frame, "subj2_position", L).click()
+    assert fr.evaluate(POS3) == [L, "(none)", R] and fr.evaluate(PLACE_IDS) == ["subj2_position"]
+    # a place that changed without a click on a chip or the stage (set from elsewhere on the page) is kept like one set by hand
+    fr.evaluate("own.delete('subj2_position');render()")
+    assert fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == []
+    fr.evaluate("$('subj3_position').value='in the background';render()")
+    assert fr.evaluate(POS3) == [L, R, "in the background"] and fr.evaluate(PLACE_IDS) == ["subj3_position"]
+    fr.evaluate("own.delete('subj3_position');render();$('subj2_position').value='(none)';render()")
+    assert fr.evaluate(POS3) == [L, "(none)", R] and fr.evaluate(PLACE_IDS) == ["subj2_position"]
+    # handing the places back to the formation
+    assert shown(fr, ["stageFollow"]) == ["stageFollow"]
+    frame.locator("#stageFollow").click()
+    assert fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == [] and shown(fr, ["stageFollow"]) == []
+    # picking, by hand, the very place the formation gives is not a mark
+    frame.locator("#castPick1").click()
+    cchip(frame, "subj1_position", R).click()
+    cchip(frame, "subj1_position", L).click()
+    assert fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == []
+    # one step back is one step
+    page.wait_for_timeout(400)  # (changes made within a moment of each other are one step)
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == ["(none)"] * 3
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("v('formation')") == "side by side" and fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == []
+    # two people: left and right; a formation for two is on offer now
+    frame.locator("#castRm3").click()
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == [L, R]
+    assert "facing each other" in cchips(fr, "formation") and "standing in a line" not in cchips(fr, "formation")
+    cchip(frame, "formation", "facing each other").click()
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == [L, R]
+    assert "Two people appear together, facing each other: a woman, on the left of the frame; and a man in a formal black suit, on the right of the frame." in fr.evaluate("last.plain")
+    # whoever is not part of the sentence is not placed: the man now comes in in shot 2
+    fr.evaluate("$('s1_subj2_here').checked=false;render()")
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == ["(none)", "(none)"] and fr.evaluate(PLACE_IDS) == []
+    fr.evaluate("$('s1_subj2_here').checked=true;render()")
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == [L, R]
+    state = fr.evaluate("stateForSave()")
+    assert fr.evaluate("last.plain") == node_run(state)[0]
+    # a saved state comes back as it was: the formation's places are still the formation's
+    frame, fr = open_stage(page, base, state)
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == [L, R] and fr.evaluate(PLACE_IDS) == []
+    cchip(frame, "formation", "facing each other").click()
+    assert fr.evaluate("[1,2].map(j=>v('subj'+j+'_position'))") == ["(none)", "(none)"]
+    # a state from before the formation existed: the places it holds are the user's
+    frame, fr = open_stage(page, base, cast("t2va"))
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == [L, C, R] and fr.evaluate(PLACE_IDS) == ["subj1_position", "subj2_position", "subj3_position"]
+    frame, fr = open_stage(page, base, cast("t2va", subj3_position="in the background"))
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == [L, C, "in the background"]
+
+
+def test_formation_leaves_the_picture_alone(page, base):
+    """Where people are in an input picture is the picture's to say: a formation is written, but it places nobody who is
+    in a picture; it places people who are new to the scene."""
+    frame, fr = open_stage(page, base, cast("i2va", **NOWHERE))
+    cchip(frame, "formation", "side by side").click()
+    assert fr.evaluate(POS3) == ["(none)"] * 3 and fr.evaluate(PLACE_IDS) == []
+    plain = fr.evaluate("last.plain")
+    assert "The three people shown in <Picture 1>, side by side, keep their appearance and clothing: the woman, the man and the child." in plain, plain
+    assert "<Picture 1>" in fr.evaluate("$('stageNote').textContent") and "where they are in it" in fr.evaluate("$('stageNote').textContent")
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    # two who are new to the scene, next to the woman of the picture
+    fr.evaluate("for(const j of [2,3]){$('subj'+j+'_source').value='(none)'}render()")
+    assert fr.evaluate(POS3) == ["(none)", "on the left", "on the right"] and fr.evaluate(PLACE_IDS) == []
+    plain = fr.evaluate("last.plain")
+    assert "Two people appear together, side by side: a man in a formal black suit, on the left of the frame; and a child, on the right of the frame." in plain, plain
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+
+
+def test_unwritable_chip_is_marked_not_hidden(page, base):
+    """A relation or a formation the cast cannot carry is not on offer; one that is picked already stays in sight, marked
+    as not written, with the reason, on the closed card too. Never dropped without a word."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core
+    c = load_core().cfg()["cast"]
+    st = cast("t2va", subj3_identity="", **NOWHERE)
+    frame, fr = open_stage(page, base, st)
+    marked = lambda sid: fr.evaluate(f"[...$('ch_{sid}').querySelectorAll('button.nw')].map(b=>b.textContent)")  # noqa: E731
+    notes = lambda: [w[1] for w in fr.evaluate("last.W.map(w=>[w[0],w[1]])") if w[0] == "subjects" and w[1].startswith('"')]  # noqa: E731
+    assert fr.evaluate("[FRESH.relation,FRESH.formation,v('relation'),v('formation')]") == [""] * 4
+    assert cchips(fr, "relation") == c["relations"][1:] and cchips(fr, "formation") == [x for x in c["formations"][1:] if x != "standing in a line"]
+    assert fr.evaluate("$('stageSum').textContent") == ""
+    cchip(frame, "relation", "a couple").click()
+    cchip(frame, "formation", "facing each other").click()
+    assert "A woman and a man in a formal black suit appear together as a couple, facing each other." in fr.evaluate("last.plain") or \
+        "Two people appear together as a couple, facing each other: " in fr.evaluate("last.plain"), fr.evaluate("last.plain")
+    assert marked("relation") == [] and notes() == [] and "not written" not in fr.evaluate("$('stageSum').textContent")
+    assert "a couple" in fr.evaluate("$('stageSum').textContent") and "facing each other" in fr.evaluate("$('stageSum').textContent")
+    assert "Shot 1" in fr.evaluate("$('stageNote').textContent") and shown(fr, ["stageWarn"]) == []
+    # a third person joins
+    frame.locator("#castAdd").click()
+    cchip(frame, "subj3_identity", "child").click()
+    plain = fr.evaluate("last.plain")
+    assert "a couple" not in plain and "facing each other" not in plain and " appear together" in plain, plain
+    pair = [x for x in c["relations"][1:] if x.startswith("a ")]
+    assert cchips(fr, "relation") == [x for x in c["relations"][1:] if x == "a couple" or x not in pair]  # the other pairs are not on offer
+    assert marked("relation") == ["a couple"] and marked("formation") == ["facing each other"]
+    assert cchip(frame, "relation", "a couple").get_attribute("aria-pressed") == "true" and "not written" in cchip(frame, "relation", "a couple").get_attribute("aria-label")
+    want = ['"a couple" is for two people, but 3 appear together, so it is not written.', '"facing each other" is for two people, but 3 appear together, so it is not written.']
+    assert notes() == want, notes()
+    assert shown(fr, ["stageWarn"]) == ["stageWarn"] and all(w in fr.evaluate("$('stageWarn').textContent") for w in want)
+    state = fr.evaluate("stateForSave()")
+    out = node_run(state)
+    assert out[0] == plain and all("- " + w in out[6].split("\n") for w in want), out[6]
+    assert [state["vals"]["relation"], state["vals"]["formation"]] == ["a couple", "facing each other"]  # kept, not cleared behind the user's back
+    # the closed card says so too
+    frame.locator("#stageCard summary").click()
+    assert fr.evaluate("$('stageCard').open") is False and frame.locator("#stageSum").is_visible()
+    assert fr.evaluate("$('stageSum').textContent").count("not written") == 2 and fr.evaluate("$('stageCard').classList.contains('nw')") is True
+    frame.locator("#stageCard summary").click()
+    # picking one that fits replaces it; the one that did not fit is then no longer on offer
+    cchip(frame, "relation", "old friends").click()
+    assert "appear together as old friends" in fr.evaluate("last.plain") and "a couple" not in cchips(fr, "relation") and marked("relation") == []
+    cchip(frame, "formation", "facing each other").click()  # a marked chip is taken off with a click
+    assert fr.evaluate("v('formation')") == "" and notes() == [] and "facing each other" not in cchips(fr, "formation")
+    # removing someone says what is no longer written, and keeps it
+    cchip(frame, "formation", "standing in a line").click()
+    assert "standing in a line" in fr.evaluate("last.plain")
+    frame.locator("#castRm3").click()
+    toast = fr.evaluate("$('toast').textContent")
+    assert '"standing in a line" is no longer written' in toast and "old friends" not in toast, toast
+    assert marked("formation") == ["standing in a line"] and "as old friends" in fr.evaluate("last.plain")
+    cchip(frame, "formation", "standing in a line").click()
+    # nobody first appears together: the man comes in in shot 2
+    fr.evaluate("$('s1_subj2_here').checked=false;render()")
+    plain = fr.evaluate("last.plain")
+    assert "old friends" not in plain and notes() == ['"old friends" isn\'t written because nobody first appears together with someone else.']
+    assert cchips(fr, "relation") == ["old friends"] and marked("relation") == ["old friends"]  # nothing else is on offer: there is no sentence to carry it
+    assert shown(fr, ["f_formation"]) == [] and "different shots" in fr.evaluate("$('stageNote').textContent")
+    out = node_run(fr.evaluate("stateForSave()"))
+    assert out[0] == plain and "- " + notes()[0] in out[6].split("\n")
+    # Full reference has no such sentence
+    fr.evaluate("$('s1_subj2_here').checked=true;setMode('ref2va')")
+    plain = fr.evaluate("last.plain")
+    assert "old friends" not in plain and notes() == ['"old friends" isn\'t written: Full reference names its subjects one by one and has no sentence for people who appear together.']
+    assert marked("relation") == ["old friends"] and "Full reference" in fr.evaluate("$('stageNote').textContent")
+    out = node_run(fr.evaluate("stateForSave()"))
+    assert out[0] == plain and "- " + notes()[0] in out[6].split("\n")
+    fr.evaluate("setMode('t2va')")
+    assert "appear together as old friends" in fr.evaluate("last.plain") and marked("relation") == [] and notes() == []
+    # one person: nothing to pick, and the card says what is missing
+    cchip(frame, "relation", "old friends").click()
+    frame.locator("#castRm2").click()
+    assert shown(fr, ["f_relation", "f_formation"]) == [] and "second" in fr.evaluate("$('stageNote').textContent")
+    # a hand-edited state: a value that is not in the list is written as it is and shown; one that is not text is the default
+    odd = cast("t2va", subj3_identity="", relation="sworn enemies", formation=7, **NOWHERE)
+    frame, fr = open_stage(page, base, odd)
+    assert fr.evaluate("[v('relation'),v('formation')]") == ["sworn enemies", ""]
+    assert "appear together as sworn enemies." in fr.evaluate("last.plain") and fr.evaluate("last.plain") == node_run(odd)[0]
+    assert "sworn enemies (not in config)" in cchips(fr, "relation")
+    # the chips carry no dice, and the page still has no dropdown in sight
+    assert fr.evaluate("['relation','formation'].map(id=>!!$('f_'+id).querySelector('.lock'))") == [False, False]
+    assert fr.evaluate(VISIBLE_SELECTS) == []
+
+
+def test_relation_wording_matches_the_node(page, base):
+    """Relations and formations for two and three people, in words and in a picture: the preview is the node's prompt."""
+    cases = [("t2va", {}, "old friends", "seated around a table", "Three people appear together as old friends, seated around a table: "),
+             ("i2va", {}, "old friends", "", "The three people shown in <Picture 1>, old friends, keep their appearance and clothing: the woman on the left, the man in the center and the child on the right."),
+             ("i2va", {}, "siblings", "walking together", "The three people shown in <Picture 1>, siblings, walking together, keep their appearance and clothing: "),
+             ("i2va", {"subj3_identity": ""}, "a couple", "side by side", "The two people shown in <Picture 1>, a couple, side by side, keep their appearance and clothing: the woman on the left and the man in the center."),
+             ("l2va", {"subj3_identity": ""}, "a teacher and student", "", "The two people shown in <Picture 1>, a teacher and student, keep"),
+             ("fl2va", {"subj2_source": "Picture 2", "subj3_source": "Picture 2"}, "rivals", "", "The two people shown in <Picture 2>, rivals, keep")]
+    for mode, more, rel, form, want in cases:
+        st = cast(mode, relation=rel, formation=form, **more)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        plain = fr.evaluate("last.plain")
+        assert want in plain, (mode, plain)
+        out = node_run(fr.evaluate("stateForSave()"))
+        assert out[0] == plain and plain == node_run(st)[0], mode
+        # every mention keeps its person's colour
+        assert fr.evaluate("[...document.querySelectorAll('#ob span.p1')].length") > 0, mode
+        assert not [w for w in fr.evaluate("last.W.map(w=>w[1])") if "written" in w], mode
+
+
+def test_relation_goes_into_the_first_group_only(page, base):
+    """With room for a second group (an options file with four subjects), only the clip's first group sentence carries the
+    relation and the formation. The lists come from the options file's "cast", or are built in when the file has none."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core
+    core = load_core()
+    real = core.cfg
+
+    def node_with(change, state):
+        def fake():
+            c = real()
+            change(c)
+            return c
+        core.cfg = fake
+        try:
+            return node_run(state)
+        finally:
+            core.cfg = real
+    four = real()
+    four["subjects"]["max_subjects"] = 4
+    st = cast("t2va", subj4_identity="human \u00b7 chef", relation="rivals", formation="walking together", **NOWHERE)
+    st["vals"].update({"s1_subj3_here": False, "s1_subj4_here": False, "s2_subj3_action": "", "s2_subj4_action": ""})
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": four})
+    plain = fr.evaluate("last.plain")
+    s1, s2 = plain.split("[Shot 2]")
+    assert "A woman and a man in a formal black suit appear together as rivals, walking together." in s1, plain
+    assert "A child and a chef appear together." in s2 and plain.count("rivals") == 1 and plain.count("walking together") == 1, plain
+    assert fr.evaluate("[last.stage.n,last.stage.shot,last.stage.members]") == [2, 1, [1, 2]]
+    assert plain == node_with(lambda c: c["subjects"].update(max_subjects=4), fr.evaluate("stateForSave()"))[0]
+    # four together: a formation of the list that has no places for four sets none, and the pair is marked
+    fr.evaluate("$('s1_subj3_here').checked=true;$('s1_subj4_here').checked=true;$('formation').value='side by side';$('formation').dispatchEvent(new Event('change'))")
+    plain = fr.evaluate("last.plain")
+    assert "Four people appear together as rivals, side by side: " in plain or " appear together as rivals, side by side." in plain, plain
+    assert fr.evaluate("[1,2,3,4].map(j=>v('subj'+j+'_position'))") == ["(none)"] * 4
+    assert plain == node_with(lambda c: c["subjects"].update(max_subjects=4), fr.evaluate("stateForSave()"))[0]
+    # an options file from before the two lists, and one without "cast": the built-in lists, as in the node
+    want = real()["cast"]
+    for change in (lambda c: c["cast"].pop("relations"), lambda c: c["cast"].pop("formations"), lambda c: c.pop("cast")):
+        older = real()
+        change(older)
+        st = cast("t2va", subj3_identity="", relation="a couple", formation="side by side", **NOWHERE)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": older})
+        frame.locator("#tabs button[data-t=subjects]").click()
+        frame.locator("#stageCard summary").click()
+        assert cchips(fr, "relation") == want["relations"][1:] and cchips(fr, "formation") == [x for x in want["formations"][1:] if x != "standing in a line"]
+        plain = fr.evaluate("last.plain")
+        # (opening a state rewrites nothing: the places it brings, "(none)" here, are kept, though the formation would set others)
+        assert "A woman and a man in a formal black suit appear together as a couple, side by side." in plain, plain
+        assert fr.evaluate(PLACE_IDS) == ["subj1_position", "subj2_position"] and plain == node_with(change, st)[0]
+        frame.locator("#stageFollow").click()
+        plain = fr.evaluate("last.plain")
+        assert "appear together as a couple, side by side: a woman, on the left of the frame; and a man in a formal black suit, on the right of the frame." in plain, plain
+        assert plain == node_with(change, fr.evaluate("stateForSave()"))[0]
+    # lists of one's own: shown as they are, "" first; a relation that starts with "a" or "an" is for two
+    mine = real()
+    mine["cast"].update(relations=["in-laws", "", "an aunt and nephew", "A duo"], formations={"": 1, "in a circle": 2, "back to back": 0})
+    st = cast("t2va", relation="in-laws", formation="in a circle", **NOWHERE)
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": [], "config": mine})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#stageCard summary").click()
+    assert cchips(fr, "relation") == ["in-laws"] and cchips(fr, "formation") == ["in a circle", "back to back"]
+    assert "appear together as in-laws, in a circle." in fr.evaluate("last.plain")
+    frame.locator("#castRm3").click()
+    assert cchips(fr, "relation") == ["in-laws", "an aunt and nephew", "A duo"]
+    cchip(frame, "relation", "an aunt and nephew").click()
+    assert "appear together as an aunt and nephew, in a circle." in fr.evaluate("last.plain")
+    assert fr.evaluate("last.plain") == node_with(lambda c: c["cast"].update(mine["cast"]), fr.evaluate("stateForSave()"))[0]
+
+
+def test_stage_backdrop(page, base):
+    """Image modes: the stage shows the mode's first input picture, from the workflow's Load Image when the add-on reports
+    one, else from the image dropped on that picture's card. The address is used as an image address only."""
+    page.route("**/api/view?**", lambda r: r.fulfill(status=200, content_type="image/png", body=PNG))
+    frame, fr = open_stage(page, base, cast("i2va"))
+    img = "(()=>{const e=$('stageImg');return e?[e.getAttribute('src'),e.getClientRects().length>0,e.tagName]:null})()"
+    assert fr.evaluate(img) is None and fr.evaluate("$('stage').classList.contains('pic')") is False
+    url = "/api/view?filename=one.png&type=input&subfolder=sub%2Fdir"
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(first_frame=gsrc("Load Image", preview=url))])))
+    fr.wait_for_function("$('stageImg')&&$('stageImg').naturalWidth>0")
+    assert fr.evaluate(img) == [url, True, "IMG"] and fr.evaluate("$('stage').classList.contains('pic')") is True
+    assert "<Picture 1>" in fr.evaluate("$('stageBack').textContent")
+    # nothing of the address is in a style or in markup
+    assert url not in fr.evaluate("[...document.querySelectorAll('[style]')].map(e=>e.getAttribute('style')).join(' ')")
+    assert fr.evaluate("[...document.querySelectorAll('style')].some(s=>s.textContent.includes('one.png'))") is False
+    # the last frame is not the first frame's picture; l2va's first picture is its last frame
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(last_frame=gsrc("Load Image", preview=url))])))
+    assert fr.evaluate(img) is None
+    fr.evaluate("setMode('l2va')")
+    assert fr.evaluate(img) == [url, True, "IMG"]
+    fr.evaluate("setMode('i2va')")
+    # a loader that hands nothing on, and no input picture at all
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(first_frame=gsrc("Load Image", preview=url, bypassed=True))])))
+    assert fr.evaluate(img) is None
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(first_frame=gsrc("Load Image", preview=url))])))
+    assert fr.evaluate(img) == [url, True, "IMG"]
+    fr.evaluate("setMode('t2va')")
+    assert fr.evaluate(img) is None
+    fr.evaluate("setMode('i2va')")
+    # only the address ComfyUI serves input pictures at is believed
+    bad = ["javascript:alert(1)", "https://example.com/api/view?filename=a.png", "//example.com/api/view?x=1", "/api/view", "/api/viewer?x=1",
+           "/api/../api/view?x=1", "/view?filename=one.png", " /api/view?filename=one.png", "/api/view?filename=a.png\" onerror=\"window.pwned=1",
+           "/api/view?filename=a b.png", "/api/view?filename=a.png');background:url('x", "data:image/png;base64,AAAA", 5, None, ["/api/view?x=1"]]
+    for u in bad:
+        fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(first_frame=gsrc("Load Image", preview=u))])))
+        assert fr.evaluate(img) is None, u
+    assert fr.evaluate("window.pwned") is None
+    # an address that does not load leaves the plain stage
+    page.unroute("**/api/view?**")
+    page.route("**/api/view?**", lambda r: r.fulfill(status=404, body="no"))
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_img(first_frame=gsrc("Load Image", preview=url + "&gone=1"))])))
+    fr.wait_for_function("!$('stage').classList.contains('pic')")
+    assert fr.evaluate("$('stageImg')?$('stageImg').getClientRects().length:0") == 0
+    # no graph: the image dropped on <Picture 1> on the References tab
+    fr.evaluate("setGraph(null)")
+    assert fr.evaluate(img) is None
+    frame.locator("#tabs button[data-t=refs]").click()
+    frame.locator("#picCard1 input[type=file]").set_input_files({"name": "mine.png", "mimeType": "image/png", "buffer": PNG})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    fr.wait_for_function("$('stageImg')&&$('stageImg').naturalWidth>0")
+    got = fr.evaluate(img)
+    assert got[0].startswith("blob:") and got[1] is True and got[0] == fr.evaluate("$('picCard1').querySelector('.drop img').src")
+    # the tokens sit on the picture and still move
+    drag(page, frame, "#stTok3", zone("in the foreground"))
+    assert fr.evaluate("v('subj3_position')") == "in the foreground"
+    frame.locator("#tabs button[data-t=refs]").click()
+    frame.locator("#picCard1 .drop .rm").click()
+    assert fr.evaluate(img) is None
 
 
 if __name__ == "__main__":
