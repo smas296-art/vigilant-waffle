@@ -658,11 +658,14 @@ def test_mode_switch_sets_and_clears_as_pic(page, base):
     # the choice sits first in the three kinds of field, and only there; Text only hides it
     assert fr.evaluate(PICF + ".map(id=>$(id).options[0].value)") == [AS_PIC] * 7
     assert fr.evaluate(AS_OPT) == [True] * 7
-    assert fr.evaluate("['s1_weather','s1_time_of_day','s1_lighting','s1_motion'].some(id=>[...$(id).options].some(o=>o.value===AS_PIC))") is False
+    assert fr.evaluate("['s1_weather','s2_weather','s1_motion'].some(id=>[...$(id).options].some(o=>o.value===AS_PIC))") is False
+    light = "['s1_time_of_day','s1_atmosphere','s1_lighting','s2_time_of_day','s2_atmosphere','s2_lighting']"
+    assert fr.evaluate(light + ".map(id=>[$(id).options[0].value,$(id).options[0].hidden,v(id)])") == [[AS_PIC, True, ""]] * 6
     page.wait_for_timeout(400)
     frame.locator("#modes button[data-m=i2va]").click()
     held = [AS_PIC, AS_PIC, "in a cozy cafe"] + [AS_PIC] * 4  # only fields still at their default change
     assert fr.evaluate("ui.mode") == "i2va" and vals() == held, vals()
+    assert fr.evaluate(light + ".map(v)") == [AS_PIC] * 6  # the time of day, atmosphere and lighting too
     assert fr.evaluate(AS_OPT) == [False] * 7
     plain = fr.evaluate("last.plain")
     assert "as in the picture" not in plain and "[Shot 1] In a cozy cafe. The woman shown in <Picture 1> " in plain, plain
@@ -2340,10 +2343,10 @@ def test_look_keeps_as_pic_style_in_image_modes(page, base):
     assert fr.evaluate("v('s1_style')") == AS_PIC
     look(frame, "Warm drama")
     got = fr.evaluate(LOOKV)
-    assert got["s"] == AS_PIC and got["l"] == [GOLD] * 5 and got["chips"] == ["dolly", "wide to close", "calm"], got
+    assert got["s"] == AS_PIC and got["l"] == got["a"] == [AS_PIC] * 5 and got["chips"] == ["dolly", "wide to close", "calm"], got  # the light is the picture's too
     assert fr.evaluate(COMPS) == [AS_PIC, CLOSE] and fr.evaluate("getState().own") == []
     plain = fr.evaluate("last.plain")
-    assert "ive-action" not in plain and "[Shot 1] With floating dust motes, with warm golden-hour light." in plain, plain
+    assert "ive-action" not in plain and "dust motes" not in plain and GOLD not in plain, plain
     assert "left to the picture" in fr.evaluate("$('lookInfo').textContent")
     assert saved_run(page, frame)[1][0] == plain
     look(frame, "Animated")
@@ -2366,6 +2369,58 @@ def test_look_keeps_as_pic_style_in_image_modes(page, base):
     frame.locator("#s1_style").select_option(AS_PIC)
     look(frame, "Dreamy")
     assert fr.evaluate("[v('s1_style'),getState().own]") == [AS_PIC, ["s1_style"]]
+
+
+LIGHT = "range(maxShots()).flatMap(i=>['time_of_day','atmosphere','lighting'].map(k=>v('s'+i+'_'+k)))"
+
+
+def test_picture_keeps_its_light_and_time(page, base):
+    """In a picture mode the time of day, the atmosphere and the lighting are the picture's, like its look, framing and place:
+    "(as in the picture)" unless set by hand, never set by a look there. The sample's "at dusk" goes too. Whatever the click
+    order, the result is the same; what is set by hand is kept."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})  # a new node: the worked example, "at dusk"
+    assert fr.evaluate("v('s1_time_of_day')") == "at dusk" and "at dusk" in fr.evaluate("last.plain")
+    assert fr.evaluate("['s1_time_of_day','s1_atmosphere','s1_lighting','s2_lighting'].map(id=>$(id).options[0].value)") == [AS_PIC] * 4
+    frame.locator("#modes button[data-m=i2va]").click()
+    assert fr.evaluate(LIGHT) == [AS_PIC] * 15, fr.evaluate(LIGHT)
+    plain = fr.evaluate("last.plain")
+    assert "at dusk" not in plain and "as in the picture" not in plain, plain
+    assert saved_run(page, frame)[1][0] == plain
+    frame.locator("#modes button[data-m=t2va]").click()  # back: the sample's time again, nothing set by hand
+    assert fr.evaluate("[v('s1_time_of_day'),v('s1_lighting'),getState().own]") == ["at dusk", "", []]
+    # a look in a picture mode leaves them to the picture; without a picture it sets them
+    frame.locator("#modes button[data-m=i2va]").click()
+    look(frame, "Conversation")
+    assert fr.evaluate(LIGHT) == [AS_PIC] * 15 and OVERCAST not in fr.evaluate("last.plain")
+    assert "lighting and atmosphere are left to the picture" in fr.evaluate("$('lookInfo').textContent"), fr.evaluate("$('lookInfo').textContent")
+    a = fr.evaluate("JSON.stringify(stateForSave())")
+    frame.locator("#modes button[data-m=t2va]").click()
+    assert fr.evaluate("range(5).map(i=>v('s'+i+'_lighting'))") == [OVERCAST] * 5 and fr.evaluate("v('s1_time_of_day')") == "at dusk"
+    # the other order: look first, then the picture mode, gives the same state
+    frame.locator("#modes button[data-m=i2va]").click()
+    assert fr.evaluate("JSON.stringify(stateForSave())") == a
+    # set by hand in a picture mode: kept through a look, a mode switch and back, and a new shot starts in it
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#s1_lighting").select_option("lit by neon signs")
+    frame.locator("#tabs button[data-t=clip]").click()
+    look(frame, "Warm drama")
+    frame.locator("#modes button[data-m=fl2va]").click()
+    assert fr.evaluate("[v('s1_lighting'),v('s2_lighting')]") == ["lit by neon signs", AS_PIC]
+    assert "lit by neon signs" in fr.evaluate("last.plain").lower() and GOLD not in fr.evaluate("last.plain")
+    fr.evaluate("setShots(1);render()")
+    frame.locator("#tabs button[data-t=shots]").click()
+    frame.locator("#shotAdd").click()
+    assert fr.evaluate("[ui.shots,v('s2_lighting'),v('s2_time_of_day')]") == [2, "lit by neon signs", AS_PIC]
+    assert saved_run(page, frame, 2)[1][0] == fr.evaluate("last.plain")
+    # Reset to look in a picture mode hands the lighting back to the picture
+    fr.evaluate("resetLook()")
+    assert fr.evaluate("[v('s1_lighting'),v('s2_lighting')]") == [AS_PIC, AS_PIC]
+    # a node saved with the earlier wording keeps its (empty) conditions in a picture mode: nothing turns them into the picture's
+    old = {"v": 1, "ui": {"mode": "i2va", "len": 243, "lenMode": "preset", "shots": 1}, "vals": {"subj1_identity": "human \u00b7 woman"}, "vary": []}
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert fr.evaluate("['s1_time_of_day','s1_atmosphere','s1_lighting'].map(v)") == ["", "", ""]
+    look(frame, "Neon night")
+    assert fr.evaluate("['s1_time_of_day','s1_atmosphere','s1_lighting'].map(v)") == ["", "", ""]
 
 
 def test_look_value_missing_from_options_is_marked(page, base):
@@ -2575,8 +2630,8 @@ def test_old_state_follows_chips_and_looks(page, base):
     for key in "12":
         page.keyboard.press(key)
         assert fr.evaluate(three) == want, (key, fr.evaluate(three))
-    look(frame, "Animated")  # in a picture mode the style stays as loaded; the lighting is the look's
-    assert fr.evaluate(three)[2] == "cinematic live-action" and fr.evaluate("v('s1_lighting')") == OVERCAST
+    look(frame, "Animated")  # in a picture mode the style and the lighting stay as loaded: a look sets neither
+    assert fr.evaluate(three)[2] == "cinematic live-action" and fr.evaluate("v('s1_lighting')") == fresh["s1_lighting"]
 
 
 def test_new_shot_under_a_look_takes_the_looks_lighting(page, base):

@@ -531,10 +531,11 @@ const WS="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202
 const trim=s=>String(s).replace(TRIM_RE,"");
 /* h3_core.one_line: a one-line box drops line breaks; said here too, so the rule does not rest on the browser alone */
 const oneLine=s=>String(s).replace(/[\r\n]/g,"");
-/* A picture mode can leave the look, the framing and the place to the input picture: s1_style, s{i}_composition and s{i}_setting
-   set to AS_PIC add no text (h3_core.AS_PIC). It is the editor's own first option there, never an options-file value, never drawn. */
-const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
-const picFields=()=>["s1_style"].concat(range(maxShots()).flatMap(i=>[`s${i}_composition`,`s${i}_setting`])).filter(id=>$(id));
+/* A picture mode can leave the look, the framing, the place, the time of day, the atmosphere and the lighting to the input picture:
+   s1_style and each shot's other five set to AS_PIC add no text (h3_core.AS_PIC, PIC_KINDS, in the order a shot writes them). It
+   is the editor's own first option there, never an options-file value, never drawn, and in a picture mode no look sets them. */
+const AS_PIC="(as in the picture)",PIC_KINDS=["style","composition","setting","time_of_day","atmosphere","lighting"],INHERIT=["setting","time_of_day","weather","atmosphere","lighting"];
+const picFields=()=>["s1_style"].concat(range(maxShots()).flatMap(i=>PIC_KINDS.slice(1).map(k=>`s${i}_${k}`))).filter(id=>$(id));
 /* ---------- camera and cut chips, and the fields the user set by hand ----------
    Three chips on the Clip tab set many fields at once. Mount: the camera move of every shot, in today's camera sentences and H3's
    own motion words (which move goes with which mount is my choice). Coverage: the framing of each shot in use. Tempo: how many
@@ -555,10 +556,15 @@ let own=new Set();
    turns those into "(as in the picture)", but they are not the user's, so a chip or a look sets them like any new field.
    Saved with the state, so undo and reopening keep it. */
 let held=new Set();
+/* The worked example a new node opens with (start()) sets governed fields of its own: Shot 1's "at dusk". They are presets, not the
+   user's: a picture mode leaves them to the picture, and leaving it brings them back. Saved with the state ("sample", like
+   `held`), so reopening the node keeps that; the node never reads it. */
+let SAMPLE={};
+const base=id=>has(SAMPLE,id)?SAMPLE[id]:FRESH[id];
 /* The fields a preset can set: a shot's look, framing, place, camera move, lighting and atmosphere (GOV), and, under a look, the
    music, the ambience and the "no score" switch. The three chips are in `own` too when the user picked them: a look sets a chip
    only while it is not the user's. */
-const GOV=/^s([0-9]+)_(style|composition|setting|motion|amp|speed|lighting|atmosphere)$/,CAMK=["motion","amp","speed"];
+const GOV=/^s([0-9]+)_(style|composition|setting|time_of_day|motion|amp|speed|lighting|atmosphere)$/,CAMK=["motion","amp","speed"];
 const CHIPS=["mount","coverage","tempo"],CHIP_T={mount:MOUNTS,coverage:COVERAGES,tempo:TEMPOS},CHIP_DEF={mount:"",coverage:"",tempo:"custom"},LOOKK=["style","lighting","atmosphere"];
 const isGov=id=>GOV.test(id)||/^mus_/.test(id)||id==="snd_ambient"||id==="nomus"||CHIPS.includes(id);
 const govIds=()=>Object.keys(FRESH).filter(id=>isGov(id)&&!CHIPS.includes(id));
@@ -585,11 +591,11 @@ function lookPool(id){if(v("lookDice")===false)return null;const names=lookNames
   const ins=lookPairs(id).filter(p=>names.includes(p[0])),alive=ins.filter(p=>p[1]>0),p=(alive.length?alive:ins).map(p=>p[0]);return p.length?p:null}
 const lookFixed=id=>{const p=lookPool(id);return!!p&&p.length===1};
 /* A field the look sets that holds another value of the look's pool: Shuffle drew it from the look, so it is not the user's.
-   It stays through chips and mode switches, and the next look (or Reset to look) replaces it. Not the style of a picture mode,
-   which follows the picture, not the look. */
-const fromLook=id=>{const P=lookPool(id);return!!P&&!(FRAME_PICS[ui.mode]&&/_style$/.test(id))&&P.includes(v(id))};
+   It stays through chips and mode switches, and the next look (or Reset to look) replaces it. Not the style, lighting or
+   atmosphere of a picture mode, which follow the picture, not the look. */
+const fromLook=id=>{const P=lookPool(id);return!!P&&!(FRAME_PICS[ui.mode]&&/_(style|lighting|atmosphere)$/.test(id))&&P.includes(v(id))};
 /* the value a click on look L gives a field. undefined: the look names nothing the field's list has, so the field stays as it is. */
-function lookFirst(L,id){const names=lookNames(L,id);if(!names)return FRESH[id];const o=lookOpts(id);return names.find(x=>o.includes(x))}
+function lookFirst(L,id){const names=lookNames(L,id);if(!names)return base(id);const o=lookOpts(id);return names.find(x=>o.includes(x))}
 /* a shot's camera move, amplitude and speed are one choice: one of them set by hand keeps all three */
 const owned=id=>{const m=id.match(GOV);return m&&CAMK.includes(m[2])?CAMK.some(k=>own.has(`s${m[1]}_${k}`)):own.has(id)};
 const mountNow=()=>{const x=v("mount");return has(MOUNTS,x)?x:""},coverNow=()=>{const x=v("coverage");return has(COVERAGES,x)?x:""},tempoNow=()=>{const x=v("tempo");return has(TEMPOS,x)?x:"custom"};
@@ -600,11 +606,11 @@ function presetOf(id){const L=lookObj();
   if(id==="nomus")return L?L.nomus===true:FRESH[id];
   const m=id.match(GOV);if(!m)return isGov(id)?(L?lookFirst(L,id):FRESH[id]):undefined;  // music and ambience
   const i=+m[1],k=m[2],pic=!!FRAME_PICS[ui.mode];
-  if(k==="lighting"||k==="atmosphere"||(k==="style"&&!pic))return L?lookFirst(L,id):FRESH[id];  // with an input picture the style is the picture's
+  if(LOOKK.includes(k)&&!pic)return L?lookFirst(L,id):base(id);  // with an input picture the style, lighting and atmosphere are the picture's
   if(CAMK.includes(k)){const mt=mountNow();return mt?MOUNTS[mt][1+CAMK.indexOf(k)]:FRESH[id]}
   if(k==="composition"){const c=coverNow();
     if(c&&i<=ui.shots&&!(pic&&i===1)){const x=COVERAGES[c][1](i,ui.shots);return pairs(cfg.fields.composition).some(o=>o[0]===x)?x:undefined}}  // in a picture mode shot 1 is left to the picture
-  return pic&&!held.has(id)?AS_PIC:FRESH[id]}
+  return pic&&!held.has(id)?AS_PIC:base(id)}
 /* the shots and cuts a tempo asks for; with fewer shots on offer, as many as there are, evenly spaced. null for Custom. */
 function tempoPlan(){const c=TEMPOS[tempoNow()][1];if(!c)return null;const n=Math.min(c.length+1,maxShots());return{n,cuts:range(n).slice(1).map(i=>n===c.length+1?c[i-2]:"")}}
 /* Recompute everything the presets govern. Run after a chip, the number of shots or the mode changed. It reads no earlier value
@@ -638,11 +644,11 @@ const customTempo=()=>{$("tempo").value="custom";own.add("tempo")};
 /* One click on a look: every field and chip it governs that is not the user's takes the look's value. The look that is on,
    clicked again, is off. One undo step. */
 function pickLook(name){commit();$("look").value=lookNow()===name?"":name;applyPresets(true);paintSegs();showShot();render()}
-/* Reset to look: the look takes back its chips and fields, and the chips the camera moves and framings they set. The place of a
-   shot is not a look's and stays. One undo step. */
+/* Reset to look: the look takes back its chips and fields, and the chips the camera moves and framings they set. The place and the
+   time of day of a shot are not a look's and stay. One undo step. */
 function resetLook(){if(!lookObj())return;commit();for(const id of CHIPS)own.delete(id);
   const m=presetOf("mount"),c=presetOf("coverage");
-  for(const id of govIds()){const g=id.match(GOV),k=g?g[2]:"";if(CAMK.includes(k)?m:k==="composition"?c:k!=="setting")own.delete(id)}
+  for(const id of govIds()){const g=id.match(GOV),k=g?g[2]:"";if(CAMK.includes(k)?m:k==="composition"?c:k!=="setting"&&k!=="time_of_day")own.delete(id)}
   applyPresets(true);paintSegs();showShot();render();toast("Everything follows the look again","reset")}
 /* Reset: the chips that are set take back the fields the user set by hand */
 function resetCam(){commit();const m=mountNow(),c=coverNow();
@@ -666,7 +672,7 @@ function paintLook(camDots){const L=lookObj(),name=lookNow(),n=ui.shots,kept=[];
   const missing=["s1_style","s1_lighting","s1_atmosphere","snd_ambient"].concat(Object.keys(cfg.music).map(k=>"mus_"+k)).flatMap(id=>{const o=lookOpts(id);return(lookNames(L,id)||[]).filter(x=>!o.includes(x)).map(x=>`"${x||"(none)"}" (${lookKey(id).replace(/^mus_/,"music ").replace("snd_ambient","ambience")})`)})
     .concat(CHIPS.filter(id=>typeof L[id]==="string"&&!has(CHIP_T[id],L[id])).map(id=>`"${L[id]}" (${id==="mount"?"camera mount":id})`));
   $("lookInfo").textContent=(kept.length?`Kept as you set them: ${kept.join(", ")}. Reset to look hands them back.`:"Every field follows this look.")
-    +(FRAME_PICS[ui.mode]&&lookNames(L,"s1_style")&&!owned("s1_style")?" Shot 1's style is left to the picture.":"")
+    +(FRAME_PICS[ui.mode]?" The style, lighting and atmosphere are left to the picture, except where you set them.":"")
     +(missing.length?` Not in prompt_options.json, so not used: ${missing.join(", ")}.`:"");
   if(v("lookDice")===false){$("lookDiceInfo").textContent=EMBED?"Off: random runs draw from every option, as without a look.":"Off: Shuffle and Batch draw from every option, as without a look.";return}
   const free=[...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>{const m=id.match(/^s(\d+)_/);return!fixedField(id)&&!(m&&+m[1]>n)}),
@@ -1032,6 +1038,7 @@ function audioLayers(silent,nomus,W){const snd=[],mus=[];
     else if(layer===AUDIO_LAYERS[2]&&nomus)W.push(["audio",`${l} is the music score, but the clip has no score, so its sentence is not written.`]);
     else(layer===AUDIO_LAYERS[1]?snd:mus).push(subst(LAYER_LINES[layer+"|"+COPY_ROLES.includes(v(`audio${a}_role`))],{a:l}))}
   return[snd,mus]}
+const STYLE_KEPT="the visual style of {src} is applied to the target video.";  // h3_core.STYLE_KEPT: a style picture's retention line
 const explain=(marker,label,src)=>({fully_preserved:`${label} keeps the look defined by ${src} exactly as it appears.`,
   partially_preserved:`${label} keeps its identity and key features from ${src}, while other details may change.`,
   attribute_transfer:`selected attributes from ${src} are transferred onto ${label}.`,weak_reference:`${src} is only a loose reference for ${label}.`})[marker];
@@ -1550,7 +1557,7 @@ function buildChrome(){
 }
 function build(){
   const S=cfg.subjects,ms=S.max_subjects,P=$("panels"),F=cfg.fields;
-  /* a shot's dropdown from the options file; the three kinds a picture can settle get AS_PIC on top (weight 0), the default stays the first real option */
+  /* a shot's dropdown from the options file; the kinds a picture can settle (PIC_KINDS) get AS_PIC on top (weight 0), the default stays the first real option */
   const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
     const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
     f.querySelector("option").dataset.aspic="1";return f};
@@ -1754,7 +1761,7 @@ function paintSegs(){
    hand" mark. The exception is the lighting and atmosphere of a look that is on: in a new shot they are the look's, whatever
    the shot before holds and whether the look or the hand-set value came first. No value and no mark is copied (applyPresets,
    which always follows, writes the look's value). */
-const lookSets=id=>{const L=lookObj();return!!L&&lookNames(L,id)!==null&&lookFirst(L,id)!==undefined};
+const lookSets=id=>{const L=lookObj();return!!L&&!FRAME_PICS[ui.mode]&&lookNames(L,id)!==null&&lookFirst(L,id)!==undefined};  // (a picture mode: the picture's, so the shot before's)
 function inheritShot(i,k){const from=`s${i-1}_${k}`,to=`s${i}_${k}`;
   if(LOOKK.includes(k)&&lookSets(to)){own.delete(to);return}
   copyVal(from,to);copyOwn(from,to);held.has(from)?held.add(to):held.delete(to)}
@@ -1770,7 +1777,8 @@ function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(
 function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
   if(![...b.options].some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value)}
   b.value=a.value}
-/* Into a picture mode: look, framing and place that are not the user's (never picked, and not from a loaded state) become AS_PIC.
+/* Into a picture mode: look, framing, place, time of day, atmosphere and lighting that are not the user's (never picked, and not
+   from a loaded state) become AS_PIC.
    Out of one: they go back to the default or to what the chips say, and so does an AS_PIC the user picked, which only means
    something with a picture. A field the user set is otherwise never touched, also when it holds the default. One undo step. */
 function setMode(m){commit();const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
@@ -1896,9 +1904,9 @@ function compose(frames=real().frames){
     const g=k=>v(`s${i}_${k}`);
     if(i>1)lastc=cutx[i-2]/10;
     /* "(as in the picture)": the field adds no text; without an input picture it needs a value */
-    for(const what of(i===1?["style"]:[]).concat(["composition","setting"]))if(g(what)===AS_PIC&&!fp.length)W.push(["shots",`Shot ${i} ${what} is "${AS_PIC}", but ${mode} has no input picture. Pick a value.`]);
+    for(const what of(i===1?["style"]:[]).concat(PIC_KINDS.slice(1)))if(g(what)===AS_PIC&&!fp.length)W.push(["shots",`Shot ${i} ${what.split("_").join(" ")} is "${AS_PIC}", but ${mode} has no input picture. Pick a value.`]);
     const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
-    let env=[pv("setting"),g("time_of_day"),g("weather"),g("atmosphere"),g("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
+    let env=[pv("setting"),pv("time_of_day"),g("weather"),pv("atmosphere"),pv("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
     const comp=pv("composition"),style=pv("style"),subs=[];if(i===1)style1=style;
     const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
     /* one sentence for those who first appear together, ahead of their own sentences */
@@ -1964,7 +1972,7 @@ function compose(frames=real().frames){
         if(isPic?role(num)==="(unused)":!inUse(`video${num}_role`))W.push(["refs",`${l} comes from <${src}>, but that ${isPic?"picture":"video"}'s role is still "unused".`])}
       if(!here.length&&!spoke.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
     for(const p of range(NP))if(role(p)==="style reference"){const l=`<Subject ${slots.length+styles.length+1}>`;styles.push(l);
-      defs.push(`${l} is the visual style shown in <Picture ${p}>.`);sums.push(`${l} sets the visual style.`);ret.push(`${l} (visual style): attribute_transfer - ${explain("attribute_transfer",l,`<Picture ${p}>`)}`)}
+      defs.push(`${l} is the visual style shown in <Picture ${p}>.`);sums.push(`${l} sets the visual style.`);ret.push(`${l} (visual style): attribute_transfer - `+subst(STYLE_KEPT,{src:`<Picture ${p}>`}))}
     for(const p of range(NP)){const opens=range(n).filter(i=>v(`s${i}_anchor`)===`Picture ${p}`).map(i=>`[Shot ${i}]`);  // a picture that a shot begins from gets a line of its own (guide 2.2)
       if(opens.length){defs.push(`<Picture ${p}> is the first frame of ${listing(opens)}.`);sums.push(`${listing(opens)} ${opens.length===1?"begins":"begin"} from <Picture ${p}>.`);
         ret.push(`<Picture ${p}> (${opens.map(x=>x+" first frame").join(", ")}): fully_preserved - `+(opens.length===1?"the shot opens on this frame.":"each of these shots opens on this frame."))}}
@@ -1989,7 +1997,7 @@ function compose(frames=real().frames){
        then a sentence per reference role in label order. It names no label that has no definition line. */
     tasks=taskTypes(slots,n);
     const picks=v("task_auto")?tasks.map(x=>x[0]):[...new Set([v("task_1"),v("task_2")].filter(x=>TASKS_V2.includes(x)))];
-    const place1=v("s1_setting")===AS_PIC?"":v("s1_setting"),tod1=v("s1_time_of_day"),shown=slots.filter(j=>range(n).some(i=>v(`s${i}_subj${j}_here`))).map(j=>`<Subject ${lab[j]}>`),
+    const place1=v("s1_setting")===AS_PIC?"":v("s1_setting"),tod1=v("s1_time_of_day")===AS_PIC?"":v("s1_time_of_day"),shown=slots.filter(j=>range(n).some(i=>v(`s${i}_subj${j}_here`))).map(j=>`<Subject ${lab[j]}>`),
       edited=range(NV).filter(k=>v(`video${k}_role`)==="editing source").map(k=>`<Video ${k}>`);
     const summ=[`[${(picks.length?picks:[TASKS_V2[3]]).join(" + ")}]`,edited.length?`The target video is an edited version of ${listing(edited)}.`:"",
       `The target video shows ${listing(shown)||"the scene"}`+(place1?" "+place1:"")+(tod1?", "+tod1:"")+".",
@@ -2236,7 +2244,7 @@ function paintWire(){
   $("wireProbs").replaceChildren(...P.map(p=>h("div",{class:"wprob"+(p.level==="info"?" info":""),data:{id:p.id}},h("span",{},p.text),
     p.fix?h("button",{type:"button",class:"chip",id:"wfix_"+p.fix.id,disabled:!!FIX_WAIT,onclick:()=>askFix(p.fix)},p.fix.label):null)));
 }
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{})}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(Object.keys(SAMPLE).length?{sample:{...SAMPLE}}:{}),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{})}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
@@ -2272,7 +2280,8 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
   return!list||list.includes(x)}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
-function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
+function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();
+  SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>typeof x==="string"&&GOV.test(id)&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
     e.value=x};
@@ -2446,24 +2455,25 @@ function cleanState(st){
   if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
   if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
   return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),maxShots())},
-    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held};
+    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held,sample:st.sample};
 }
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
   OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
-  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held})}
+  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample})}
   else{/* worked example so the output isn't empty */
     const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
     pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
-    pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk")}
+    pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk");
+    SAMPLE=Object.fromEntries(govIds().filter(id=>v(id)!==FRESH[id]).map(id=>[id,v(id)]))}  // its time of day is a preset, not the user's
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
 }
 /* ---------- embedded in ComfyUI: talk to the node by postMessage ----------
    ComfyUI serves this page itself, so the window that opened it has this page's origin: messages are sent to that origin only
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
-function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{})}}
+function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */

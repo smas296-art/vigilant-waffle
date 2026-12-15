@@ -27,7 +27,9 @@ AS_PIC = "(as in the picture)"
 OST = ['Say "cheese" for $& and $1', "NO ENTRY {line}", '"OPEN"', "50% off $$ \u201ctoday\u201d"]  # on-screen text, verbatim
 N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
-NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
+LIGHT = [o for k in ("time_of_day", "atmosphere", "lighting") for o in core.opts_of(core.cfg()["fields"][k]) if o]
+PIC3 = ("time_of_day", "atmosphere", "lighting")  # what a picture mode also leaves to the picture
+NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting|time of day|atmosphere|lighting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
                      r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <|has the retention marker )"
                      r"|^Shot \d opens on <Picture \d>, but that picture's role isn't \"frame anchor\"\.$"
                      r"|^<Audio \d> is (the voice reference for|set as the voice of|the ambience layer|the music score)"
@@ -409,6 +411,9 @@ def setup_js(t):
          where there is no input picture (a warning, and still no text). On-screen text in every second setup. */
       const PF=['s1_style','s1_composition','s1_setting','s2_composition','s2_setting','s3_composition','s3_setting','s4_composition','s4_setting','s5_composition','s5_setting'];
       if(FRAME_PICS[MODES[{t}%5][0]]||{t}%7==0)PF.forEach((id,q)=>{{if(({t}+q)%3!=0||{t}%10==1)$(id).value=AS_PIC}});
+      /* the time of day, atmosphere and lighting too, on another rotating subset (a look leads them in most cases: there they
+         follow the picture in a picture mode, and the look without one) */
+      if(FRAME_PICS[MODES[{t}%5][0]]||{t}%7==0)for(let i=1;i<=5;i++)['time_of_day','atmosphere','lighting'].forEach((k,q)=>{{if(({t}+i+q)%4!=0||{t}%10==1)$(`s${{i}}_${{k}}`).value=AS_PIC}});
       for(let i=1;i<=5;i++){{$(`s${{i}}_ost`).value='';$(`s${{i}}_ost_on`).value=$(`s${{i}}_ost_on`).options[0].value}}
       if({t}%2==1){{const SF=[...$('s1_ost_on').options].map(o=>o.value);
         $('s1_ost').value={json.dumps(OST)}[({t}>>1)%4];$('s1_ost_on').value=SF[{t}%SF.length];
@@ -764,6 +769,9 @@ def test_preview_equals_queued_prompt(page, base):
         bare = state["ui"]["mode"] in core.FRAME_PICS and all(state["vals"][k] == AS_PIC for k in ("s1_style", "s1_composition", "s1_setting"))
         if bare:
             assert not [o for o in SCENE if o and o.lower() in shot1.lower()], shot1
+        light = state["ui"]["mode"] in core.FRAME_PICS and all(state["vals"]["s1_" + k] == AS_PIC for k in PIC3)
+        if light:  # time of day, atmosphere and lighting left to the picture: none of their words in shot 1
+            assert not [o for o in LIGHT if o.lower() in shot1.lower()], shot1
         for what, there in (("two or more lines in shot 1", shot1.count("<d>") >= 2), ("three lines in shot 1", shot1.count("<d>") == 3),
                             ("a line in shot 2", "[Shot 2]" in desc and "<d>" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
                             ("two speakers together", bool(re.search(r"\(S\d,S\d\) \w+( out)? together, <d>", desc))),
@@ -781,6 +789,9 @@ def test_preview_equals_queued_prompt(page, base):
                             ("full reference dialogue", bool(re.search(r"<Subject \d> \(S\d\) ", desc))),
                             ("as in the picture, in a picture mode", state["ui"]["mode"] in core.FRAME_PICS and AS_PIC in state["vals"].values()),
                             ("a picture-mode shot 1 with no look, framing or place", bare),
+                            ("a picture-mode shot 1 with no time of day, atmosphere or lighting", light),
+                            ("time of day left to the picture in a later shot", state["ui"]["mode"] in core.FRAME_PICS and any(
+                                state["vals"][f"s{i}_time_of_day"] == AS_PIC for i in range(2, desc.count("[Shot ") + 1))),
                             ("as in the picture without an input picture", any(AS_PIC in w for w in warns)),
                             ("on-screen text", ' reading "' in desc and '" is clearly visible.' in desc),
                             ("on-screen text in shot 2", "[Shot 2]" in desc and "clearly visible" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
@@ -811,10 +822,10 @@ def test_preview_equals_queued_prompt(page, base):
         assert vals["look"] == lk and vals["lookDice"] is True, (t, vals["look"])
         music = "non_diegetic_music: " + sect["non_diegetic_music"][0] if sect else next(x for x in preview.split("\n") if x.startswith("non_diegetic_music: "))
         music = re.sub(r" (The score follows the style of <Audio \d>|<Audio \d> is directly reused as the complete audience-only score)\.", "", music)  # (an audio file's layer)
-        if look_led(t):
+        if look_led(t):  # (in a picture mode the style, lighting and atmosphere are the picture's)
             assert vals["s1_style"] == (AS_PIC if pic else L["style"][0]), (t, vals["s1_style"])
             for i in range(1, 6):
-                assert [vals[f"s{i}_lighting"], vals[f"s{i}_atmosphere"]] == [L["lighting"][0], L["atmosphere"][0]], (t, i)
+                assert [vals[f"s{i}_lighting"], vals[f"s{i}_atmosphere"]] == ([AS_PIC] * 2 if pic else [L["lighting"][0], L["atmosphere"][0]]), (t, i)
             assert vals["snd_ambient"] == L["snd_ambient"][0] and vals["nomus"] is (L.get("nomus") is True), (t, lk)
             bits = [x for x in (L[k][0] if k in L else core.opts_of(MUSIC[k[4:]])[0] for k in ("mus_" + m for m in MUSIC)) if x]
             assert [vals["mus_" + m] for m in MUSIC] == [L["mus_" + m][0] if "mus_" + m in L else core.opts_of(MUSIC[m])[0] for m in MUSIC], (t, lk)
@@ -827,6 +838,9 @@ def test_preview_equals_queued_prompt(page, base):
                             ("a look that sets the chips", look_chips(t) and not {"mount", "coverage", "tempo"} & set(state["own"])),
                             ("chips kept from a look", bool(lk) and not look_chips(t) and {"mount", "coverage"} <= set(state["own"])),
                             ("a look in a picture mode, style left to the picture", look_led(t) and pic and vals["s1_style"] == AS_PIC),
+                            ("a look in a picture mode, lighting and atmosphere left to the picture", look_led(t) and pic and not any(
+                                x in desc for x in L["lighting"] + L["atmosphere"] if x) and AS_PIC == vals["s1_lighting"] == vals["s2_atmosphere"]),
+                            ("a look's lighting without a picture", look_led(t) and not pic and bool(L["lighting"][0]) and L["lighting"][0] in desc.lower()),
                             ("a look with no score", look_led(t) and music.endswith(": N/A") and vals["nomus"] is True)):
             seen[what] = seen.get(what, 0) + bool(there)
         if cam_led:

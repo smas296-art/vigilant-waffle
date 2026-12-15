@@ -277,6 +277,33 @@ def test_as_pic_in_text_mode_warns():
     assert d.startswith("[Shot 1] A woman walks slowly forward."), d
 
 
+def test_as_pic_time_atmosphere_and_lighting():
+    """A picture mode also leaves the time of day, the atmosphere and the lighting to the picture: set to "(as in the picture)"
+    they add no text, as the place does; without an input picture they need a value, with the same note."""
+    full = dict(s1_style=AS_PIC, s1_composition=AS_PIC, s1_setting=AS_PIC, s1_weather="in light rain")
+    pics = dict(s1_time_of_day=AS_PIC, s1_atmosphere=AS_PIC, s1_lighting=AS_PIC, s2_time_of_day=AS_PIC, s2_atmosphere=AS_PIC, s2_lighting=AS_PIC)
+    for mode in ("i2va", "fl2va", "l2va"):
+        out = run(pic(mode, 2, **full, **pics))
+        d = desc_of(out)
+        assert d.startswith("[Shot 1] In light rain. The woman shown in <Picture 1> walks slowly forward."), (mode, d)
+        assert "as in the picture" not in out[0] + out[6], (mode, out)
+    # each on its own, beside real values of the others
+    vals = dict(full, s1_time_of_day="at dusk", s1_atmosphere="with drifting steam", s1_lighting="lit by neon signs")
+    assert desc_of(run(pic(**vals))).startswith("[Shot 1] At dusk, in light rain, with drifting steam, lit by neon signs. The woman")
+    for k, x in (("time_of_day", "at dusk, "), ("atmosphere", "with drifting steam, "), ("lighting", ", lit by neon signs")):
+        d = desc_of(run(pic(**dict(vals, **{"s1_" + k: AS_PIC}))))
+        assert x not in d and "as in the picture" not in d and d.startswith("[Shot 1] "), (k, d)
+    # no input picture: a note for each, in the order the scene is written, and still no text
+    for mode in ("t2va", "ref2va"):
+        out = run(pic(mode, 2, **pics))
+        assert "as in the picture" not in out[0], (mode, out[0])
+        want = [f'- Shot {i} {k} is "{AS_PIC}", but {mode} has no input picture. Pick a value.' for i in (1, 2) for k in ("time of day", "atmosphere", "lighting")]
+        assert [n for n in out[6].split("\n") if "as in the picture" in n] == want, (mode, out[6])
+    # Full reference: the summary says no time of day either
+    out = run(pic("ref2va", 1, s1_time_of_day=AS_PIC, s1_setting="in a cozy cafe"))
+    assert "The target video shows <Subject 1> in a cozy cafe. It runs" in out[0], out[0]
+
+
 def test_as_pic_is_never_drawn():
     """Random and step-through runs pick from the options file only; a file that lists the literal as a real option
     does not change that under wording 2."""

@@ -163,7 +163,7 @@ def test_retention_lines_have_shot_notes():
     assert r(full) == [
         "<Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - <Subject 1> keeps the look defined by <Picture 1> exactly as it appears.",
         "<Subject 2> (appears in [Shot 1]): fully_preserved - <Subject 2> keeps the look defined by <Video 3> exactly as it appears.",
-        "<Subject 3> (visual style): attribute_transfer - selected attributes from <Picture 2> are transferred onto <Subject 3>.",
+        "<Subject 3> (visual style): attribute_transfer - the visual style of <Picture 2> is applied to the target video.",  # (not onto itself)
         "<Picture 3> ([Shot 2] first frame): fully_preserved - the shot opens on this frame.",
         "<Video 1> (source video): partially_preserved - serves as the editing source for the target video.",
         "<Video 2> (continuation source): partially_preserved - serves as the continuation source for the target video.",

@@ -57,7 +57,7 @@ The editor has six tabs: **Clip**, **References**, **Cast & stage**, **Shots**, 
 
 - **Source strip** (inside ComfyUI). Length, frame size and the reference-picture setting the clip will really use, and where each comes from: this node, or the title of the node wired into the socket. When a length comes from a node whose value is only known at run time, the strip says so and the preview uses this node's own length.
 - **Wiring card** (inside ComfyUI). See [Using it with ComfyUI's H3 nodes](#using-it-with-comfyuis-h3-nodes).
-- **Look.** Seven looks (Conversation, Warm drama, Documentary, Neon night, Thriller, Dreamy, Animated). A click sets shot 1's style, the lighting and atmosphere of every shot, the music, the ambience, "no score" for some, and the three camera chips below. The style dropdown lives on this card. With **Shuffle stays within the look** on, the dice and the node's random runs draw only from the look's own values for those fields; a field the look leaves one value for is not drawn at all.
+- **Look.** Seven looks (Conversation, Warm drama, Documentary, Neon night, Thriller, Dreamy, Animated). A click sets shot 1's style, the lighting and atmosphere of every shot, the music, the ambience, "no score" for some, and the three camera chips below; in a picture mode it leaves the style, lighting and atmosphere to the picture. The style dropdown lives on this card. With **Shuffle stays within the look** on, the dice and the node's random runs draw only from the look's own values for those fields; a field the look leaves one value for is not drawn at all.
 - **Length.** Chips for 5, 10 and 15 seconds (inside a bracket marked "H3's trained range"), 20 seconds and Custom. A custom length rounds up to 17k+5 frames the same way ComfyUI does. Under it is the **cut strip**: a segment per shot; drag a marker to move where a shot starts, or press **Even spacing**.
 - **Video size.** A shape (16:9, 9:16, 1:1, 4:3, 3:4, 21:9 or custom) at the native size or at a draft size (about 0.4 or 0.3 megapixels) for quick tests, and, in full reference, the H3 node's `ref_image_size` (`match` or `max`). The square is 768×768.
 - **Style embedding.** Added as `embedding:name` at the start of Shot 1. Inside ComfyUI the box suggests the files in `ComfyUI/models/embeddings/`.
@@ -67,7 +67,7 @@ The editor has six tabs: **Clip**, **References**, **Cast & stage**, **Shots**, 
   - **Tempo** sets how many shots there are and where they cut: single take, calm (2 shots), dynamic (3), chaotic (5). Moving a cut, or adding or removing a shot, switches it to Custom.
 - **Shots.** How many shots the clip has.
 
-The result is the same whatever order you click looks and chips in. A field you set yourself (a framing, a camera move, a style, a lighting) is kept: it shows a small dot and the card says "set by hand"; **Reset** on the Camera and cut card hands those fields back to the chips, and **Reset to look** on the Look card hands everything back to the look. The mode switch works the same way: entering a picture mode sets the look, framing and place you have not set yourself to "(as in the picture)", and leaving it sets them back. The node itself only ever sees the resulting values.
+The result is the same whatever order you click looks and chips in. A field you set yourself (a framing, a camera move, a style, a lighting) is kept: it shows a small dot and the card says "set by hand"; **Reset** on the Camera and cut card hands those fields back to the chips, and **Reset to look** on the Look card hands everything back to the look. The mode switch works the same way: entering a picture mode sets the style, framing, place, time of day, atmosphere and lighting you have not set yourself to "(as in the picture)", and leaving it sets them back. In a picture mode a look sets the music, ambience and camera chips but not the style, lighting or atmosphere, and the dice draw none of those six. The node itself only ever sees the resulting values.
 
 ### Cast & stage
 
@@ -82,7 +82,7 @@ The result is the same whatever order you click looks and chips in. A field you 
 A tab per shot. **Add shot** adds one after the last (it takes the second half of the last shot and copies its place and conditions); the trash button removes one (later shots move up, and the removed shot's lines are gone). Each shot has framing and camera, place and conditions, the people in the shot with what each does and toward whom, the frame anchor (full reference), on-screen text, spoken lines and extra text.
 
 - **Spoken lines.** **Add line** gives up to 4 per shot. Each line has a speaker (a person, or several: "Woman + Man", "Everyone"), a verb (says, asks, replies, whispers, shouts, murmurs, calls out, sings), a language and an **Off-screen voiceover** switch. See [Several people in one clip](#several-people-in-one-clip).
-- **"(as in the picture)".** In picture modes, shot 1's style and each shot's framing and place can be "(as in the picture)": the field adds no words, so the prompt describes no scene your picture doesn't show. It is never drawn by the dice. In text-only and full reference it has no picture to refer to; a state that still holds it adds nothing and the checker asks you to pick a value.
+- **"(as in the picture)".** In picture modes, shot 1's style and each shot's framing, place, time of day, atmosphere and lighting can be "(as in the picture)", and they start there: the field adds no words, so the prompt describes no scene, light or hour your picture doesn't show. It is never drawn by the dice. In text-only and full reference it has no picture to refer to; a state that still holds it adds nothing and the checker asks you to pick a value.
 - **On-screen text.** Words that are seen in the picture, written verbatim on a surface you pick (a sign, a neon sign, a banner, a label, a poster, a subtitle, a phone screen, a chalkboard): `A neon sign reading "OPEN" is clearly visible.` A `"` inside the text becomes `'`, with a note. The negative-phrasing check leaves this text alone.
 
 ### Audio and Config
@@ -178,7 +178,7 @@ summary:
 retention_analysis:
 <Subject 1> (appears in [Shot 1], [Shot 2]): fully_preserved - <Subject 1> keeps the look defined by <Picture 1> exactly as it appears.
 <Subject 2> (appears in [Shot 1]): partially_preserved - <Subject 2> keeps its identity and key features from <Picture 2>, while other details may change.
-<Subject 4> (visual style): attribute_transfer - selected attributes from <Picture 3> are transferred onto <Subject 4>.
+<Subject 4> (visual style): attribute_transfer - the visual style of <Picture 3> is applied to the target video.
 <Audio 1>: reference - its vocal timbre guides the dialogue delivery of <Subject 2> without copying the original signal.
 
 detailed_description:

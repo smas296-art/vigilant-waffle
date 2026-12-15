@@ -203,7 +203,9 @@ WS = r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\u
 TRIM_RE = re.compile(f"^[{WS}]+|[{WS}]+$")
 LINE_END_RE = re.compile(f"[,;:{WS}]+$")
 # --- wording 2: a picture mode can leave the look, the framing and the place to the input picture ---
-AS_PIC = "(as in the picture)"  # s1_style, s{i}_composition, s{i}_setting: the field adds no text
+AS_PIC = "(as in the picture)"  # s1_style, s{i}_composition, _setting, _time_of_day, _atmosphere, _lighting: the field adds no text
+# the fields a picture mode can leave to the input picture, in the order a shot writes them (the editor's PIC_KINDS is the same)
+PIC_KINDS = ("style", "composition", "setting", "time_of_day", "atmosphere", "lighting")
 ONSCREEN = ["a sign"]  # what on-screen text is shown on when prompt_options.json has no "onscreen_text"
 QUOTE_RE = re.compile("[\"\u201c\u201d]")
 BREAK_RE = re.compile("[\r\n]")
@@ -1065,6 +1067,9 @@ def camera_phrase(motion, amp, speed):
     return f"The camera{adv} {verb}{amt}."
 
 
+STYLE_KEPT = "the visual style of {src} is applied to the target video."  # a style picture's retention line (ref-en 4.1): not "onto" itself
+
+
 def explain(marker, label, src):
     return {
         "fully_preserved": f"{label} keeps the look defined by {src} exactly as it appears.",
@@ -1526,12 +1531,13 @@ class H3PromptBuilder:
                     raise ValueError(f"Shot {i}: cut time {ct}s must be > previous cut ({last_cut}s) and < clip length ({secs(dur)}s)")
                 last_cut = ct
             comp, style, place = g("composition"), g("style"), g("setting")
+            tod, atmo, light = g("time_of_day"), g("atmosphere"), g("lighting")
             if W >= 2:  # "(as in the picture)": the field adds no text; without an input picture it needs a value
-                for what in ("style",) * (i == 1) + ("composition", "setting"):
+                for what in ("style",) * (i == 1) + PIC_KINDS[1:]:
                     if g(what) == AS_PIC and not frame_pics and checking:
-                        notes.append((True, f'Shot {i} {what} is "{AS_PIC}", but {mode} has no input picture. Pick a value.'))
-                comp, style, place = ("" if x == AS_PIC else x for x in (comp, style, place))
-            env = ", ".join(x for x in [place, g("time_of_day"), g("weather"), g("atmosphere"), g("lighting")] if x)
+                        notes.append((True, f'Shot {i} {what.replace("_", " ")} is "{AS_PIC}", but {mode} has no input picture. Pick a value.'))
+                comp, style, place, tod, atmo, light = ("" if x == AS_PIC else x for x in (comp, style, place, tod, atmo, light))
+            env = ", ".join(x for x in [place, tod, g("weather"), atmo, light] if x)
             env = (env + ".") if env else ""
             subs = []
             present = [j for j in slots if g(f"subj{j}_here")]
@@ -1840,7 +1846,7 @@ class H3PromptBuilder:
                 styles.append(lab)
                 defs.append(f"{lab} is the visual style shown in <Picture {pn}>.")
                 said.append(f"{lab} sets the visual style.")
-                ret.append(f"{lab} (visual style): attribute_transfer - {explain('attribute_transfer', lab, f'<Picture {pn}>')}")
+                ret.append(f"{lab} (visual style): attribute_transfer - " + subst(STYLE_KEPT, {"src": f"<Picture {pn}>"}))
         for pn in range(1, MAX_PICS + 1):  # a picture that a shot begins from gets a line of its own (guide 2.2)
             opens = [f"[Shot {i}]" for i in range(1, shot_count + 1) if kw.get(f"s{i}_anchor", "(none)") == f"Picture {pn}"]
             if opens:
@@ -1889,7 +1895,7 @@ class H3PromptBuilder:
         else:
             tasks = list(dict.fromkeys(t for t in (kw.get("task_1"), kw.get("task_2")) if isinstance(t, str) and t in TASKS_V2)) or [TASKS_V2[3]]
         place1, tod1 = kw.get("s1_setting", ""), kw.get("s1_time_of_day", "")
-        place1 = "" if place1 == AS_PIC or not isinstance(place1, str) else place1
+        place1, tod1 = ("" if x == AS_PIC or not isinstance(x, str) else x for x in (place1, tod1))
         shown = [f"<Subject {label_of[j]}>" for j in slots if any(kw.get(f"s{i}_subj{j}_here") for i in range(1, shot_count + 1))]
         edited = [f"<Video {k}>" for k in range(1, MAX_VIDEOS + 1) if kw.get(f"video{k}_role") == "editing source"]
         summ = " ".join([f"[{' + '.join(tasks)}]"] + ([f"The target video is an edited version of {listing(edited)}."] if edited else []) + [
