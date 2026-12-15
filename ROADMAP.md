@@ -1,0 +1,107 @@
+# Roadmap
+
+Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
+
+The stable version is on `main`. The redesign lives on the `redesign` branch: 13 of its 18 tasks are built, reviewed
+and passing every test. Work is **paused** after Task 13 (15 December 2026). Nothing from `redesign` is on `main` yet.
+
+## Why a redesign
+
+The Clip and Subjects tabs were thin on options yet cluttered, and the Clip settings were not connected to
+ComfyUI's H3 nodes. The goal is a streamlined tool where a few choices each set many things at once, with the
+main use in mind: one input picture with two or three people talking.
+
+Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.md) and
+[build plan](docs/superpowers/plans/2026-12-14-redesign.md) (every task, with wording rules and tests).
+
+## Done (on `redesign`)
+
+| # | Task | What it gives you |
+|---|---|---|
+| 1 | Baseline and wording version | Nodes saved before the redesign keep their exact prompts until opened and saved again; 410 recorded cases enforce it |
+| 2 | Official layout | MiniMax's own alignment lines for first + last and last-frame modes; `$` and `{}` in typed text are safe |
+| 3 | Conversations | Up to 4 spoken lines per shot, each with speaker, verb and language; speaker numbers by who speaks first; off-screen voiceover; lines spoken together |
+| 4 | "(as in the picture)" | Image modes add no scene that is not in your picture; on-screen text; a new shot keeps the previous shot's place |
+| 5 | References and Config | Image modes show who is in each picture; the Config tab can no longer disagree with the queued prompt |
+| 6 | Sockets and sizes | `seconds`, `width`, `height` inputs, a `ref_image_size` output, 768x768 square, 0.3 / 0.4 MP drafts |
+| 7 | Cuts as proportions | A wired length can no longer push a cut past the end; cut strip; up to 5 shots with a tab each |
+| 8 | Camera and cut chips | Mount, coverage and tempo; same result in any click order; what you set by hand is kept |
+| 9 | Look presets | Seven looks that set style, lighting, atmosphere, music, ambience and camera in one click; random runs stay within the look |
+| 10 | Graph reading | The editor reads the workflow around the node and previews with the real wired length and size |
+| 11 | Wiring card | Shows how the builder is plugged into the H3 node, flags problems, one-click fixes (one Ctrl+Z, never replaces your links) |
+| 12 | Cast strip | Subjects becomes "Cast & stage": a coloured card per person, one editor with chips, no dropdowns |
+| 13 | Cast wording | Age, build, hair, mood, colours, marks, accent; a group sentence for people who appear together; background extras |
+
+## To do
+
+| # | Task | Status |
+|---|---|---|
+| 14 | Stage, relations and formations: place people on a small stage; "old friends", "a couple"; nothing silently dropped | Started. Python side only, parked on `redesign-task14-wip` (unreviewed, parity test fails there) |
+| 15 | Batch dice for the new cast fields, with identical combination counts in the editor and the node | Not started |
+| 16 | Saved-character library: ComfyUI user data, browser storage stand-alone, Export and Import | Not started |
+| 17 | Full reference layout: one definition per line, retention lines with shot notes | Not started |
+| 18 | Full reference task types, a real summary, audio bound to a speaker; README rewrite; final review | Not started |
+
+Each task's section in the build plan says what to build, the exact wording, and which tests to write first.
+
+### Needs someone with a running ComfyUI
+
+These cannot be proven in the test stand-in. Reports from a real install are very welcome:
+
+1. A link from the builder's `ref_image_size` output into the H3 reference node is accepted.
+2. Workflows saved from `main` keep all their links after the new sockets appear.
+3. A wiring-card fix is exactly one Ctrl+Z.
+4. The node face updates under the newer Vue node renderer.
+5. Behaviour inside subgraphs and group nodes.
+
+### Ideas not in the plan
+
+- MiniMax's base-guide camera phrasing ("pushes in with small amplitude at slow speed"). Today's phrasing was kept on purpose.
+- `<scenetrans>` and `<cutoff>` for a line that crosses a cut or the end of the clip.
+- Wiring-card fixes for reference sockets (pictures, videos, audio); they are flagged only.
+- More looks, and better contents for the seven that exist. They live under `looks` in `prompt_options.json`.
+
+## How to contribute
+
+1. Branch from `redesign`, not `main`.
+2. Pick a task above (or open an issue first for anything not listed) and read its section in the build plan.
+3. Write the tests first and see them fail for the right reason.
+4. Open a pull request against `redesign`.
+
+### Rules every change must keep
+
+- **The editor preview equals the queued prompt.** Every wording rule exists twice: in Python (`h3_core.py`, behind
+  `if W >= 2`) and in the editor (`web_src/builder.html`, `compose()`). Change both in the same pull request and
+  widen `tests/browser/test_parity_ui.py` so the new case really occurs.
+- **Old saved nodes keep their text.** Never re-record `tests/data/baseline_redesign.json`; `tests/test_baseline.py` must pass.
+- **The classic dropdown node does not change.** No new widgets, no wording changes. New options are for the editor node.
+- **Existing keys in `prompt_options.json` are frozen.** Add new top-level keys, with a built-in fallback on both sides.
+- **Only wording MiniMax's guides support.** No lens, aperture or camera-body terms.
+- **Nothing in the user's graph changes without a click.**
+
+### Layout
+
+| Path | What |
+|---|---|
+| `h3_core.py`, `h3_ui.py` | The nodes and all prompt wording |
+| `web_src/builder.html` | The editor source. Run `python3 tools/build_pages.py` to rebuild `js/builder.html` and `docs/index.html` |
+| `js/h3_builder.js` | The ComfyUI extension: node face, graph reading, wiring fixes |
+| `prompt_options.json` | Every option list |
+| `tests/` | Python tests; `tests/browser/` holds the Playwright tests and a stand-in ComfyUI |
+
+### Running the tests
+
+```bash
+sh tests/run_py.sh                        # Python, no dependencies
+pip install playwright && playwright install chromium
+python3 tests/browser/test_embed.py       # the editor
+python3 tests/browser/test_extension.py   # the ComfyUI extension, against the stand-in
+python3 tests/browser/test_parity_ui.py   # editor preview == node output, 60 setups
+```
+
+The browser suites accept test names as arguments to run just those.
+
+## Getting to `main`
+
+`redesign` merges once Tasks 14 to 18 are done, the final review has passed, and the real-ComfyUI checks above have
+been confirmed.
