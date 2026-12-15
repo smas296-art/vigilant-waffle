@@ -2,8 +2,8 @@
 
 Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
 
-The stable version is on `main`. The redesign lives on the `redesign` branch: 15 of its 18 tasks are built and passing
-every test (Task 15 is built and awaits its review). Work is **paused** after Task 15 (15 December 2026). Nothing from `redesign` is on `main` yet.
+The stable version is on `main`. The redesign lives on the `redesign` branch: 16 of its 18 tasks are built and passing
+every test (Task 16 is built and awaits its review). Nothing from `redesign` is on `main` yet.
 
 ## Why a redesign
 
@@ -33,12 +33,12 @@ Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.
 | 13 | Cast wording | Age, build, hair, mood, colours, marks, accent; a group sentence for people who appear together; background extras |
 | 14 | Stage, relations and formations | A small stage for placing people (the input picture behind it in image modes); "old friends", "a couple"; "side by side"; what cannot be written is marked and warned, never dropped |
 | 15 | Batch dice for the cast | Age, build, hair, mood, colours and marks can vary per run; the editor and the node draw from the same options and count the same combinations; dice only where a draw can change the prompt; "Vary all" marks only those |
+| 16 | Saved-character library | Save a person under a name and apply them to any slot of any clip; kept in ComfyUI's user data (browser storage on the stand-alone page, and as a fallback); Export and Import as a JSON file; a file that cannot be read is never written over unseen |
 
 ## To do
 
 | # | Task | Status |
 |---|---|---|
-| 16 | Saved-character library: ComfyUI user data, browser storage stand-alone, Export and Import | Not started |
 | 17 | Full reference layout: one definition per line, retention lines with shot notes | Not started |
 | 18 | Full reference task types, a real summary, audio bound to a speaker; README rewrite; final review | Not started |
 
@@ -53,6 +53,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 3. A wiring-card fix is exactly one Ctrl+Z.
 4. The node face updates under the newer Vue node renderer.
 5. Behaviour inside subgraphs and group nodes.
+6. Saved characters land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and are there again after a restart.
 
 ### Ideas not in the plan
 
@@ -85,7 +86,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 |---|---|
 | `h3_core.py`, `h3_ui.py` | The nodes and all prompt wording |
 | `web_src/builder.html` | The editor source. Run `python3 tools/build_pages.py` to rebuild `js/builder.html` and `docs/index.html` |
-| `js/h3_builder.js` | The ComfyUI extension: node face, graph reading, wiring fixes |
+| `js/h3_builder.js` | The ComfyUI extension: node face, graph reading, wiring fixes, the saved characters' file in user data |
 | `prompt_options.json` | Every option list |
 | `tests/` | Python tests; `tests/browser/` holds the Playwright tests and a stand-in ComfyUI |
 
@@ -103,5 +104,5 @@ The browser suites accept test names as arguments to run just those.
 
 ## Getting to `main`
 
-`redesign` merges once Tasks 16 to 18 are done, the final review has passed, and the real-ComfyUI checks above have
+`redesign` merges once Tasks 17 and 18 are done, the final review has passed, and the real-ComfyUI checks above have
 been confirmed.

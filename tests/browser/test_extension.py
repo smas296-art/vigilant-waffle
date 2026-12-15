@@ -1152,6 +1152,174 @@ def test_stage_backdrop_from_graph(page, base):
     assert fr.evaluate("[1,2].map(j=>!!$('stTok'+j))") == [True, True]  # the plain stage
 
 
+# ---------- the saved-character library: one file in ComfyUI's user data ----------
+CHAR_FILE = "h3_prompt_builder_characters.json"
+CHAR_ASIDE = "h3_prompt_builder_characters.unreadable.json"
+CASTED = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+          "vals": {"subj1_identity": "human · woman", "subj1_hair": "long dark hair", "subj1_position": "on the left",
+                   "subj2_identity": "human · man"}}
+USERDATA_CALLS = "__api.calls.filter(r=>r.startsWith('/userdata')).map(r=>decodeURIComponent(r.split('?')[0]))"
+
+
+def chars_editor(page, base=None, before="", timeout=9000):
+    """A node with two people, its editor open and the library loaded."""
+    if base:
+        load(page, base)
+        page.evaluate(f"window.n=createNode(); n.configure({{widgets_values:[{json.dumps(json.dumps(CASTED))},0,'x','warn']}})")
+    if before:
+        page.evaluate(before)
+    fr = open_editor(page)
+    fr.wait_for_function("CH.ready", timeout=timeout)
+    return fr
+
+
+def save_character(fr, name, j=1):
+    fr.click("#tabs button[data-t=subjects]")
+    if fr.evaluate("ui.person") != j:
+        fr.click(f"#castPick{j}")
+    fr.click(f"#castSave{j}")
+    fr.fill("#charName", name)
+    fr.press("#charName", "Enter")
+    fr.wait_for_function("!CH.busy")
+
+
+def user_file(page, name=CHAR_FILE):
+    return page.evaluate("f=>Object.hasOwn(__userData,f)?__userData[f]:null", name)
+
+
+def test_characters_round_trip_through_user_data(page, base):
+    """Inside ComfyUI the library is one file in the user's data folder, read and written by the add-on through
+    api.getUserData / api.storeUserData. It is there again in a new editor, and it is no part of the node."""
+    fr = chars_editor(page, base)
+    assert fr.evaluate("[CH.mode,CH.list.length]") == ["comfy", 0]  # a 404: no file yet
+    assert "Kept in ComfyUI's user data" in (fr.click("#tabs button[data-t=subjects]"), fr.click("#castLib1"), fr.inner_text("#charNote"))[2]
+    assert user_file(page) is None
+    save_character(fr, "Mara")
+    text = user_file(page)
+    data = json.loads(text)
+    assert isinstance(data, dict) and data["app"] == "h3-prompt-builder" and data["v"] == 1, text  # the file is the JSON itself, not a string of it
+    assert [(c["name"], c["fields"]) for c in data["characters"]] == [("Mara", {"identity": "human · woman", "hair": "long dark hair"})], text
+    assert page.evaluate("Object.keys(__userData)") == [CHAR_FILE] and set(page.evaluate(USERDATA_CALLS)) == {"/userdata/" + CHAR_FILE}
+    assert any(r.endswith("?overwrite=true&full_info=false") for r in page.evaluate("__api.calls"))
+    # saving the node writes nothing of the library into the workflow
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert "Mara" not in page.evaluate("n.widget('builder_state').value")
+    # a new editor has the character, and applies it
+    fr = chars_editor(page)
+    assert fr.evaluate("[CH.mode,CH.list.map(c=>c.name)]") == ["comfy", ["Mara"]]
+    fr.click("#tabs button[data-t=subjects]")
+    fr.click("#castPick2")
+    fr.click("#castLib2")
+    fr.click("#charApply0")
+    assert fr.evaluate("['identity','hair','position'].map(a=>v('subj2_'+a))") == ["human · woman", "long dark hair", "(none)"]
+    fr.click("#charDel0")
+    fr.wait_for_function("!CH.busy")
+    assert json.loads(user_file(page))["characters"] == []
+    fr.click("#charUndo")
+    fr.wait_for_function("!CH.busy")
+    assert [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Mara"]
+
+
+def test_characters_fall_back_when_user_data_fails(page, base):
+    """No user data to reach (the server fails, an older ComfyUI has no such calls, the network drops): the library works from
+    this browser's storage and says so; nothing is lost, and it moves to the user data once that answers again."""
+    rejections = []
+    page.on("console", lambda m: rejections.append(m.text) if m.type == "error" and "Uncaught" in m.text else None)
+    local = "JSON.parse(localStorage.getItem('h3pb.characters.comfy-fallback')||'{\"characters\":[]}').characters.map(c=>c.name)"
+    # the server answers 500
+    fr = chars_editor(page, base, "window.__apiFail=true")
+    assert fr.evaluate("CH.mode") == "local"
+    save_character(fr, "Ada")
+    assert "this browser only" in fr.inner_text("#charNote") and "could not be reached" in fr.inner_text("#charNote")
+    assert user_file(page) is None and page.evaluate(local) == ["Ada"]
+    close_editor(page, fr)
+    # an older ComfyUI: no getUserData / storeUserData at all. Answered at once, not after a wait
+    fr = chars_editor(page, None, "void (window.__apiFail=false, window.__get=__api.getUserData, window.__store=__api.storeUserData, delete __api.getUserData, delete __api.storeUserData)", timeout=2500)
+    assert fr.evaluate("[CH.mode,CH.list.map(c=>c.name)]") == ["local", ["Ada"]] and user_file(page) is None
+    close_editor(page, fr)
+    # user data answers again: what the browser kept moves there
+    fr = chars_editor(page, None, "void (__api.getUserData=__get, __api.storeUserData=__store)")
+    fr.wait_for_function("!CH.busy")
+    assert fr.evaluate("[CH.mode,CH.list.map(c=>c.name)]") == ["comfy", ["Ada"]]
+    assert [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Ada"] and page.evaluate(local) == []
+    # a save that the server refuses, then one the network drops: kept in the browser, said plainly
+    for n, (how, name) in enumerate((("window.__apiFail=true", "Bea"), ("void (__api.fetchApi=()=>Promise.reject(new TypeError('Failed to fetch')))", "Cy"))):
+        if n:
+            close_editor(page, fr)
+            page.evaluate("window.__apiFail=false")
+            fr = chars_editor(page)
+            fr.wait_for_function("!CH.busy")
+            assert fr.evaluate("CH.mode") == "comfy" and [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Ada", "Bea"]
+        page.evaluate(how)
+        save_character(fr, name, 2)
+        fr.wait_for_function("CH.mode==='local'")
+        assert "this browser only" in fr.inner_text("#charNote") and name in fr.evaluate("CH.list.map(c=>c.name)")
+        assert name in page.evaluate(local) and name not in user_file(page)
+    assert rejections == [], rejections
+
+
+def test_forged_character_messages_touch_one_file(page, base):
+    """The editor never names a file and the add-on never takes one: whatever a message says, only the characters file (and
+    the copy of an unreadable one) is read or written, and only a well-formed list is stored."""
+    fr = chars_editor(page, base, "__userData['comfy.settings.json']='{\"secret\":1}'; __userData['workflows/mine.json']='W'")
+    save_character(fr, "Mara")
+    kept = user_file(page)
+    fr.evaluate("window.__got=[]; addEventListener('message',e=>{if(e.data&&e.data.type==='h3pb:chars')__got.push(e.data)})")
+
+    def forge(msg, n=1):
+        k = fr.evaluate("__got.length")
+        fr.evaluate("m=>parent.postMessage(m,location.origin)", msg)
+        fr.wait_for_function("k=>__got.length>=k", arg=k + n)
+        return fr.evaluate("__got[__got.length-1]")
+
+    for extra in ({"file": "comfy.settings.json"}, {"name": "../default/comfy.settings.json", "path": "workflows/mine.json", "op": "comfy.settings.json"}):
+        got = forge({"type": "h3pb:chars:get", **extra})
+        assert got["ok"] is True and got["text"] == kept and "secret" not in json.dumps(got), got
+    man = {"identity": "human · man"}
+    got = forge({"type": "h3pb:chars:put", "n": 77, "file": "comfy.settings.json", "name": "workflows/mine.json", "backup": "comfy.settings.json",
+                 "list": [{"name": "X", "evil": "e", "t": "soon", "fields": {**man, "position": "on the left", "evil": {"a": 1}}}]})
+    assert got["ok"] is True and got["n"] == 77
+    assert json.loads(user_file(page))["characters"] == [{"name": "X", "t": 0, "fields": man}]
+    assert page.evaluate("[__userData['comfy.settings.json'],__userData['workflows/mine.json'],Object.keys(__userData).length]") == ['{"secret":1}', "W", 3]
+    kept = user_file(page)
+    for bad in ("abc", None, {"0": {"name": "X", "fields": man}}, [{"name": "X", "fields": man}] * 201, [{"name": "X", "fields": man}, "junk"],
+                [{"name": 5, "fields": man}], [{"name": "X"}], [{"name": "X", "fields": {"identity": 7}}], [{"name": "X", "fields": {"hair": "red"}}],
+                [{"name": "X", "fields": {**man, "hair": "h" * 201}}], [{"name": "N" * 500, "fields": man}],
+                [{"name": f"c{i}", "fields": {**man, "hair": "h" * 200, "attire": "a" * 200, "state": "s" * 200, "prop": "p" * 200,
+                                               "appearance": "a" * 200, "mood": "m" * 200, "marks": "k" * 200}} for i in range(200)]):
+        got = forge({"type": "h3pb:chars:put", "n": 5, "list": bad})
+        assert got["ok"] is False and user_file(page) == kept, str(bad)[:80]
+    # the copy of an unreadable file goes to its own fixed name, nowhere else
+    assert forge({"type": "h3pb:chars:put", "n": 6, "backup": True, "list": []})["ok"] is True
+    assert user_file(page, CHAR_ASIDE) == kept and json.loads(user_file(page))["characters"] == []
+    assert sorted(page.evaluate("Object.keys(__userData)")) == sorted([CHAR_FILE, CHAR_ASIDE, "comfy.settings.json", "workflows/mine.json"])
+    assert set(page.evaluate(USERDATA_CALLS)) == {"/userdata/" + CHAR_FILE, "/userdata/" + CHAR_ASIDE}
+    # only the editor's own window is heard: not a frame inside it
+    kept = user_file(page)
+    fr.evaluate("""(()=>{const f=document.createElement('iframe');
+      f.srcdoc="<script>top.postMessage({type:'h3pb:chars:put',n:9,list:[{name:'Evil',fields:{identity:'x'}}]},'*')</"+"script>";document.body.append(f)})()""")
+    page.wait_for_timeout(300)
+    assert user_file(page) == kept
+
+
+def test_unreadable_characters_file_is_set_aside(page, base):
+    """A characters file that is not what the editor wrote never keeps the editor shut and is not written over unseen."""
+    for bad in ("{oops", "x" * (5 * 1024 * 1024)):
+        load(page, base)
+        page.evaluate("([f,t,st])=>{__userData[f]=t; window.n=createNode(); n.configure({widgets_values:[st,0,'x','warn']})}", [CHAR_FILE, bad, json.dumps(CASTED)])
+        fr = chars_editor(page)
+        fr.click("#tabs button[data-t=subjects]")
+        fr.click("#castLib1")
+        assert fr.evaluate("[CH.mode,CH.list.length,last.plain.length>0]") == ["comfy", 0, True]
+        assert "could not be read" in fr.inner_text("#charBad") and user_file(page) == bad
+        assert fr.evaluate("$('charBadDl').hidden") is (len(bad) > 4 * 1024 * 1024)  # too big to hand to the editor: no copy to download there
+        save_character(fr, "Ada")
+        assert user_file(page, CHAR_ASIDE) == bad and [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Ada"]
+        save_character(fr, "Bea", 2)
+        assert user_file(page, CHAR_ASIDE) == bad and len(json.loads(user_file(page))["characters"]) == 2  # set aside once
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     root = site()

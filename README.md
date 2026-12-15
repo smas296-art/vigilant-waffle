@@ -121,6 +121,15 @@ H3 has to know which person is which, so the builder ties each person to the pic
 - **Dialogue.** Spoken lines follow MiniMax's format. In image and text modes: "The man with a deep, steady voice (S2) says: <d>[English] Thank you.</d>"; in full reference: "<Subject 2> (S2) says in a deep, steady voice, <d>[English] Thank you.</d>". The voice is added to a speaker's first line only. "S1,S2" writes both names and "say together". The checker warns when the speaker isn't in the shot or has no identity.
 - **Tip for full reference.** If two people in one photo look alike, crop each into its own picture (Picture 1, Picture 2) and make each the subject definition for one subject. That separates them better than a position alone.
 
+### Saved characters
+
+On the **Cast & stage** tab, **Save** in a person's header keeps that person under a name: who they are, look, wardrobe, expression, what they hold, age, build, hair, mood, colours, marks, voice and accent. It keeps nothing of the scene: no position, no source picture, no retention, no lines and nothing they do in a shot. **Characters** opens the library: click a character to apply it to the person being edited (one undo step; their place, source and lines stay), or rename and delete it (delete has an Undo in the library).
+
+- **Where they are kept.** Inside ComfyUI: in your ComfyUI user data, in the one file `h3_prompt_builder_characters.json` (for the default user that is `ComfyUI/user/default/`), so they are there in every browser. If ComfyUI's user data cannot be reached, the library says "saved in this browser only" and uses the browser's storage until it can; nothing is lost in between. The stand-alone page always uses the browser's storage. The library is not part of the node or the workflow.
+- **Export and Import.** **Export** downloads every character as `h3-characters.json`; do this if your ComfyUI machine is wiped between sessions. **Import** merges such a file: a character of the same name (letter case aside) is replaced by the file's, the rest are added, and one Undo takes the import back. An imported file is treated as data: only the known fields are read, as short text, at most 200 characters and 256 KB.
+- **An applied character is held as saved.** Inside ComfyUI the "vary" marks on the fields it sets are taken off, so a run does not redraw them; on the stand-alone page those fields are locked, so Shuffle and Batch leave them alone. A value your `prompt_options.json` lacks is kept and flagged "(not in config)".
+- **A file that cannot be read** (edited by hand, or cut short) does not stop the editor. The library says so, leaves the file as it is and offers a copy to download; the first change you then make sets the old content aside as `h3_prompt_builder_characters.unreadable.json` before writing.
+
 ## Outputs
 
 | Output | Contents |
@@ -213,6 +222,7 @@ These parts are my best reading of the sources, not quotes from MiniMax:
 - The aspect presets other than 16:9 (1344×768, the documented native size) are my picks at a similar pixel count. So are the editor's draft sizes (about 0.4 and 0.3 megapixels) and treating 1344×768 pixels as the budget a size should stay within.
 - Not yet tried in a real ComfyUI: the `ref_image_size` output is typed `COMBO`, which should connect to the reference node's `ref_image_size`; and a workflow saved before the `seconds`, `width` and `height` sockets existed should keep its links (the sockets are appended, and a test checks the slot numbers of the earlier example).
 - Which camera move goes with which mount chip, which framings a coverage chip uses, and the shot counts and cut positions of the tempo chips are my choices. They only use the existing camera sentences and framing options.
+- Not yet tried in a real ComfyUI: the saved-character library's use of `api.getUserData` and `api.storeUserData`. They were read in the frontend and server sources (December 2026) and are played by the test stand-in; if they fail, the library falls back to the browser's storage and says so.
 - Where the embedding goes (first thing in Shot 1, as `embedding:name`) is my choice; the guide only says to use the `embedding:` syntax.
 - The position wording ("on the left of <Picture 1>", "on the left of the frame") and the voice list are my choices. The guides show positions only in examples, not as a rule.
 - The sample options in `prompt_options.json` are placeholders. Replace them with your own.

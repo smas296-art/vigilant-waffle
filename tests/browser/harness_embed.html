@@ -8,5 +8,19 @@ addEventListener("message", e => { if (e.source === document.getElementById("f")
 window.openBuilder = () => { document.getElementById("f").src = "/js/builder.html?embedded=1"; };
 window.send = m => document.getElementById("f").contentWindow.postMessage(m, "*");
 window.sendInit = p => window.send(Object.assign({ type: "h3pb:init" }, p));
+// The saved-character library: with window.charStore = {text: null | "file text", fail: false} the harness plays the add-on's
+// user-data bridge (js/h3_builder.js). Left undefined, nothing answers, as with an add-on from before the library.
+addEventListener("message", e => {
+  const s = window.charStore, m = e.data;
+  if (!s || e.source !== document.getElementById("f").contentWindow || !m) return;
+  if (m.type === "h3pb:chars:get") window.send({ type: "h3pb:chars", op: "get", ok: !s.fail, found: s.text != null, text: s.text });
+  else if (m.type === "h3pb:chars:put") {
+    if (!s.fail) {
+      if (m.backup) s.backup = s.text;
+      s.text = JSON.stringify({ app: "h3-prompt-builder", kind: "characters", v: 1, characters: m.list });
+    }
+    window.send({ type: "h3pb:chars", op: "put", n: m.n, ok: !s.fail });
+  }
+});
 </script>
 </body></html>

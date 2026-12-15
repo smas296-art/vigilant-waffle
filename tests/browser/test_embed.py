@@ -24,8 +24,11 @@ def wait_msg(page, kind, n=1, timeout=5000):
     return page.evaluate(f"window.msgs.filter(m=>m.type==={json.dumps(kind)})[{n - 1}]")
 
 
-def open_embedded(page, base, init):
+def open_embedded(page, base, init, chars=None):
+    """chars: {"text": the saved-characters file or None, "fail": bool}: the harness then plays ComfyUI's user data."""
     page.goto(base + "/tests/browser/harness_embed.html")
+    if chars is not None:
+        page.evaluate("s=>{window.charStore=s}", chars)
     page.evaluate("openBuilder()")
     wait_msg(page, "h3pb:ready")
     page.evaluate(f"sendInit({json.dumps(init)})")
@@ -4416,6 +4419,431 @@ def test_stage_backdrop(page, base):
     frame.locator("#tabs button[data-t=refs]").click()
     frame.locator("#picCard1 .drop .rm").click()
     assert fr.evaluate(img) is None
+
+
+# ---------- the saved-character library ----------
+CHAR_KEYS = ["identity", "appearance", "attire", "state", "prop", "age", "build", "hair", "mood", "palette", "marks", "voice", "accent"]
+BORIS = {"identity": "human · man", "attire": "human · in a formal black suit", "voice": "deep, steady"}
+WOMAN, MAN = {"identity": "human · woman"}, {"identity": "human · man"}
+
+
+def char_file(*chars):
+    return json.dumps({"app": "h3-prompt-builder", "kind": "characters", "v": 1,
+                       "characters": [{"name": n, "t": 1, "fields": f} for n, f in chars]})
+
+
+def lib_names(fr):
+    return fr.evaluate("[...document.querySelectorAll('#charList .chn')].map(e=>e.textContent)")
+
+
+def open_lib(page, base, st, text=None, j=1, fail=False):
+    """The editor on the Cast & stage tab with person j picked and the library open and loaded."""
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []}, chars={"text": text, "fail": fail})
+    fr.wait_for_function("CH.ready")
+    frame.locator("#tabs button[data-t=subjects]").click()
+    if j != 1:
+        frame.locator(f"#castPick{j}").click()
+    frame.locator(f"#castLib{j}").click()
+    frame.locator("#charLib").wait_for(state="visible")
+    return frame, fr
+
+
+def stored(page):
+    return [(c["name"], c["fields"]) for c in json.loads(page.evaluate("charStore.text"))["characters"]]
+
+
+def pick_file(frame, text):
+    frame.locator("#charFile").set_input_files({"name": "x.json", "mimeType": "application/json",
+                                                "buffer": text if isinstance(text, bytes) else text.encode()})
+
+
+def test_save_apply_delete_character(page, base):
+    """A person is saved under a name with their description and nothing of the scene; applying the character to another
+    slot is one undo step and one render, and leaves that slot's place, source, lines and shot fields alone; the fields it
+    sets no longer vary. Delete is undone with a button; no browser dialog is ever shown."""
+    dialogs = []
+    page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
+    st = cast("ref2va", vary=["subj3_attire", "subj3_age", "subj1_attire", "s1_weather"], pic1_role="subject definition",
+              subj2_age="middle-aged", subj2_accent="Scottish", subj2_retention="partially_preserved", subj3_marks="freckles")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []}, chars={"text": None})
+    fr.wait_for_function("CH.ready")
+    frame.locator("#tabs button[data-t=subjects]").click()
+    # closed until asked for, and nothing of it is a saved field
+    assert fr.evaluate("$('charLib').getClientRects().length") == 0
+    assert fr.evaluate("Object.keys(FRESH).filter(k=>/^char/i.test(k))") == []
+    frame.locator("#castPick2").click()
+    assert frame.locator("#castLib2").get_attribute("aria-expanded") == "false"
+    frame.locator("#castSave2").click()
+    assert fr.evaluate("document.activeElement.id") == "charName" and frame.locator("#castLib2").get_attribute("aria-expanded") == "true"
+    assert "No characters yet" in frame.locator("#charList").inner_text()
+    page.keyboard.type("  Boris   the  Elder ")
+    page.keyboard.press("Enter")
+    assert lib_names(fr) == ["Boris the Elder"]
+    fr.wait_for_function("!CH.busy")
+    want = dict(BORIS, age="middle-aged", accent="Scottish")
+    assert stored(page) == [("Boris the Elder", want)], stored(page)  # no position, source, retention, line or shot field
+    assert "Kept in ComfyUI's user data" in frame.locator("#charNote").inner_text()
+    # apply to Subject 3: the child on the right, in <Picture 1>, with a line of their own
+    fr.evaluate("document.getElementById('s2_l2_who').value='3';document.getElementById('s2_l2_text').value='Are we there?';"
+                "document.getElementById('s2_subj3_action').value='stillness · waits patiently';render()")
+    frame.locator("#castPick3").click()
+    keep = "['subj3_position','subj3_source','subj3_retention','s2_l2_who','s2_l2_text','s2_subj3_action','s1_subj3_here','subj1_identity','subj2_identity'].map(v)"
+    before, state0, own0 = fr.evaluate(keep), fr.evaluate("JSON.stringify(getState())"), fr.evaluate("[...own].sort()")
+    assert before[0] == "on the right" and before[1] == "Picture 1" and before[4] == "Are we there?"
+    fr.evaluate("void (window.__r=0, window.__render=render, render=function(){window.__r++;return window.__render.apply(this,arguments)})")
+    frame.locator("#charApply0").click()
+    assert fr.evaluate("window.__r") == 1
+    fr.evaluate("void (render=window.__render)")
+    got = fr.evaluate("Object.fromEntries(%s.map(a=>[a,v('subj3_'+a)]))" % json.dumps(CHAR_KEYS))
+    assert got == {**{a: "" for a in CHAR_KEYS}, **want}, got  # the child's freckles are gone: a character is the whole person
+    assert fr.evaluate(keep) == before and fr.evaluate("[...own].sort()") == own0
+    # the fields it set no longer vary; other marks stay
+    assert sorted(fr.evaluate("[...locks]")) == ["s1_weather", "subj1_attire"]
+    toast = frame.locator("#toast").inner_text()
+    assert 'Applied "Boris the Elder" to Subject 3' in toast and "2 fields no longer vary" in toast, toast
+    assert fr.evaluate("last.plain") == node_run(dict(fr.evaluate("stateForSave()"), vary=[]))[0]  # (what still varies is the node's to draw)
+    # one undo step brings the child back, marks included
+    page.wait_for_timeout(350)  # (the editor notes a change 300 ms after it)
+    fr.evaluate("undo()")
+    assert fr.evaluate("JSON.stringify(getState())") == state0
+    fr.evaluate("redo()")
+    assert fr.evaluate("v('subj3_identity')") == "human · man"
+    # the library is not part of the node's state
+    saved = json.dumps(fr.evaluate("stateForSave()"))
+    assert "Boris" not in saved and "char" not in " ".join(fr.evaluate("Object.keys(stateForSave().vals)")).lower()
+    # a second character; the same name again asks to replace, and does
+    frame.locator("#castPick1").click()
+    frame.locator("#charName").fill("Ada")
+    assert frame.locator("#charSave").inner_text().strip() == "Save Subject 1"
+    frame.locator("#charSave").click()
+    assert lib_names(fr) == ["Ada", "Boris the Elder"]
+    frame.locator("#charName").fill("boris THE elder")
+    assert frame.locator("#charSave").inner_text().strip() == "Replace"
+    frame.locator("#charSave").click()
+    fr.wait_for_function("!CH.busy")
+    assert stored(page) == [("Ada", WOMAN), ("boris THE elder", WOMAN)]
+    frame.locator("#charUndo").click()  # the replaced one comes back
+    fr.wait_for_function("!CH.busy")
+    assert stored(page) == [("Ada", WOMAN), ("Boris the Elder", want)]
+    # rename: Enter keeps, Escape leaves, a taken name is refused; Escape does not close the editor
+    frame.locator("#charRen0").click()
+    assert fr.evaluate("document.activeElement.id") == "charRenIn"
+    page.keyboard.press("Escape")
+    assert lib_names(fr) == ["Ada", "Boris the Elder"] and fr.evaluate("document.activeElement.id") == "charRen0"
+    frame.locator("#charRen0").click()
+    frame.locator("#charRenIn").fill("Boris the elder")
+    page.keyboard.press("Enter")
+    assert "already" in frame.locator("#charMsg").inner_text() and lib_names(fr) == ["Ada", "Boris the Elder"]
+    frame.locator("#charRen0").click()
+    frame.locator("#charRenIn").fill("Zed")
+    page.keyboard.press("Enter")
+    assert lib_names(fr) == ["Boris the Elder", "Zed"]
+    # delete: at once, with an undo in the library
+    assert frame.locator("#charDel0").get_attribute("aria-label") == "Delete Boris the Elder"
+    frame.locator("#charDel0").click()
+    assert lib_names(fr) == ["Zed"] and "Boris the Elder" in frame.locator("#charMsg").inner_text()
+    frame.locator("#charUndo").click()
+    assert lib_names(fr) == ["Boris the Elder", "Zed"]
+    frame.locator("#charDel1").click()
+    fr.wait_for_function("!CH.busy")
+    assert [n for n, _ in stored(page)] == ["Boris the Elder"]
+    # every control has a name, none is a picture or a field with dice, and the editor's own fields did not change
+    assert fr.evaluate("[...$('charLib').querySelectorAll('button')].filter(b=>!(b.textContent.trim()||b.getAttribute('aria-label'))).length") == 0
+    assert fr.evaluate("$('charLib').querySelectorAll('img,select,[data-shuf]').length") == 0
+    assert fr.evaluate("Object.keys(getState().vals).filter(k=>/^char/i.test(k))") == []
+    assert page.evaluate("msgs.filter(m=>m.type==='h3pb:cancel').length") == 0 and dialogs == []
+    frame.locator("#charClose").click()
+    assert fr.evaluate("$('charLib').getClientRects().length") == 0 and fr.evaluate("document.activeElement.id") == "castLib1"
+
+
+def test_applied_character_keeps_values_not_in_config(page, base):
+    """A character saved with another options file: what the current lists lack is kept and flagged, never dropped. A
+    relation the new cast cannot carry is marked and the toast says so."""
+    odd = {"identity": "human · wizard", "appearance": "human · with a silver beard", "hair": "glowing", "voice": "thunderous",
+           "attire": "human · in a formal black suit"}
+    st = cast("t2va", relation="a couple", subj3_identity="")
+    frame, fr = open_lib(page, base, st, char_file(("Merlin", odd), ("Rex", {"identity": "animal · horse", "age": "elderly", "accent": "French"})), j=2)
+    assert lib_names(fr) == ["Merlin", "Rex"]
+    frame.locator("#charApply0").click()
+    assert fr.evaluate("['identity','appearance','hair','voice','attire'].map(a=>v('subj2_'+a))") == list(odd.values())
+    chips = cchips(fr, "subj2_identity")
+    assert chips[-1] == "human \u00b7 wizard (not in config)" and chips[:2] == ["woman", "man"], chips  # flagged, and the others keep their short names
+    assert any("glowing" in x and "not in config" in x for x in cchips(fr, "subj2_hair"))
+    warns = frame.locator("#warns").inner_text()
+    assert all(k in warns for k in ("subj2_identity", "subj2_appearance", "subj2_hair", "subj2_voice")), warns
+    assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+    assert fr.evaluate("stateForSave().vals.subj2_hair") == "glowing"
+    # applying over Merlin: the values only Merlin had are no longer flagged, nor offered
+    frame.locator("#charApply1").click()
+    assert fr.evaluate("['identity','age','accent','hair','voice','attire'].map(a=>v('subj2_'+a))") == ["animal \u00b7 horse", "", "", "", "(none)", ""]
+    assert fr.evaluate("[...stale.keys()].filter(k=>k.startsWith('subj2_'))") == []  # (what only a person has is not carried onto an animal)
+    assert not any("not in config" in o for a in CHAR_KEYS for o in fr.evaluate("[...$('subj2_%s').options].map(o=>o.textContent)" % a))
+    assert "is no longer written" not in frame.locator("#toast").inner_text()
+    # a third in the cast: "a couple" is for two, so it stays picked, is marked, and the toast says it is no longer written
+    assert "as a couple" in fr.evaluate("last.plain")
+    frame.locator("#castAdd").click()
+    assert fr.evaluate("[ui.person,$('charLib').closest('.card').id]") == [3, "sc3"]
+    frame.locator("#charApply0").click()
+    assert fr.evaluate("v('relation')") == "a couple" and "a couple" not in fr.evaluate("last.plain")
+    assert '"a couple" is no longer written' in frame.locator("#toast").inner_text()
+    assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+    page.wait_for_timeout(350)
+    fr.evaluate("undo()")
+    assert fr.evaluate("v('subj3_identity')") == "" and "as a couple" in fr.evaluate("last.plain")
+
+
+def test_export_import_characters(page, base):
+    """Export downloads the whole library as one JSON file; Import merges a file: a character of the same name (letter
+    case aside) is replaced by the file's, the others are added, and one Undo takes the whole import back."""
+    mine = [("Ada", {"identity": "human · woman", "mood": "wary"}), ("Boris", BORIS)]
+    cy = {"identity": "creature/robot · robot"}
+    frame, fr = open_lib(page, base, cast("t2va"), char_file(*mine))
+    with page.expect_download() as d:
+        frame.locator("#charExport").click()
+    assert d.value.suggested_filename == "h3-characters.json"
+    with open(d.value.path(), encoding="utf-8") as f:
+        out = json.load(f)
+    assert out["app"] == "h3-prompt-builder" and out["v"] == 1
+    assert [(c["name"], c["fields"]) for c in out["characters"]] == mine and all(set(c) == {"name", "t", "fields"} for c in out["characters"])
+    theirs = char_file(("ADA", {"identity": "human · girl"}), ("Cy", cy))
+    pick_file(frame, theirs)
+    fr.wait_for_function("$('charMsg').textContent.includes('Imported')")
+    msg = frame.locator("#charMsg").inner_text()
+    assert "Imported 2 characters" in msg and "1 replaced" in msg, msg
+    assert lib_names(fr) == ["ADA", "Boris", "Cy"]
+    fr.wait_for_function("!CH.busy")
+    assert stored(page) == [("ADA", {"identity": "human · girl"}), ("Boris", BORIS), ("Cy", cy)]
+    # the same file can be chosen again
+    pick_file(frame, theirs)
+    fr.wait_for_function("$('charMsg').textContent.includes('2 replaced')")
+    assert lib_names(fr) == ["ADA", "Boris", "Cy"]
+    frame.locator("#charUndo").click()
+    frame.locator("#charUndo").wait_for(state="detached")
+    # an exported file comes back in whole
+    pick_file(frame, json.dumps(out))
+    fr.wait_for_function("$('charMsg').textContent.includes('2 replaced')")
+    fr.wait_for_function("!CH.busy")
+    assert stored(page) == [("Ada", mine[0][1]), ("Boris", BORIS), ("Cy", cy)]
+    # a bare list is taken too
+    pick_file(frame, json.dumps([{"name": "Dee", "fields": MAN}]))
+    fr.wait_for_function("$('charMsg').textContent.includes('Imported 1 character')")
+    assert lib_names(fr) == ["Ada", "Boris", "Cy", "Dee"]
+
+
+def test_import_rejects_wrong_shape(page, base):
+    """A file is data from elsewhere: only the known fields of well-formed entries are taken, as plain strings of bounded
+    length; anything else is left out and counted, a file of the wrong shape changes nothing, and nothing is evaluated."""
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    mine = [("Ada", WOMAN)]
+    frame, fr = open_lib(page, base, cast("t2va"), char_file(*mine))
+
+    def imp(text, wait):
+        pick_file(frame, text)
+        fr.wait_for_function("t=>$('charMsg').textContent.includes(t)", arg=wait)
+        return frame.locator("#charMsg").inner_text()
+
+    for bad in ("{not json", "{}", '"text"', "42", "null", '{"characters":{"0":{"name":"x"}}}', '{"characters":"abc"}', "", "[]"):
+        assert "no characters" in imp(bad, "no characters"), bad
+        assert lib_names(fr) == ["Ada"] and page.evaluate("msgs.filter(m=>m.type==='h3pb:chars:put').length") == 0
+        fr.evaluate("void (CH.msg='', paintLib())")
+    assert "too big" in imp(b"[" + b" " * (300 * 1024) + b"]", "too big")
+    assert lib_names(fr) == ["Ada"]
+    raw = """[
+      {"name":"good","fields":{"identity":"human · woman"}},
+      {"name":"Good","t":"soon","evil":"x","constructor":{"prototype":{"polluted":1}},
+       "fields":{"identity":"human · man","position":"on the left","source":"Picture 1","retention":"weak_reference",
+                 "__proto__":{"polluted":1},"toString":"x","hair":"red","s1_subj1_action":"x"},"__proto__":{"polluted":1}},
+      {"name":"No identity","fields":{"hair":"red"}},
+      {"name":"Number","fields":{"identity":"human · man","age":7}},
+      {"name":"Nested","fields":{"identity":{"a":1}}},
+      {"name":"Long","fields":{"identity":"human · man","hair":"%s"}},
+      {"name":"","fields":{"identity":"human · man"}},
+      {"name":{"a":1},"fields":{"identity":"human · man"}},
+      {"name":"No fields"},
+      {"name":"Array fields","fields":["human · man"]},
+      null, 7, "x", [],
+      {"name":"__proto__","fields":{"identity":"human · man"}},
+      {"name":"%s","fields":{"identity":"human · man"}}
+    ]""" % ("h" * 201, "N" * 300)
+    msg = imp(raw, "Imported")
+    assert "Imported 3 characters" in msg and "12 entries" in msg and "left out" in msg, msg
+    assert sorted(lib_names(fr)) == sorted(["__proto__", "Ada", "Good", "N" * 60]), lib_names(fr)
+    fr.wait_for_function("!CH.busy")
+    got = dict(stored(page))
+    assert got["Good"] == {"identity": "human · man", "hair": "red"}, got["Good"]  # the later entry of a name, known fields only
+    assert fr.evaluate("[({}).polluted, Object.prototype.polluted, CH.list.every(c=>Object.keys(c).sort().join()==='fields,name,t'&&typeof c.t==='number')]") == [None, None, True]
+    assert fr.evaluate("CH.list.every(c=>Object.getPrototypeOf(c.fields)===Object.prototype&&Object.getPrototypeOf(c)===Object.prototype)")
+    # no more than 200 characters are kept
+    many = json.dumps([{"name": f"c{i:03d}", "fields": MAN} for i in range(260)])
+    msg = imp(many, "Imported")
+    assert fr.evaluate("CH.list.length") == 200 and "Imported 196 characters" in msg and "full" in msg, msg
+    frame.locator("#charName").fill("One more")
+    frame.locator("#charSave").click()
+    assert fr.evaluate("CH.list.length") == 200 and "full" in frame.locator("#charMsg").inner_text()
+    assert errors == []
+
+
+HOSTILE_NAME = '<img src=x onerror="window.__x=1"><script>window.__x=2</script>'
+
+
+def test_character_name_is_plain_text(page, base):
+    """A name is somebody's text wherever it comes from (typed, imported, stored): it is shown as text and never parsed."""
+    frame, fr = open_lib(page, base, cast("t2va"), char_file((HOSTILE_NAME[:60], {"identity": "human · man", "hair": "<b>x</b>"})))
+    assert lib_names(fr) == [HOSTILE_NAME[:60]]
+    frame.locator("#charName").fill(HOSTILE_NAME[:40])
+    frame.locator("#charSave").click()
+    assert HOSTILE_NAME[:40] in lib_names(fr)
+    frame.locator("#charApply0").click()
+    assert "<img" in frame.locator("#toast").inner_text()
+    frame.locator("#charRen0").click()
+    page.keyboard.press("Escape")
+    frame.locator("#charDel0").click()
+    assert "<img" in frame.locator("#charMsg").inner_text()
+    frame.locator("#charUndo").click()
+    page.wait_for_timeout(100)
+    assert fr.evaluate("[document.querySelectorAll('#charLib img,#charLib script,#charLib b,#toast img,#p_subjects img').length,window.__x]") == [0, None]
+
+
+def test_unreadable_library_does_not_stop_the_editor(page, base):
+    """A saved-characters file that cannot be read never keeps the editor shut and is never thrown away unseen: the
+    library opens empty and says so, the file is left as it is until the library next changes, a copy can be downloaded,
+    and the first change sets the old content aside."""
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    for bad in ("{oops", '{"characters":7}', "x" * (300 * 1024)):
+        frame, fr = open_lib(page, base, cast("t2va"), bad)
+        assert fr.evaluate("last.plain.length") > 0 and lib_names(fr) == []
+        assert "could not be read" in frame.locator("#charBad").inner_text()
+        assert page.evaluate("charStore.text") == bad and page.evaluate("msgs.filter(m=>m.type==='h3pb:chars:put').length") == 0
+        with page.expect_download() as d:
+            frame.locator("#charBadDl").click()
+        with open(d.value.path(), encoding="utf-8") as f:
+            assert f.read() == bad
+        frame.locator("#charName").fill("Ada")
+        frame.locator("#charSave").click()
+        fr.wait_for_function("!CH.busy")
+        assert page.evaluate("charStore.backup") == bad and [n for n, _ in stored(page)] == ["Ada"]
+        assert fr.evaluate("$('charBad').getClientRects().length") == 0
+    # some entries readable, some not: the readable ones are there, and the file is treated the same way
+    part = json.dumps({"characters": [{"name": "Ada", "fields": WOMAN}, {"name": "Broken", "fields": 7}]})
+    frame, fr = open_lib(page, base, cast("t2va"), part)
+    assert lib_names(fr) == ["Ada"] and "1 entry" in frame.locator("#charBad").inner_text()
+    assert page.evaluate("charStore.text") == part
+    frame.locator("#charDel0").click()
+    fr.wait_for_function("!CH.busy")
+    assert page.evaluate("charStore.backup") == part and stored(page) == []
+    assert errors == []
+
+
+def test_characters_in_the_browser_when_user_data_is_out(page, base):
+    """Embedded with no user data to reach (it fails, or nothing answers): the library works from this browser's storage
+    and says so plainly. A save that fails later falls back the same way and loses nothing."""
+    init = json.dumps({"state": cast("t2va"), "embeddings": []})
+
+    def reopen(n, store, before_init=""):
+        page.evaluate("openBuilder()")
+        wait_msg(page, "h3pb:ready", n)
+        page.evaluate("s=>{window.charStore=s}", store)
+        if before_init:
+            page.evaluate(before_init)
+        page.evaluate(f"sendInit({init})")
+        fr = next(f for f in page.frames if "builder.html" in f.url)
+        fr.wait_for_function("typeof CH!=='undefined'&&CH.ready&&!CH.busy", timeout=9000)
+        return fr
+
+    frame, fr = open_lib(page, base, cast("t2va"), fail=True)
+    assert "this browser only" in frame.locator("#charNote").inner_text()
+    frame.locator("#charName").fill("Ada")
+    frame.locator("#charSave").click()
+    assert lib_names(fr) == ["Ada"]
+    key = fr.evaluate("Object.keys(localStorage).filter(k=>k.includes('char'))")
+    assert len(key) == 1 and json.loads(fr.evaluate("k=>localStorage.getItem(k)", key[0]))["characters"][0]["name"] == "Ada"
+    key = key[0]
+    # user data is back: what was kept in the browser joins what is there (theirs wins a clash of names) and moves over
+    fr = reopen(2, {"text": char_file(("ada", BORIS), ("Cy", BORIS)), "fail": False})
+    assert fr.evaluate("CH.list.map(c=>c.name)") == ["ada", "Cy"] and fr.evaluate("CH.mode") == "comfy"
+    assert page.evaluate("k=>localStorage.getItem(k)", key) is None
+    fr = reopen(3, {"text": char_file(("Cy", BORIS)), "fail": False},
+                "void (localStorage.setItem(%s,%s))" % (json.dumps(key), json.dumps(char_file(("Ada", WOMAN)))))
+    assert stored(page) == [("Ada", WOMAN), ("Cy", BORIS)] and page.evaluate("k=>localStorage.getItem(k)", key) is None
+    # a save that fails: the library keeps it, in this browser, and says so
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#castLib1").click()
+    assert "Kept in ComfyUI's user data" in frame.locator("#charNote").inner_text()
+    page.evaluate("void (charStore.fail=true)")
+    frame.locator("#charName").fill("Eve")
+    frame.locator("#charSave").click()
+    fr.wait_for_function("CH.mode==='local'")
+    assert lib_names(fr) == ["Ada", "Cy", "Eve"] and "this browser only" in frame.locator("#charNote").inner_text()
+    assert [c["name"] for c in json.loads(page.evaluate("k=>localStorage.getItem(k)", key))["characters"]] == ["Ada", "Cy", "Eve"]
+    # nothing answers at all (an add-on from before the library): the same, after a short wait
+    fr = reopen(4, None)
+    assert fr.evaluate("[CH.mode,CH.list.length]") == ["local", 3]
+
+
+def test_characters_stand_alone(page, base):
+    """The page on its own keeps characters in this browser's storage, and survives a file there that cannot be read. An
+    applied character is locked, so Shuffle and Batch leave them as saved."""
+    def load():
+        page.goto(base + "/docs/index.html")
+        page.wait_for_function("typeof last!=='undefined' && last.plain.length>0 && CH.ready")
+        page.click("#tabs button[data-t=subjects]")
+
+    load()
+    page.click("#castSave1")
+    page.keyboard.type("Hero")
+    page.keyboard.press("Enter")
+    assert "this browser" in page.inner_text("#charNote")
+    hero = page.evaluate("CH.list[0].fields")
+    assert hero["identity"] and json.loads(page.evaluate("localStorage.getItem('h3pb.characters')"))["characters"][0]["name"] == "Hero"
+    load()
+    page.click("#castAdd")
+    j = page.evaluate("ui.person")
+    assert j != 1 and page.evaluate("locks.size") == 0
+    page.click(f"#castLib{j}")
+    page.click("#charApply0")
+    dice = ["identity", "appearance", "attire", "state", "prop", "age", "build", "hair", "mood", "palette", "marks"]  # voice and accent have none
+    assert hero["identity"].startswith("human") and page.evaluate("[...locks].sort()") == sorted(f"subj{j}_{a}" for a in dice)
+    assert "locked" in page.inner_text("#toast")
+    whole = "%s.map(a=>v('subj%d_'+a))" % (json.dumps(CHAR_KEYS), j)
+    was = page.evaluate(whole)
+    assert [x for x in was if x and x != "(none)"] == list(hero.values())
+    for _ in range(6):
+        page.evaluate("shuffle()")
+    assert page.evaluate(whole) == was
+    # an unreadable file in storage: the page opens, says so, and sets the old content aside at the first change
+    page.evaluate("void (localStorage.setItem('h3pb.characters','{oops'))")
+    load()
+    page.click("#castLib1")
+    assert "could not be read" in page.inner_text("#charBad") and page.evaluate("localStorage.getItem('h3pb.characters')") == "{oops"
+    page.fill("#charName", "Ada")
+    page.click("#charSave")
+    assert page.evaluate("localStorage.getItem('h3pb.characters.unreadable')") == "{oops"
+    assert json.loads(page.evaluate("localStorage.getItem('h3pb.characters')"))["characters"][0]["name"] == "Ada"
+
+
+def test_library_fits_the_cast_tab(page, base):
+    """Open, with three characters: inside the person's card, nothing sticking out, no image; closed again the tab is as
+    short as before."""
+    three = char_file(("Ada", WOMAN), ("Boris", BORIS), ("Rex", {"identity": "animal · horse"}))
+    for width in (1340, 700):
+        page.set_viewport_size({"width": width, "height": 920})
+        frame, fr = open_lib(page, base, cast("i2va"), three, j=2)
+        page.evaluate("w=>{document.getElementById('f').style.width=w+'px'}", width - 20)
+        assert lib_names(fr) == ["Ada", "Boris", "Rex"]
+        assert fr.evaluate("$('charLib').closest('.card').id") == "sc2"
+        wide = fr.evaluate("[...$('p_subjects').querySelectorAll('*')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX==='visible').map(e=>e.id||e.className)")
+        assert wide == [], (width, wide)
+        assert fr.evaluate("Math.round($('charLib').getBoundingClientRect().height)") < (230 if width > 1000 else 330), width
+        assert fr.evaluate("document.querySelectorAll('#p_subjects img').length") == 0
+        # the library follows the person being edited
+        frame.locator("#castPick3").click()
+        assert fr.evaluate("$('charLib').closest('.card').id") == "sc3" and "Subject 3" in frame.locator("#charSave").inner_text()
+        frame.locator("#castLib3").click()
+        assert fr.evaluate("$('charLib').getClientRects().length") == 0
+        if width > 1000:
+            assert fr.evaluate("Math.round($('p_subjects').getBoundingClientRect().height)") < 960
 
 
 if __name__ == "__main__":

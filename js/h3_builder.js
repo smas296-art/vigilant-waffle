@@ -552,6 +552,84 @@ async function getJSON(route, fallback) {
   }
 }
 
+// ---------- saved characters: one file in ComfyUI's user data ----------
+// The editor keeps its library of saved characters in the user's data folder, so it outlives the browser's storage and is
+// the same in every browser of that user. It asks with "h3pb:chars:get" and "h3pb:chars:put" and never names a file: the two
+// names below are the only ones read or written here, whatever a message says, and what is written is built here from the
+// known fields of a well-formed list (a message could be forged; it could then only store a character).
+// The calls (frontend main, packages/api-client/src/ComfyApi.ts; ComfyUI master, app/user_manager.py, both read 15 Dec 2026):
+//   api.getUserData(file)               -> the Response of GET /userdata/{file}: 404 when there is no such file yet.
+//   api.storeUserData(file, data, opts) -> POST /userdata/{file}?overwrite=..; with opts.stringify false `data` is the body as it
+//                                          is; with opts.throwOnError false a refusal is a Response to read, not an exception.
+// A ComfyUI without them, a server that refuses and a network that drops all end as {ok: false}: the editor then keeps the
+// library in the browser's storage and says so.
+const CHAR_FILE = "h3_prompt_builder_characters.json";
+const CHAR_ASIDE = "h3_prompt_builder_characters.unreadable.json"; // what the file held when the editor could not read it
+const CHAR_KEYS = ["identity", "appearance", "attire", "state", "prop", "age", "build", "hair", "mood", "palette", "marks", "voice", "accent"];
+const CHAR_MAX = 200, CHAR_BYTES = 256 * 1024, CHAR_NAME = 120, CHAR_VAL = 200; // the editor's own limits (a name: 60 characters)
+const CHAR_HAND = 4 * 1024 * 1024; // a file longer than this is not handed to the editor at all
+const AS_TEXT = { overwrite: true, stringify: false, throwOnError: false };
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+// -> {ok: false} | {ok: true, found: false} | {ok: true, found: true, text}; text is null for a file too long to hand over.
+// The text is not parsed here: the editor reads it as untrusted data, and keeps what it cannot read for the user to save.
+async function readCharacters() {
+  try {
+    if (typeof api.getUserData !== "function") return { ok: false };
+    const r = await api.getUserData(CHAR_FILE);
+    if (r.status === 404) return { ok: true, found: false };
+    if (!r.ok) return { ok: false };
+    const t = await r.text();
+    return { ok: true, found: true, text: t.length <= CHAR_HAND ? t : null };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// The list as it is stored: every entry {name, t, fields} with the known fields as short strings, or null for anything else.
+function characterList(list) {
+  if (!Array.isArray(list) || list.length > CHAR_MAX) return null;
+  const out = [];
+  for (const c of list) {
+    if (!c || typeof c !== "object" || typeof c.name !== "string" || !c.name || c.name.length > CHAR_NAME) return null;
+    if (!c.fields || typeof c.fields !== "object" || Array.isArray(c.fields)) return null;
+    const fields = {};
+    for (const k of CHAR_KEYS) {
+      if (!own(c.fields, k)) continue;
+      const x = c.fields[k];
+      if (typeof x !== "string" || x.length > CHAR_VAL) return null;
+      if (x) fields[k] = x;
+    }
+    if (!fields.identity) return null;
+    out.push({ name: c.name, t: typeof c.t === "number" && Number.isFinite(c.t) ? c.t : 0, fields });
+  }
+  return out;
+}
+
+// -> whether the list is now the file. aside: first copy what the file holds to CHAR_ASIDE (the editor could not read it);
+// if that copy cannot be made, nothing is written.
+async function writeCharacters(list, aside) {
+  try {
+    const clean = characterList(list);
+    if (!clean || typeof api.storeUserData !== "function" || typeof api.getUserData !== "function") return false;
+    const body = JSON.stringify({ app: "h3-prompt-builder", kind: "characters", v: 1, characters: clean });
+    if (body.length > CHAR_BYTES) return false;
+    if (aside === true) {
+      const r = await api.getUserData(CHAR_FILE);
+      if (r.status !== 404) {
+        if (!r.ok) return false;
+        const kept = await api.storeUserData(CHAR_ASIDE, await r.text(), AS_TEXT);
+        if (kept.status !== 200) return false;
+      }
+    }
+    const done = await api.storeUserData(CHAR_FILE, body, AS_TEXT);
+    return done.status === 200;
+  } catch {
+    return false;
+  }
+}
+let charWrites = Promise.resolve(); // one write at a time, in the order asked
+
 // The node the editor was opened on, as the workflow has it now. An undo in ComfyUI (its change tracker hears Ctrl+Z on the
 // window before anything here can stop it) loads the workflow again: the node the editor was opened on is then in no graph,
 // and a new node object has its id. -> that live node; null when the workflow no longer has such a node; and the node as it
@@ -635,6 +713,13 @@ function openEditor(node) {
         console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
         ask({ ...answer, graph: { ok: false } });
       }
+    } else if (m.type === "h3pb:chars:get") {
+      ask({ type: "h3pb:chars", op: "get", ...(await readCharacters()) });
+    } else if (m.type === "h3pb:chars:put") {
+      const n = typeof m.n === "number" && Number.isFinite(m.n) ? m.n : 0;
+      const turn = charWrites.then(() => writeCharacters(m.list, m.backup)); // (writeCharacters does not throw)
+      charWrites = turn;
+      ask({ type: "h3pb:chars", op: "put", n, ok: (await turn) === true });
     } else if (m.type === "h3pb:cancel") {
       close();
     }

@@ -140,7 +140,13 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .cadd{flex:0 0 auto;border:1px dashed var(--bd);background:none;border-radius:13px;padding:10px 16px;color:var(--mut);cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:13px;min-height:56px;transition:border-color .15s,color .15s,background .15s}
 .cadd:hover{border-color:var(--acc);color:var(--fg);background:var(--acc2)}
 .subj{border-top:3px solid var(--pc)}
-.subj .st{min-width:0;flex:1}
+/* the person's header: name and buttons on one line, what the prompt says of them on the full line under it */
+.subj>.ch{display:grid;grid-template-columns:auto minmax(0,1fr) repeat(4,auto);gap:0 9px;align-items:center}
+.subj>.ch>.av{grid-area:1/1/3/2;align-self:start}
+.subj>.ch>.st{display:contents}
+.subj>.ch h3{grid-area:1/2}
+.subj>.ch .prev{grid-area:2/2/3/-1}
+.subj>.ch>button{grid-row:1;padding:3px 7px}
 .subj .prev{font-size:12.5px;color:var(--mut);line-height:1.35}
 .subj .st h3{white-space:normal}
 .subj.off .prev{font-style:italic}
@@ -168,6 +174,33 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .more summary:hover{color:var(--fg)}
 .more .cf:first-of-type{border-top:0}
 .castopt{padding:0 4px}
+/* saved characters: a small library inside the person's card, closed until asked for */
+.lib{display:grid;gap:8px;margin:-2px 0 12px;padding:9px 12px 10px;border:1px solid var(--bd);border-radius:12px;background:var(--bg);min-width:0}
+.libh{display:flex;align-items:center;gap:4px;min-width:0;font-size:12.5px;font-weight:600}
+.libh .pill{margin-left:4px}
+.lib .chips{gap:8px}
+.chc{display:inline-flex;align-items:center;max-width:100%;min-width:0;border:1px solid var(--bd);border-left:3px solid var(--pc);border-radius:11px;background:var(--panel);transition:border-color .15s}
+.chc:hover{border-color:var(--pc)}
+.chb{display:flex;align-items:center;gap:8px;border:0;background:none;padding:5px 4px 5px 7px;cursor:pointer;text-align:left;min-width:0;border-radius:8px;color:inherit;font:inherit}
+.chb:hover{background:var(--acc2);background:color-mix(in srgb,var(--pc) 10%,transparent)}
+.chc .av{width:24px;height:24px;border-radius:7px}
+.chc .av svg{width:14px;height:14px}
+.cht{display:grid;min-width:0;line-height:1.25}
+.chn,.chs{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.chn{font-size:12.5px;font-weight:600}
+.chs{font-size:11px;color:var(--mut)}
+.chc .mini{padding:5px}
+.chc .mini:last-child{margin-right:3px}
+.chc input[type=text]{width:160px;padding:4px 8px;margin:4px 2px 4px 6px;font-size:12.5px}
+.libs{display:flex;gap:8px;align-items:center;min-width:0}
+.libs input[type=text]{flex:1;min-width:0;max-width:260px;padding:6px 10px;font-size:12.5px}
+.libs .btn{padding:6px 12px;font-size:12.5px;white-space:nowrap}
+.lib .hint{margin:0;font-size:12px;line-height:1.45}
+.lib .libe{font-size:12.5px;color:var(--mut);font-style:italic}
+.lib .stwarn{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
+#charMsg{display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;color:var(--fg)}
+#charMsg .mini{color:var(--acc);font-weight:600}
+@media (max-width:560px){.libs{flex-wrap:wrap}}
 /* the stage: a small frame with a zone per position and a tray for "(none)"; a token per person, in their colour */
 .card.stagec{padding-top:8px;padding-bottom:8px;margin-bottom:12px}
 .card.stagec summary{margin-bottom:0;color:var(--fg)}
@@ -1072,6 +1105,7 @@ spread:'<svg viewBox="0 0 24 24"><path d="M4 5v14M12 5v14M20 5v14"/></svg>',
 check:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 down:'<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
 trash:'<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg>',
+edit:'<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
 open:'<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></svg>',
 plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
 person:'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>',
@@ -1673,6 +1707,172 @@ function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,j
   toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:"")
     +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:"")
     +lost,"trash",solo||joint||aimed||lost?5200:0)}
+/* ---------- saved characters ----------
+   A character is a person's description under a name: {name, t, fields}, fields = CHAR_KEYS (the type is the first part of
+   the identity). It holds nothing of a scene: no position, source, retention, shot field or spoken line. The library is not
+   part of the editor's state: it is never saved into the node, and undo does not touch it (it has its own Undo).
+   Where it is kept: on its own, this browser's storage (CK). Inside ComfyUI, the user-data folder, through the add-on: this
+   page asks "h3pb:chars:get" and "h3pb:chars:put" and never names a file. When that cannot be reached (it fails, or nothing
+   answers) the library works from this browser's storage (CK_EMBED) and says so; what is kept there moves to the user data
+   the next time it answers (a character already there under the same name stays as it is there).
+   Everything read is somebody else's data, whether stored or imported (readChars): at most CH_BYTES of JSON, entries that are
+   objects with a name and the known fields as strings of at most CH_VAL characters, nothing else taken, at most CH_MAX kept.
+   A stored file that cannot be read, in whole or in part, never stops the editor: the library shows what could be read and
+   says so, the file is left as it is until the library next changes, and that first change sets its old content aside
+   (".unreadable"); a copy can be downloaded before.
+   Names: compared without regard to letter case. Saving under a taken name replaces that character (the button then says
+   Replace), importing replaces the characters of the same names; either can be undone in the library.
+   Applying sets every field of CHAR_KEYS on the person (what the character leaves out goes back to its default) in one
+   undo step and one render(), and holds them: inside ComfyUI their "vary" marks are taken off, on its own they are locked,
+   so no run and no Shuffle redraws a saved character. A value the options file lacks is kept and flagged (putVal). */
+const CHAR_KEYS=["identity","appearance","attire","state","prop","age","build","hair","mood","palette","marks","voice","accent"],
+  CH_MAX=200,CH_BYTES=256*1024,CH_NAME=60,CH_VAL=200,CH_WAIT=4000,CK="h3pb.characters",CK_EMBED="h3pb.characters.comfy-fallback";
+const CH={list:[],mode:"local",ready:false,busy:0,bad:null,badSent:false,open:false,undo:null,msg:"",ren:-1,n:0,wait:0,putT:0,moving:false,kept:true,fell:false};
+const charName=x=>typeof x==="string"?[...x.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g," ").replace(/\s+/g," ").trim()].slice(0,CH_NAME).join("").trim():"";
+const sameName=(a,b)=>a.toLowerCase()===b.toLowerCase();
+const sortChars=list=>[...list].sort((a,b)=>a.name.localeCompare(b.name,"en",{sensitivity:"base"})||(a.name<b.name?-1:a.name>b.name?1:0));
+const charFile=list=>JSON.stringify({app:"h3-prompt-builder",kind:"characters",v:1,characters:list});
+const charColour=name=>{let x=7;for(const c of name.toLowerCase())x=(x*31+c.codePointAt(0))%9973;return x%6+1};
+function cleanChar(c){
+  if(!c||typeof c!=="object"||Array.isArray(c)||!has(c,"name")||!has(c,"fields"))return null;
+  const name=charName(c.name),f=c.fields,fields={};if(!name||!f||typeof f!=="object"||Array.isArray(f))return null;
+  for(const a of CHAR_KEYS){if(!has(f,a))continue;const x=f[a];if(typeof x!=="string"||x.length>CH_VAL)return null;if(x)fields[a]=x}
+  return fields.identity?{name,t:has(c,"t")&&typeof c.t==="number"&&isFinite(c.t)?c.t:0,fields}:null}
+/* the text of a characters file (or a bare list) -> {list, skipped, err}: err is "big" or "shape" when nothing can be taken;
+   a later entry of a name replaces an earlier one */
+function readChars(text){const no=err=>({list:[],skipped:0,err});
+  if(typeof text!=="string")return no("shape");if(text.length>CH_BYTES)return no("big");
+  let x;try{x=JSON.parse(text)}catch(e){return no("shape")}
+  const arr=Array.isArray(x)?x:x&&typeof x==="object"&&has(x,"characters")&&Array.isArray(x.characters)?x.characters:null;if(!arr)return no("shape");
+  const list=[];let skipped=0;
+  for(const c of arr){const g=cleanChar(c);if(!g){skipped++;continue}const k=list.findIndex(o=>sameName(o.name,g.name));if(k>=0)list[k]=g;else list.push(g)}
+  return{list,skipped,err:""}}
+const rawGet=k=>{try{return lsOK?localStorage.getItem(k):has(mem,k)?mem[k]:null}catch(e){return null}};
+const rawSet=(k,x)=>{try{if(lsOK){localStorage.setItem(k,x);return true}}catch(e){}mem[k]=x;return false};
+const rawDel=k=>{try{if(lsOK)localStorage.removeItem(k)}catch(e){}delete mem[k]};
+const localKey=()=>EMBED?CK_EMBED:CK;
+/* what was stored, as text (null: nothing yet; not a string: too big to be handed over) */
+function takeChars(text,mode){const r=text==null||(typeof text==="string"&&!text.trim())?{list:[],skipped:0,err:""}:typeof text!=="string"?{list:[],skipped:0,err:"big"}:readChars(text);
+  const list=r.list.slice(0,CH_MAX),lost=r.skipped+r.list.length-list.length;
+  CH.list=sortChars(list);CH.bad=r.err||lost?{text:typeof text==="string"?text:null,err:r.err,skipped:lost}:null;CH.badSent=false;CH.mode=mode;CH.ready=true}
+function loadChars(){
+  if(!EMBED){takeChars(rawGet(CK),"local");paintLib();return}
+  CH.wait=setTimeout(()=>{CH.wait=0;CH.fell=true;takeChars(rawGet(CK_EMBED),"local");paintLib()},CH_WAIT);toHost({type:"h3pb:chars:get"})}
+/* ComfyUI's answers. get: taken once, while waited for. put: only the answer to the last one sent counts. */
+function charsAnswered(m){
+  if(m.op==="get"){if(!CH.wait)return;clearTimeout(CH.wait);CH.wait=0;
+    if(m.ok!==true){CH.fell=true;takeChars(rawGet(CK_EMBED),"local");paintLib();return}
+    takeChars(m.found?(typeof m.text==="string"?m.text:0):null,"comfy");
+    const kept=rawGet(CK_EMBED),r=kept==null||CH.bad?null:readChars(kept);  // kept in this browser while the user data was out of reach
+    if(r&&!r.err){const add=r.list.filter(c=>!CH.list.some(o=>sameName(o.name,c.name))).slice(0,CH_MAX-CH.list.length);
+      if(add.length){CH.list=sortChars(CH.list.concat(add));CH.moving=true;writeChars()}else rawDel(CK_EMBED)}
+    paintLib()}
+  else if(m.op==="put"){if(m.n!==CH.n||!CH.busy)return;clearTimeout(CH.putT);
+    if(m.ok===true){CH.busy=0;CH.bad=null;CH.badSent=false;if(CH.moving){CH.moving=false;rawDel(CK_EMBED)}paintLib()}else putFailed()}}
+function writeLocal(){const k=localKey();if(CH.bad&&CH.bad.text!=null)rawSet(k+".unreadable",CH.bad.text);CH.bad=null;CH.kept=rawSet(k,charFile(CH.list))}
+function putFailed(){CH.busy=0;CH.mode="local";CH.fell=true;CH.moving=false;CH.bad=null;writeLocal();paintLib()}  // (an unreadable file in the user data was not written over: it stays there)
+function writeChars(){
+  if(CH.mode!=="comfy"){writeLocal();return}
+  const n=++CH.n,backup=!!CH.bad&&!CH.badSent;if(backup)CH.badSent=true;  // set aside once, by the first write
+  CH.busy=1;clearTimeout(CH.putT);CH.putT=setTimeout(()=>{if(CH.n===n&&CH.busy)putFailed()},CH_WAIT*2);
+  toHost({type:"h3pb:chars:put",n,list:CH.list,backup})}
+/* every change of the library: -> false when it would not fit */
+function libFull(){CH.msg=`The library is full (${CH_MAX} characters or 256 KB at most). Delete some, or export them and start a new one.`;paintLib();return false}
+function setChars(list,msg,keepUndo){
+  if(list.length>CH_MAX||charFile(list).length>CH_BYTES)return libFull();
+  CH.undo=keepUndo===false?null:{list:CH.list};CH.list=sortChars(list);CH.msg=msg;CH.ren=-1;writeChars();paintLib();return true}
+/* the person in slot j as a character's fields: what differs from a new person; what only people have, of people only */
+function charOf(j){const f={};
+  for(const a of CHAR_KEYS){if(CAST_FIELDS.includes(a)&&!isHuman(j))continue;const id=`subj${j}_${a}`,x=v(id);if(typeof x==="string"&&x&&x!==FRESH[id]&&x.length<=CH_VAL)f[a]=x}
+  return f}
+function saveChar(){const j=ui.person,name=charName($("charName").value),f=charOf(j);
+  if(!f.identity){CH.msg=`Pick who Subject ${j} is first.`;paintLib();return}
+  if(!name){CH.msg="Give the character a name.";paintLib();$("charName").focus();return}
+  const k=CH.list.findIndex(c=>sameName(c.name,name)),old=k>=0?CH.list[k].name:"";
+  if(k<0&&CH.list.length>=CH_MAX){libFull();return}
+  if(setChars(CH.list.filter((c,i)=>i!==k).concat({name,t:Date.now(),fields:f}),k>=0?`Replaced "${old}" with Subject ${j}.`:`Saved "${name}".`,k>=0)){$("charName").value="";paintLib()}}
+function applyChar(k){const c=CH.list[k],j=ui.person;if(!c||!$(`subj${j}_identity`))return;
+  commit();const was=writtenWords(),ids=[];let marks=0;
+  const put=(a,x)=>{const id=`subj${j}_${a}`,e=$(id);if(!e)return;stale.delete(id);putVal(id,x);ids.push(id);
+    for(const o of[...e.options])if(!o.selected&&o.dataset.w==="0"&&o.textContent.endsWith(" (not in config)"))o.remove()};  // a flagged value this one replaced is not offered again
+  put("identity",c.fields.identity);filterSubj(j);
+  for(const a of CHAR_KEYS.slice(1))put(a,has(c.fields,a)&&(isHuman(j)||!CAST_FIELDS.includes(a))?c.fields[a]:FRESH[`subj${j}_${a}`]);
+  filterSubj(j);
+  /* held as saved: no run (inside ComfyUI) and no Shuffle (on its own) redraws the character */
+  for(const id of ids){const e=$(id);
+    if(EMBED){if(locks.delete(id))marks++}
+    else if(e.dataset.shuf!=null&&[...e.options].some(o=>o.value&&!o.disabled&&!(o.parentElement.tagName==="OPTGROUP"&&o.parentElement.disabled)))locks.add(id)}
+  paintLocks();render();
+  const lost=lostWords(was);
+  toast(`Applied "${c.name}" to Subject ${j}`+(marks?` \u00b7 ${plural(marks,"field")} no longer ${marks===1?"varies":"vary"}`:"")+(EMBED?"":" \u00b7 locked, so Shuffle leaves them as saved")+lost,"bookmark",marks||lost||!EMBED?4200:0)}
+function renameChar(k,x){const c=CH.list[k],name=charName(x);if(!c)return;
+  if(!name||name===c.name){CH.ren=-1;paintLib();castFocus("charRen"+k);return}
+  if(CH.list.some((o,i)=>i!==k&&sameName(o.name,name))){CH.msg=`There is already a character called "${name}".`;CH.ren=-1;paintLib();castFocus("charRen"+k);return}
+  setChars(CH.list.map((o,i)=>i===k?{name,t:o.t,fields:o.fields}:o),`Renamed "${c.name}" to "${name}".`);
+  castFocus("charRen"+CH.list.findIndex(o=>o.name===name))}
+function deleteChar(k){const c=CH.list[k];if(!c)return;setChars(CH.list.filter((o,i)=>i!==k),`Deleted "${c.name}".`);castFocus("charUndo")}
+function undoChars(){if(!CH.undo)return;setChars(CH.undo.list,"Undone.",false);castFocus("charName")}
+function downloadText(name,text,type){const u=URL.createObjectURL(new Blob([text],{type})),a=h("a",{href:u,download:name,hidden:true});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+function importChars(text){const r=readChars(text),say=m=>{CH.msg=m;paintLib()};
+  if(r.err==="big")return say("That file is too big to be a characters file (256 KB at most). Nothing was imported.");
+  if(r.err||(!r.list.length&&!r.skipped))return say("That file holds no characters: it is not a characters file from this editor. Nothing was imported.");
+  const bad=r.skipped?` \u00b7 ${r.skipped} ${r.skipped===1?"entry":"entries"} could not be read and ${r.skipped===1?"was":"were"} left out`:"";
+  if(!r.list.length)return say("No character in that file could be read. Nothing was imported."+bad);
+  const list=[...CH.list];let rep=0,add=0,full=0;
+  for(const c of r.list){const k=list.findIndex(o=>sameName(o.name,c.name));if(k>=0){list[k]=c;rep++}else if(list.length<CH_MAX){list.push(c);add++}else full++}
+  const over=full?` \u00b7 the library is full (${CH_MAX}): ${full} more ${full===1?"was":"were"} left out`:"";
+  if(!rep&&!add)return say("Nothing was imported"+over+bad+".");
+  setChars(list,`Imported ${plural(rep+add,"character")}`+(rep?` \u00b7 ${rep} replaced ${rep===1?"the one":"those"} of the same name`:"")+bad+over+".")}
+function pickCharFile(e){const f=e.target.files&&e.target.files[0];e.target.value="";if(!f)return;
+  if(f.size>CH_BYTES){CH.msg="That file is too big to be a characters file (256 KB at most). Nothing was imported.";paintLib();return}
+  f.text().then(importChars,()=>{CH.msg="That file could not be read. Nothing was imported.";paintLib()})}
+function openLib(j,naming){CH.open=true;CH.msg="";CH.ren=-1;paintLib();castFocus(naming||!CH.list.length?"charName":"charApply0")}
+function closeLib(){CH.open=false;CH.ren=-1;CH.msg="";paintLib();castFocus("castLib"+ui.person)}
+/* built once (per build()): the parts that stay; paintLib() fills in the rest and moves the box into the card of the person
+   being edited. Nothing in it is a saved field: the name box is marked data-nosave, a file input is never saved. */
+function buildLib(){
+  return h("div",{class:"lib",id:"charLib",hidden:true,role:"region","aria-label":"Saved characters",
+      onkeydown:e=>{if(e.key!=="Escape")return;e.stopPropagation();e.preventDefault();if(CH.ren>=0){const k=CH.ren;CH.ren=-1;paintLib();castFocus("charRen"+k)}else closeLib()}},
+    h("div",{class:"libh"},h("span",{},"Saved characters"),h("span",{class:"pill",id:"charCount"}),h("span",{class:"sp"}),
+      h("button",{type:"button",class:"mini",id:"charExport",title:"Download every saved character as one file, h3-characters.json",onclick:()=>downloadText("h3-characters.json",charFile(CH.list),"application/json")},svg("down"),"Export"),
+      h("button",{type:"button",class:"mini",id:"charImport",title:"Add the characters of an exported file. A character of the same name is replaced by the file's.",onclick:()=>$("charFile").click()},svg("upload"),"Import"),
+      h("input",{type:"file",id:"charFile",accept:".json,application/json",hidden:true,tabIndex:-1,"aria-hidden":"true",onchange:pickCharFile}),
+      h("button",{type:"button",class:"mini",id:"charClose",title:"Close","aria-label":"Close saved characters",onclick:closeLib},svg("x"))),
+    h("div",{class:"stwarn",id:"charBad",hidden:true},h("span",{id:"charBadText"}),
+      h("button",{type:"button",class:"mini",id:"charBadDl",onclick:()=>{if(CH.bad&&CH.bad.text!=null)downloadText("h3-characters-unreadable.txt",CH.bad.text,"text/plain")}},svg("down"),"Download a copy")),
+    h("div",{class:"chips",id:"charList",role:"list"}),
+    h("div",{class:"libs"},
+      h("input",{type:"text",id:"charName",maxLength:CH_NAME,placeholder:"Name, such as Mara","aria-label":"Name for the new character",autocomplete:"off",data:{nosave:"1"},oninput:()=>paintLib(),onkeydown:e=>{if(e.key==="Enter"){e.preventDefault();saveChar()}}}),
+      h("button",{type:"button",class:"btn",id:"charSave",onclick:saveChar})),
+    h("div",{class:"hint",id:"charMsg",role:"status",hidden:true}),
+    h("div",{class:"hint",id:"charNote"}))}
+function paintLib(){const box=$("charLib");if(!box)return;const j=ui.person,idv=v(`subj${j}_identity`),n=CH.list.length;
+  for(const x of range(cfg.subjects.max_subjects)){const b=$("castLib"+x);if(!b)continue;b.setAttribute("aria-expanded",String(CH.open&&x===j));$("castLibN"+x).textContent=n?`Characters \u00b7 ${n}`:"Characters"}
+  const card=$("sc"+j);if(card&&box.parentElement!==card)card.querySelector(".ch").after(box);
+  box.hidden=!CH.open;if(!CH.open)return;
+  $("charCount").textContent=String(n);$("charCount").hidden=!n;$("charExport").disabled=!n;$("charImport").disabled=!CH.ready;
+  const key=JSON.stringify([CH.list.map(c=>[c.name,c.fields.identity]),j,CH.ren,CH.ready]),L=$("charList");
+  if(L.dataset.key!==key){L.dataset.key=key;
+    L.replaceChildren(...(n?CH.list.map((c,k)=>{const t=c.fields.identity.includes(SEP)?c.fields.identity.split(SEP)[0]:"",who=strip(c.fields.identity);
+      return h("div",{class:`chc p${charColour(c.name)}`,role:"listitem"},
+        CH.ren===k?[h("input",{type:"text",id:"charRenIn",value:c.name,maxLength:CH_NAME,"aria-label":`New name for ${c.name}`,autocomplete:"off",data:{nosave:"1"},onkeydown:e=>{if(e.key==="Enter"){e.preventDefault();renameChar(k,e.target.value)}}}),
+            h("button",{type:"button",class:"mini",id:"charRenOk",title:"Keep the new name","aria-label":"Keep the new name",onclick:()=>renameChar(k,$("charRenIn").value)},svg("check"))]
+          :[h("button",{type:"button",class:"chb",id:"charApply"+k,"aria-label":`Apply ${c.name} to Subject ${j}`,title:`Apply to Subject ${j}: who they are, their look, wardrobe, voice and details. Their place, source, lines and what they do in each shot stay.`,onclick:()=>applyChar(k)},
+              h("span",{class:"av"},svg(TYPEI[t]||"person")),h("span",{class:"cht"},h("span",{class:"chn"},c.name),h("span",{class:"chs"},who))),
+            h("button",{type:"button",class:"mini",id:"charRen"+k,title:"Rename","aria-label":`Rename ${c.name}`,onclick:()=>{CH.ren=k;CH.msg="";paintLib();const e=$("charRenIn");if(e){e.focus();e.select()}}},svg("edit"))],
+        h("button",{type:"button",class:"mini",id:"charDel"+k,title:"Delete (can be undone here)","aria-label":`Delete ${c.name}`,onclick:()=>deleteChar(k)},svg("trash")))})
+      :[h("span",{class:"libe"},CH.ready?"No characters yet. Describe someone below, give them a name and press Save.":"Loading\u2026")]))}
+  const typed=charName($("charName").value),taken=!!typed&&CH.list.some(c=>sameName(c.name,typed)),sv=$("charSave");
+  sv.replaceChildren(svg("bookmark"),taken?"Replace":`Save Subject ${j}`);sv.disabled=!CH.ready||!idv;
+  sv.title=!idv?`Pick who Subject ${j} is first`:taken?"A character of this name is saved already: this replaces it (can be undone here)":`Save Subject ${j} under this name: who they are, their look, wardrobe, voice and details, not their place or lines`;
+  const m=$("charMsg");m.hidden=!CH.msg;
+  if(m.dataset.key!==CH.msg+"\n"+!!CH.undo){m.dataset.key=CH.msg+"\n"+!!CH.undo;m.replaceChildren(h("span",{},CH.msg),CH.undo&&CH.msg?h("button",{type:"button",class:"mini",id:"charUndo",onclick:undoChars},svg("undo"),"Undo"):"")}
+  $("charNote").textContent=!CH.ready?"":CH.mode==="comfy"?"Kept in ComfyUI's user data. Export saves a copy outside ComfyUI.":
+    !lsOK||!CH.kept?"This browser blocks storage here, so characters last until this page closes. Export to keep them.":
+    EMBED?"ComfyUI's user data could not be reached, so characters are saved in this browser only. Export to keep a copy.":"Saved in this browser only. Export to keep a copy or to move them.";
+  const bad=CH.bad,where=CH.mode==="comfy"?"in ComfyUI's user data":"in this browser";$("charBad").hidden=!bad;
+  if(bad){$("charBadDl").hidden=bad.text==null;
+    $("charBadText").textContent=(bad.err?`The saved characters ${where} could not be read${bad.err==="big"?" (the file is too big)":""}.`:`${bad.skipped} ${bad.skipped===1?"entry":"entries"} of the saved characters ${where} could not be read and ${bad.skipped===1?"is":"are"} not shown.`)+" The file is left as it is until you change the library; its old content is then set aside."}}
 /* A select as a row of chips: one button per option on offer; the pressed one is the value. Pressing it again takes the value off
    where the field has a "none". The click goes through the select's own change handler, like a pick in the dropdown did. */
 function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(new Event("change"));
@@ -1680,11 +1880,12 @@ function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(n
 function paintChips(id,o={}){const s=$(id),box=$("ch_"+id);if(!s||!box)return 0;
   const none=[...s.options].find(x=>x.value===""||x.value==="(none)"),
     list=[...s.options].filter(x=>x!==none&&!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled)&&(!o.keep||o.keep(x))),
-    groups=new Set(list.map(x=>x.parentElement.tagName==="OPTGROUP"?x.parentElement.label:"")),flag=x=>!!o.flag&&!!o.flag(x),
+    /* (a value the options file lacks sits in no group: it does not make the others show their group, and it shows its own flag) */
+    inGroup=x=>x.parentElement.tagName==="OPTGROUP",groups=new Set(list.filter(inGroup).map(x=>x.parentElement.label)),flag=x=>!!o.flag&&!!o.flag(x),
     key=JSON.stringify([list.map(x=>[x.value,flag(x)]),s.value,groups.size,o.why||""]);
   if(box.dataset.key!==key){box.dataset.key=key;  // repainted only when something changed, so the keyboard focus stays where it is
     box.replaceChildren(...list.map(x=>{const on=x.value===s.value,nw=flag(x);  // nw: picked, but not written (o.why says why)
-      return h("button",{type:"button",class:"chip"+(on?" on":"")+(nw?" nw":""),"aria-pressed":String(on),"aria-label":nw?`${x.textContent}, not written`:null,title:nw?o.why:null,data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}))}
+      return h("button",{type:"button",class:"chip"+(on?" on":"")+(nw?" nw":""),"aria-pressed":String(on),"aria-label":nw?`${x.textContent}, not written`:null,title:nw?o.why:null,data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},inGroup(x)&&groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}))}
   return list.length}
 /* Where a subject comes from. A picture mode: one chip per frame picture, lit by the prompt's own rule (compose's inPic), and "New
    to the scene"; Subject 1 is always in a picture there. Full reference: what is plugged in, and "Described in words". */
@@ -1843,7 +2044,8 @@ function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subje
             !id&&ln?` \u00b7 ${plural(ln,"line")} waiting`:null))),
         h("button",{type:"button",class:"mini ccx",id:"castRm"+j,title:"Remove from the cast. Nobody else moves; their lines lose their speaker.","aria-label":`Remove ${name}, Subject ${j}`,onclick:()=>removePerson(j)},svg("x")))}),
       ...(cards.length<ms?[h("button",{type:"button",class:"cadd",id:"castAdd",title:"Add someone to the cast",onclick:addPerson},svg("plus"),"Add")]:[]))}
-  for(const j of range(ms)){const on=j===ui.person;$("sc"+j).hidden=!on;if(on)paintPerson(j,r)}}
+  for(const j of range(ms)){const on=j===ui.person;$("sc"+j).hidden=!on;if(on)paintPerson(j,r)}
+  paintLib()}
 
 /* ---------- build the editor ---------- */
 function buildChrome(){
@@ -1967,6 +2169,8 @@ function build(){
       ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a),{shuf:CAST_ATTRS.includes(a)})),chipF("voice","Voice",cfg.voices||["(none)"]),chipF("accent",CAST_LABEL.accent,castList("accent")));
     const c=h("div",{class:`card subj p${pcOf(j)}`,id:"sc"+j,hidden:true},
       h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{id:"sct"+j},`Subject ${j}`),h("div",{class:"prev",id:"prev"+j})),dice(),
+        h("button",{type:"button",class:"mini",id:"castSave"+j,title:"Save this subject as a character, to use again in other clips",onclick:()=>openLib(j,true)},svg("bookmark"),"Save"),
+        h("button",{type:"button",class:"mini",id:"castLib"+j,"aria-expanded":"false","aria-controls":"charLib",title:"Saved characters: apply one to this subject, rename, delete, export, import",onclick:()=>CH.open?closeLib():openLib(j)},svg("crowd"),h("span",{id:"castLibN"+j},"Characters")),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
       chipF("identity","Who",flatP(S.identity),{shuf:true,onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
       ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true})),
@@ -1975,6 +2179,7 @@ function build(){
       more);
     psb.append(c);
   }
+  psb.append(buildLib());
   /* background extras: who (a chip row over "cast.extras") and what they do, or the other people of the input picture */
   const xpic=tog("extras_pic","The other people in the picture",false);xpic.id="f_extras_pic";
   const doing=castPairs("extras_doing").filter(p=>trim(p[0])),xc=h("details",{class:"card more extras",id:"extrasCard"},
@@ -2744,12 +2949,13 @@ if(EMBED){
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||(HOST!=="*"&&e.origin!==HOST)||!e.data||typeof e.data!=="object")return;const m=e.data;
     if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
-      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings)}
+      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings);loadChars()}
     else if(m.type==="h3pb:fixed"&&started)fixAnswered(m);
+    else if(m.type==="h3pb:chars"&&started)charsAnswered(m);
     else if(m.type==="h3pb:unsaved"&&started)notSaved();
     else if(m.type==="h3pb:requestClose")requestClose()});
   toHost({type:"h3pb:ready"});
-}else start(null);
+}else{start(null);loadChars()}
 </script>
 </body>
 </html>
