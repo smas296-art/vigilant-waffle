@@ -78,7 +78,7 @@ Pick the H3 node by mode:
 
 Wire the builder's `prompt` into the H3 node's `prompt` and `length_frames` into its `length`. Its `width` and `height` can feed the H3 node too, or keep your own resolution node; the prompt text doesn't depend on the size.
 
-**Image modes on the References tab.** In `i2va`, `fl2va` and `l2va` the tab shows only the mode's frame pictures (`first_frame`, `last_frame`), each with the people tied to it; set a subject's source on the Subjects tab to tie them to a picture. The counts, videos, audio and task type appear in full reference only, and settings made there are kept while they are out of sight.
+**Image modes on the References tab.** In `i2va`, `fl2va` and `l2va` the tab shows only the mode's frame pictures (`first_frame`, `last_frame`), each with the subjects tied to it that appear in a shot; set a subject's source on the Cast & stage tab to tie them to a picture. The counts, videos, audio and task type appear in full reference only, and settings made there are kept while they are out of sight.
 
 **Full reference sockets.** On the editor's References tab, set how many pictures, videos and audio files you plug in. Each card shows its socket:
 

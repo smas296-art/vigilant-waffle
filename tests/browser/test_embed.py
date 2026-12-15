@@ -236,11 +236,28 @@ def opts(fr, sid):
     return fr.evaluate(f"[...$({json.dumps(sid)}).options].map(o=>o.value)")
 
 
+def cchips(fr, sid):
+    """The labels of a field's chips, as shown."""
+    return fr.evaluate(f"[...$({json.dumps('ch_' + sid)}).querySelectorAll('button')].map(b=>b.textContent)")
+
+
+def cchip(frame, sid, label):
+    return frame.locator(f"#ch_{sid} button:text-is({json.dumps(label)})")
+
+
 def test_subject_card_has_position_and_voice(page, base):
+    """Cast & stage: position is a chip row of the selected person; the voice is under More details. The fields
+    under the chips keep their ids and options."""
     frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
     assert opts(fr, "subj1_position") == POSITION_OPTS
+    assert cchips(fr, "subj1_position") == POSITION_OPTS[1:]
     voices = opts(fr, "subj2_voice")
     assert voices[0] == "(none)" and "casual young male" in voices
+    assert shown(fr, ["ch_subj1_position"]) == ["ch_subj1_position"] and fr.evaluate("$('more1').open") is False
+    assert not frame.locator("#ch_subj1_voice").is_visible()
+    frame.locator("#more1 summary").click()
+    assert frame.locator("#ch_subj1_voice").is_visible() and cchips(fr, "subj1_voice") == voices[1:]
 
 
 def test_shot_has_target_per_subject(page, base):
@@ -3269,6 +3286,280 @@ def test_fix_is_asked_only_by_a_click(page, base):
     page.keyboard.press("Enter")
     wait_msg(page, "h3pb:fix", 4)
 
+
+CAST = {"v": 1, "wording": 2, "ui": {"mode": "i2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+        "vals": {"subj1_identity": "human \u00b7 woman", "subj1_position": "on the left",
+                 "subj2_identity": "human \u00b7 man", "subj2_source": "Picture 1", "subj2_position": "in the center",
+                 "subj2_voice": "deep, steady", "subj2_attire": "human \u00b7 in a formal black suit",
+                 "subj3_identity": "human \u00b7 child", "subj3_source": "Picture 1", "subj3_position": "on the right",
+                 "s1_subj1_action": "interaction \u00b7 looks at the other subject", "s1_subj1_target": "Subject 2",
+                 "s1_subj2_action": "", "s1_subj3_action": "", "s2_subj2_action": "stillness \u00b7 waits patiently",
+                 "s1_l1_who": "2", "s1_l1_text": "Where is the ferry?", "s1_l2_who": "1,2", "s1_l2_text": "We are late.",
+                 "s1_l3_who": "1", "s1_l3_text": "It left at noon.", "s2_l1_who": "2", "s2_l1_text": "Then we wait."}}
+VISIBLE_SELECTS = "[...$('p_subjects').querySelectorAll('select')].filter(s=>s.getClientRects().length>0).map(s=>s.id)"
+CARDS = ["castCard1", "castCard2", "castCard3"]
+
+
+def cast(mode="i2va", vary=(), **vals):
+    s = json.loads(json.dumps(CAST))
+    s["ui"]["mode"] = mode
+    s["vary"] = list(vary)
+    s["vals"].update(vals)
+    return s
+
+
+def test_cast_strip_add_remove(page, base):
+    """One card per person, one editor for the selected one, no form for an empty slot. Removing the middle person keeps
+    the others in their slots; nothing of the removed person reaches the prompt, under their name or a later one's."""
+    st = cast(vary=["subj2_attire", "s2_subj2_action", "subj1_attire"])
+    st["vals"].update(subj3_identity="", s3_l1_who="3", s3_l1_text="A line nobody sees.", s3_subj3_here=False)  # shot 3 is not in use
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert frame.locator("#tabs button[data-t=subjects]").inner_text().strip() == "Cast & stage"
+    frame.locator("#tabs button[data-t=subjects]").click()
+    assert shown(fr, CARDS + ["castAdd"]) == ["castCard1", "castCard2", "castAdd"]
+    assert shown(fr, ["sc1", "sc2", "sc3"]) == ["sc1"] and fr.evaluate(VISIBLE_SELECTS) == []
+    pressed = "['castPick1','castPick2','castPick3'].filter(id=>$(id)&&$(id).getAttribute('aria-pressed')==='true')"
+    assert fr.evaluate(pressed) == ["castPick1"]
+    frame.locator("#castPick2").click()
+    assert shown(fr, ["sc1", "sc2", "sc3"]) == ["sc2"] and fr.evaluate(pressed) == ["castPick2"]
+    assert "Man" in frame.locator("#castCard2").inner_text()
+    # add: the next free slot, selected, and only "who is this" until an identity is picked
+    frame.locator("#castAdd").click()
+    assert shown(fr, CARDS + ["castAdd"]) == CARDS and fr.evaluate(pressed) == ["castPick3"]
+    # a slot handed out by Add is clean, down to a line in a shot that is out of sight
+    assert fr.evaluate("[v('s3_l1_who'),v('s3_l1_text'),v('s3_subj3_here')]") == ["", "A line nobody sees.", True]
+    assert shown(fr, ["sc3", "f_subj3_identity", "f_subj3_attire", "f_subj3_position", "more3"]) == ["sc3", "f_subj3_identity"]
+    cchip(frame, "subj3_identity", "child").click()
+    assert fr.evaluate("v('subj3_identity')") == "human \u00b7 child"
+    assert shown(fr, ["f_subj3_attire", "f_subj3_position", "more3"]) == ["f_subj3_attire", "f_subj3_position", "more3"]
+    cchip(frame, "subj3_position", "on the right").click()
+    assert "Where is the ferry?" in fr.evaluate("last.plain") and "We are late." in fr.evaluate("last.plain")
+    page.wait_for_timeout(400)
+    # remove the middle person
+    frame.locator("#castRm2").click()
+    assert shown(fr, CARDS + ["castAdd"]) == ["castCard1", "castCard3", "castAdd"]
+    assert fr.evaluate("[v('subj1_identity'),v('subj1_position'),v('subj3_identity'),v('subj3_position')]") == [
+        "human \u00b7 woman", "on the left", "human \u00b7 child", "on the right"]
+    left = fr.evaluate("Object.keys(FRESH).filter(id=>/^(s\\d+_)?subj2_/.test(id)&&v(id)!==FRESH[id])")
+    assert left == [], left
+    assert fr.evaluate("[...locks].sort()") == ["subj1_attire"]
+    # their own lines lose their speaker (and are left out); a line said together goes on without them; nobody points at them
+    assert fr.evaluate("['s1_l1_who','s1_l2_who','s1_l3_who','s2_l1_who','s1_subj1_target'].map(v)") == ["", "1", "1", "", "(auto)"]
+    plain = fr.evaluate("last.plain")
+    assert "Where is the ferry?" not in plain and "Then we wait." not in plain and "We are late." in plain, plain
+    assert "the man" not in plain.lower() and plain == node_run(fr.evaluate("stateForSave()"))[0]
+    toast = fr.evaluate("$('toast').textContent")
+    assert "removed" in toast and "2 of their lines" in toast and "no speaker" in toast, toast
+    # the slot is free again: whoever takes it gets none of the removed person's lines, actions or dice
+    frame.locator("#castAdd").click()
+    assert fr.evaluate(pressed) == ["castPick2"]
+    cchip(frame, "subj2_identity", "dancer").click()
+    plain = fr.evaluate("last.plain")
+    assert "dancer" in plain and "Where is the ferry?" not in plain and "Then we wait." not in plain, plain
+    assert "waits patiently" not in plain and fr.evaluate("[...locks].sort()") == ["subj1_attire"]
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    # the removal was one step: undo the new person's steps, then one more brings the man and his lines back
+    page.wait_for_timeout(400)
+    for _ in range(8):
+        if fr.evaluate("v('subj2_identity')") == "human \u00b7 man":
+            break
+        fr.evaluate("undo()")
+    assert fr.evaluate("['subj2_identity','s1_l1_who','s1_l2_who','s1_subj1_target','subj2_voice'].map(v)") == [
+        "human \u00b7 man", "2", "1,2", "Subject 2", "deep, steady"]
+    assert fr.evaluate("[...locks].sort()") == ["s2_subj2_action", "subj1_attire", "subj2_attire"]
+    # the keyboard reaches a card and a chip like any button
+    frame.locator("#castPick1").focus()
+    page.keyboard.press("Enter")
+    assert fr.evaluate(pressed) == ["castPick1"]
+    cchip(frame, "subj1_position", "in the foreground").focus()
+    page.keyboard.press("Enter")
+    assert fr.evaluate("v('subj1_position')") == "in the foreground"
+    assert fr.evaluate("document.activeElement.textContent") == "in the foreground"
+
+
+def test_card_shows_speaker_number(page, base):
+    """The badge is the (S n) the prompt prints: by who speaks first, not by slot. Someone who never speaks has none."""
+    frame, fr = open_embedded(page, base, {"state": cast(), "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    badge = "['castS1','castS2','castS3'].map(id=>$(id)&&$(id).getClientRects().length?$(id).textContent:null)"
+    assert fr.evaluate(badge) == ["S2", "S1", None]
+    plain = fr.evaluate("last.plain")
+    assert "The man in the center with a deep, steady voice (S1) says" in plain and "(S1,S2) say together" in plain, plain
+    assert "The woman on the left (S2) says" in plain, plain
+    # a line in a shot that is not in use gives no number
+    fr.evaluate("$('s3_l1_who').value='3';$('s3_l1_text').value='Me too.';render()")
+    assert fr.evaluate(badge) == ["S2", "S1", None]
+    fr.evaluate("$('s1_l1_who').value='3';render()")
+    assert fr.evaluate(badge) == ["S2", "S3", "S1"]
+    assert "(S1) says" in fr.evaluate("last.plain") and "The child on the right (S1)" in fr.evaluate("last.plain")
+
+
+def test_clear_resets_every_field(page, base):
+    """Clear empties the person and their part in every shot, dice included. Their spoken lines stay with the slot, are
+    left out of the prompt while nobody is there, and the editor says so."""
+    st = cast(vary=["subj2_attire", "s2_subj2_action", "subj2_identity", "s1_weather"], subj2_appearance="human \u00b7 tall",
+              subj2_state="human \u00b7 looking exhausted", subj2_prop="human \u00b7 holding a violin", subj2_retention="weak_reference",
+              s1_subj2_here=False, s2_subj2_target="Subject 1")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#castPick2").click()
+    mine = "Object.keys(FRESH).filter(id=>/^(s\\d+_)?subj2_/.test(id))"
+    assert len(fr.evaluate(mine)) >= 9 + 3 * fr.evaluate("maxShots()")
+    assert len(fr.evaluate(mine + ".filter(id=>v(id)!==FRESH[id])")) >= 10
+    frame.locator("#castClr2").click()
+    assert fr.evaluate(mine + ".filter(id=>v(id)!==FRESH[id])") == []
+    assert fr.evaluate("[...locks].sort()") == ["s1_weather"]
+    assert fr.evaluate("['s1_l1_who','s1_l2_who','s2_l1_who','s1_subj1_target'].map(v)") == ["2", "1,2", "2", "Subject 2"]
+    plain = fr.evaluate("last.plain")
+    assert "Where is the ferry?" not in plain and "Then we wait." not in plain and "man" not in plain.replace("woman", ""), plain
+    assert plain == node_run(dict(fr.evaluate("stateForSave()"), vary=[]))[0]
+    toast = fr.evaluate("$('toast').textContent")
+    assert "cleared" in toast and "3 spoken lines" in toast, toast
+    # the card stays while lines still name the slot, with no form but "who is this"
+    assert shown(fr, CARDS) == CARDS and shown(fr, ["sc2", "f_subj2_identity", "f_subj2_attire"]) == ["sc2", "f_subj2_identity"]
+    assert "3 lines" in frame.locator("#castCard2").inner_text()
+    # one undo brings everything back
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("['subj2_identity','subj2_voice','subj2_source','subj2_retention','s1_subj2_here'].map(v)") == [
+        "human \u00b7 man", "deep, steady", "Picture 1", "weak_reference", False]
+    assert fr.evaluate("[...locks].sort()") == ["s1_weather", "s2_subj2_action", "subj2_attire", "subj2_identity"]
+
+
+def test_dice_hidden_when_useless(page, base):
+    """No dice where a draw could change nothing: no option for the type, nobody there, someone not in the shot."""
+    st = cast(subj1_identity="object/vehicle \u00b7 vintage car", subj3_identity="", s1_subj2_here=False)
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    dice = lambda fid: fr.evaluate(f"(()=>{{const b=$('f_{fid}').querySelector('.lock');return !!b&&!b.hidden&&b.getClientRects().length>0}})()")
+    frame.locator("#tabs button[data-t=subjects]").click()
+    # a vintage car can hold nothing: no row, no dice; its other rows have both
+    assert fr.evaluate("['subj1_prop','subj1_attire','subj1_identity','subj3_identity','subj3_attire'].map(diceUseful)") == [False, True, True, False, False]
+    assert shown(fr, ["f_subj1_prop", "f_subj1_attire"]) == ["f_subj1_attire"]
+    assert dice("subj1_attire") and not dice("subj1_prop")
+    # a fox can carry one thing or nothing: two outcomes, so the dice are there
+    cchip(frame, "subj1_identity", "vintage car").wait_for()
+    frame.locator("#castType1 button", has_text="animal").click()
+    cchip(frame, "subj1_identity", "red fox").click()
+    assert fr.evaluate("diceUseful('subj1_prop')") and dice("subj1_prop") and cchips(fr, "subj1_prop") == ["carrying a small branch in its mouth"]
+    # marked, then made useless: the dice stay so the mark can be taken off
+    frame.locator("#f_subj1_prop .lock").click()
+    frame.locator("#castType1 button", has_text="object").click()
+    cchip(frame, "subj1_identity", "sailboat").click()
+    assert not fr.evaluate("diceUseful('subj1_prop')") and dice("subj1_prop") and fr.evaluate("locks.has('subj1_prop')")
+    frame.locator("#f_subj1_prop .lock").click()
+    assert not dice("subj1_prop")
+    # Shots: the action of someone who is not in the shot, or of nobody
+    frame.locator("#tabs button[data-t=shots]").click()
+    assert fr.evaluate("['s1_subj1_action','s1_subj2_action','s1_subj3_action','s2_subj2_action','s3_subj1_action','s1_weather'].map(diceUseful)") == [
+        True, False, False, True, False, True]
+    assert dice("s1_subj1_action") and not dice("s1_subj2_action") and not dice("s1_subj3_action")
+    # the count of combinations follows the same rule
+    assert fr.evaluate("locks=new Set(['s1_subj2_action','s1_subj3_action','subj3_attire','subj1_prop']);String(comboSpace().total)") == "1"
+
+
+def test_person_colour_in_preview(page, base):
+    """Each person's mentions in the coloured preview carry their card's colour. Display only: the text is the node's."""
+    st = cast(s1_l3_text="I told the man in the center.")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    spans = lambda j: fr.evaluate(f"[...document.querySelectorAll('#ob span.p{j}')].map(e=>e.textContent)")
+    assert any("woman on the left" in t for t in spans(1)) and all("man in the center" not in t for t in spans(1)), spans(1)
+    assert "the man in the center" in [t.lower() for t in spans(2)] and any("child" in t for t in spans(3)), spans(2)
+    assert len(spans(2)) >= 3, spans(2)
+    # typed words are never coloured, whatever they say
+    assert fr.evaluate("[...document.querySelectorAll('#ob span.d')].some(e=>e.querySelector('[class^=\"p \"],.p1,.p2,.p3'))") is False
+    frame.locator("#tabs button[data-t=subjects]").click()
+    cols = [fr.evaluate("j=>[getComputedStyle(document.querySelector('#ob span.p'+j)).borderBottomColor,getComputedStyle($('castCard'+j).querySelector('.av')).backgroundColor]", j) for j in (1, 2, 3)]
+    assert all(a == b for a, b in cols) and len({a for a, _ in cols}) == 3, cols
+    assert fr.evaluate("document.querySelector('#ob span.p2').title") == "Subject 2"
+    assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
+    # Full reference: the <Subject N> labels carry the colour, and the definitions still break one per line
+    fr.evaluate("setMode('ref2va')")
+    assert fr.evaluate("[...document.querySelectorAll('#ob span.l.p2')].every(e=>e.textContent==='<Subject 2>')") is True
+    assert fr.evaluate("document.querySelectorAll('#ob span.l.p2').length") >= 3
+    assert "\n<Subject 2>" in fr.evaluate("document.querySelector('#ob .os .ot').textContent")
+    # an identity from a hand-edited options file is text, not markup
+    fr.evaluate("""(()=>{cfg.subjects.identity.human=['<img src=x onerror=window.__x=1>','man'];const s=getState();build();FRESH=getState().vals;
+      s.ui.mode='t2va';s.vals.subj1_identity='human \u00b7 <img src=x onerror=window.__x=1>';setState(s)})()""")
+    page.wait_for_timeout(100)
+    assert fr.evaluate("[document.querySelectorAll('#ob img,#p_subjects img').length,window.__x]") == [0, None]
+    assert any("<img" in t for t in spans(1)), spans(1)
+
+
+def test_chips_drive_the_same_state(page, base):
+    """Chips sit on the fields the dropdowns were: the same picks save the same state either way."""
+    bare = {"v": 1, "wording": 2, "ui": {"mode": "i2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+            "vals": {"subj1_identity": "human \u00b7 woman"}}
+    picks = [("subj2_identity", "human \u00b7 man", "man"), ("subj2_appearance", "human \u00b7 tall", "tall"),
+             ("subj2_attire", "human \u00b7 in a formal black suit", "in a formal black suit"),
+             ("subj2_state", "human \u00b7 looking determined", "looking determined"),
+             ("subj2_prop", "human \u00b7 holding a violin", "holding a violin"), ("subj2_position", "on the right", "on the right"),
+             ("subj2_voice", "deep, steady", "deep, steady"), ("subj2_source", "Picture 1", "In <Picture 1>"),
+             ("subj1_attire", "human \u00b7 in a yellow raincoat", "in a yellow raincoat"), ("subj1_position", "on the left", "on the left")]
+    frame, fr = open_embedded(page, base, {"state": bare, "embeddings": []})
+    for sid, value, _ in picks:  # as the dropdowns did it
+        fr.evaluate("([id,x])=>{const s=$(id);s.value=x;s.dispatchEvent(new Event('change'))}", [sid, value])
+    by_select = fr.evaluate("stateForSave()")
+    frame, fr = open_embedded(page, base, {"state": bare, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#castAdd").click()
+    for sid, value, label in picks:
+        j = sid[4]
+        if fr.evaluate(f"$('castPick{j}').getAttribute('aria-pressed')") != "true":
+            frame.locator(f"#castPick{j}").click()
+        if sid.endswith("voice") and not fr.evaluate(f"$('more{j}').open"):
+            frame.locator(f"#more{j} summary").click()
+        cchip(frame, sid, label).click()
+        assert fr.evaluate(f"v('{sid}')") == value, sid
+        assert fr.evaluate(f"[...$('ch_{sid}').querySelectorAll('button[aria-pressed=true]')].length") == 1, sid
+    by_chip = fr.evaluate("stateForSave()")
+    assert by_chip == by_select, {k: (by_chip["vals"].get(k), by_select["vals"].get(k)) for k in by_select["vals"] if by_chip["vals"].get(k) != by_select["vals"].get(k)}
+    assert "The tall man" not in fr.evaluate("last.plain") and "The man on the right of <Picture 1>" in fr.evaluate("last.plain")
+    assert fr.evaluate("last.plain") == node_run(by_chip)[0]
+    # a chip pressed again takes its value off (the identity stays: Clear and remove are for that)
+    frame.locator("#castPick2").click()
+    cchip(frame, "subj2_position", "on the right").click()
+    assert fr.evaluate("v('subj2_position')") == "(none)"
+    cchip(frame, "subj2_identity", "man").click()
+    assert fr.evaluate("v('subj2_identity')") == "human \u00b7 man"
+    # a value that is not in the options file is shown as a chip of its own and kept
+    st = json.loads(json.dumps(bare)); st["vals"]["subj1_attire"] = "human \u00b7 in a silver cape"
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert any("in a silver cape" in c for c in cchips(fr, "subj1_attire")), cchips(fr, "subj1_attire")
+    assert fr.evaluate("stateForSave().vals.subj1_attire") == "human \u00b7 in a silver cape"
+
+
+def test_cast_tab_is_compact(page, base):
+    """Three people: no dropdown left on the tab, and a much shorter page than three forms of nine dropdowns (1360 px)."""
+    for mode in ("t2va", "i2va", "fl2va", "l2va", "ref2va"):
+        frame, fr = open_embedded(page, base, {"state": cast(mode, pic1_role="subject definition"), "embeddings": []})
+        frame.locator("#tabs button[data-t=subjects]").click()
+        assert fr.evaluate(VISIBLE_SELECTS) == [], mode
+        assert fr.evaluate("Math.round($('p_subjects').getBoundingClientRect().height)") < 900, mode
+        assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0], mode
+        # nothing sticks out of its card
+        wide = fr.evaluate("[...$('p_subjects').querySelectorAll('*')].filter(e=>e.getClientRects().length&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX==='visible').map(e=>e.id||e.className)")
+        assert wide == [], (mode, wide)
+
+
+def test_picture_card_lists_only_who_is_in_a_shot(page, base):
+    """References, image modes: a picture's card names the subjects the prompt ties to it, so not one who is in no shot
+    in use; and it says "People" only when they all are."""
+    st = cast("i2va", subj3_identity="animal \u00b7 stray dog")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    who = lambda: fr.evaluate("$('picWho1').textContent")
+    assert who() == "In this picture: Subject 1 \u00b7 woman, Subject 2 \u00b7 man, Subject 3 \u00b7 stray dog", who()
+    fr.evaluate("$('s1_subj3_here').checked=false;render()")  # still in shot 2
+    assert "Subject 3" in who()
+    fr.evaluate("$('s2_subj3_here').checked=false;render()")
+    assert who() == "People in this picture: Subject 1 \u00b7 woman, Subject 2 \u00b7 man", who()
+    assert "stray dog" not in fr.evaluate("last.plain")
+    # a shot that is not in use does not count
+    fr.evaluate("$('s2_subj3_here').checked=true;setShots(1)")
+    assert who() == "People in this picture: Subject 1 \u00b7 woman, Subject 2 \u00b7 man", who()
+    fr.evaluate("for(const j of [1,2])$('s1_subj'+j+'_here').checked=false;render()")
+    assert who() == "Nobody who is in a shot is tied to this picture.", who()
+    fr.evaluate("for(const j of [1,2,3])$('subj'+j+'_identity').value='';render()")
+    assert who() == "Nobody is tied to this picture yet.", who()
 
 
 
