@@ -200,6 +200,7 @@ WHO_RE = re.compile(r"[1-9](?:,[1-9])*")
 # White space, spelled out: what str.strip() and JavaScript's trim() take off, put together (they differ: U+FEFF is
 # white space to JavaScript only, U+0085 and U+001C..1F to Python only). The editor's WS is the same string.
 WS = r"\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+WORD_RE = re.compile(f"[^{WS}]+")  # a spoken word: what lies between white space (the editor's WORD_RE)
 TRIM_RE = re.compile(f"^[{WS}]+|[{WS}]+$")
 LINE_END_RE = re.compile(f"[,;:{WS}]+$")
 # --- wording 2: a picture mode can leave the look, the framing and the place to the input picture ---
@@ -1630,7 +1631,9 @@ class H3PromptBuilder:
             parts = [head + body, anc, ost,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
             if W >= 2:  # conversations: new fields only (h3_ui.upgrade_vals fills them from the old ones)
+                spoken = 0  # the words of the shot's lines (inside <d>, the language tag not counted)
                 for k, ids, text in shot_lines(kw, i, slots, checking, notes):
+                    spoken += len(WORD_RE.findall(text))
                     pk = f"s{i}_l{k}_"
                     off, lang, verb = kw.get(pk + "off") is True, kw.get(pk + "lang"), kw.get(pk + "verb")
                     lang = (one_line(lang) if isinstance(lang, str) else "") or "English"
@@ -1653,6 +1656,11 @@ class H3PromptBuilder:
                                                [nums[j] for j in ids], verb, off,
                                                subst(c["dialogue_format"], {"lang": lang, "line": text}),
                                                voice, ref, all(j in present for j in ids), accent, tb))
+                span = (cuts[i - 1] * 24 if i < shot_count else frames * 10) - (cuts[i - 2] * 24 if i > 1 else 0)  # in 240ths of a second
+                if spoken * 96 > span:  # more than 2.5 words a second: the lines can't be said in the shot
+                    tenths = (span * 10 + 120) // 240
+                    notes.append((False, f"Shot {i} has {spoken} spoken words in {tenths // 10}.{tenths % 10} s; about {span // 96} fit at "
+                                         "2.5 words a second. Shorten the lines, give one to another shot or make the shot longer."))
             else:  # wording 1: one line per shot, the slot number printed
                 line = kw.get(f"s{i}_dialogue_line", "").strip()
                 spk = g("speaker")

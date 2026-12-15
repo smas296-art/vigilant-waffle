@@ -29,7 +29,7 @@ N = 60
 SCENE = [o for k in ("style", "composition", "setting") for o in core.opts_of(core.cfg()["fields"][k])]
 LIGHT = [o for k in ("time_of_day", "atmosphere", "lighting") for o in core.opts_of(core.cfg()["fields"][k]) if o]
 PIC3 = ("time_of_day", "atmosphere", "lighting")  # what a picture mode also leaves to the picture
-NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting|time of day|atmosphere|lighting) is | lasts under 1 second)|^\d+×\d+ is above H3's pixel budget"
+NOTE_RE = re.compile(r"^Shot \d(, line \d| on-screen text:| (style|composition|setting|time of day|atmosphere|lighting) is | lasts under 1 second| has \d+ spoken words in )|^\d+×\d+ is above H3's pixel budget"
                      r"|^Custom size |^The clip is too short for |^Subject \d and Subject \d (would both read|are both) |^Subject \d reads |^<Subject \d> (is defined but isn't in any shot|comes from <|has the retention marker )"
                      r"|^Shot \d opens on <Picture \d>, but that picture's role isn't \"frame anchor\"\.$"
                      r"|^<Audio \d> is (the voice reference for|set as the voice of|the ambience layer|the music score)"
@@ -821,6 +821,7 @@ def test_preview_equals_queued_prompt(page, base):
                             ("a dollar sign in on-screen text", bool(re.search(r' reading "[^"]*\$[&$]', desc))),
                             ("quoted speech in the extra text", any("on-screen text box" in w for w in warns)),
                             ("a note about a spoken line", any(NOTE_RE.search(w) and ", line" in w for w in warns)),
+                            ("more spoken words than fit in a shot", any(re.match(r"Shot \d has \d+ spoken words in \d+\.\d s; about \d+ fit at 2\.5 words a second\. ", w) for w in warns)),
                             ("a draft size", state["vals"]["tier"] == "draft" and state["vals"]["shape"] != "custom"
                              and wh == list(core.SIZES[state["vals"]["shape"]][state["vals"]["draft"]])),
                             ("a native size other than 16:9", state["vals"]["tier"] == "native" and state["vals"]["shape"] not in ("custom", "16:9")

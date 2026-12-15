@@ -505,6 +505,26 @@ def test_bad_speaker_is_left_out_like_the_node(page, base):
 SHOWN = "[1,2,3,4].filter(k=>!$('line1_'+k).hidden&&$('line1_'+k).getClientRects().length>0)"
 
 
+def test_too_many_words_note_matches_the_node(page, base):
+    """A shot whose lines can't be said in its time (more than about 2.5 words a second): the same note in the editor and
+    in the node, on the Shots tab, as a problem (a dot on the tab) that does not stop the node."""
+    words = " ".join(["word"] * 13) + "."
+    st = talk("i2va", s1_l1_who="1", s1_l1_text=words, s2_l1_who="2", s2_l1_text="Fine.")
+    del st["vals"]["s1_spk"], st["vals"]["s1_line"]
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    out = node_run(st)
+    assert fr.evaluate("last.plain") == out[0] and "<d>[English] " + words + "</d>" in out[0], out[0]
+    mine = fr.evaluate("last.W.filter(w=>/ spoken words in /.test(w[1]))")
+    theirs = [n[2:] for n in out[6].split("\n") if " spoken words in " in n]
+    assert [m[1] for m in mine] == theirs and len(theirs) == 1 and theirs[0].startswith("Shot 1 has 13 spoken words in "), (mine, theirs)
+    assert mine[0][0] == "shots" and (len(mine[0]) < 3 or mine[0][2] != "fix"), mine
+    assert fr.evaluate("!document.querySelector('#tabs button[data-t=shots] .dot').hidden")
+    node_run(st, 1)  # strict: not a stop
+    # a shorter line: no note
+    st["vals"]["s1_l1_text"] = "Over here."
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert not fr.evaluate("last.W.filter(w=>/ spoken words in /.test(w[1])).length")
+
 def test_dialogue_rows_add_and_remove(page, base):
     frame, fr = open_embedded(page, base, {"state": talk("i2va"), "embeddings": []})
     # the old single-line fields have left the page

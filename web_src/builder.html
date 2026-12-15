@@ -527,7 +527,7 @@ const parseWho=(s,slots)=>typeof s==="string"&&/^[1-9](?:,[1-9])*$/.test(s)?[...
 const whoValues=ms=>range((1<<ms)-1).map(m=>range(ms).filter(j=>m>>(j-1)&1)).sort((a,b)=>a.length-b.length||a.join().localeCompare(b.join())).map(a=>a.join(","));
 /* h3_core.WS and trim(): white space spelled out, the same string in both files, instead of each language's own idea of it
    (U+FEFF is white space to JavaScript only, U+0085 and U+001C..1F to Python only). Use trim(x), not x.trim(), on line text. */
-const WS="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff",TRIM_RE=new RegExp(`^[${WS}]+|[${WS}]+$`,"g"),LINE_END_RE=new RegExp(`[,;:${WS}]+$`);
+const WS="\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff",TRIM_RE=new RegExp(`^[${WS}]+|[${WS}]+$`,"g"),WORD_RE=new RegExp(`[^${WS}]+`,"g"),LINE_END_RE=new RegExp(`[,;:${WS}]+$`);
 const trim=s=>String(s).replace(TRIM_RE,"");
 /* h3_core.one_line: a one-line box drops line breaks; said here too, so the rule does not rest on the browser alone */
 const oneLine=s=>String(s).replace(/[\r\n]/g,"");
@@ -1939,12 +1939,15 @@ function compose(frames=real().frames){
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera
     parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
-    for(const{k,ids:raw,text}of shotLines(i,slots,W)){
+    let spoken=0;  // the words of the shot's lines (inside <d>, the language tag not counted)
+    for(const{k,ids:raw,text}of shotLines(i,slots,W)){spoken+=(text.match(WORD_RE)||[]).length;
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
       let voice="",accent="",tb="";
       if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent");tb=timbre[ids[0]]||""}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
       parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb))}
+    {const span=(i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0),tn=Math.floor((span*10+120)/240);  // in 240ths of a second
+      if(spoken*96>span)W.push(["shots",`Shot ${i} has ${spoken} spoken words in ${Math.floor(tn/10)}.${tn%10} s; about ${Math.floor(span/96)} fit at 2.5 words a second. Shorten the lines, give one to another shot or make the shot longer.`])}  // more than 2.5 words a second
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     if(mode==="fl2va"&&i===n)parts.push("The final frame matches <Picture 2>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));

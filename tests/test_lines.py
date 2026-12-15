@@ -247,6 +247,38 @@ def test_who_parser_survives_rubbish():
         assert "<d>" not in out[0] and "left out" not in out[6], (text, out)
 
 
+def test_too_many_words_for_the_shot():
+    """A shot whose lines hold more words than fit at about 2.5 words a second gets a note that does not stop the node;
+    the text is written as it is. All lines of the shot count together, voiceovers too, and only the words of the lines
+    themselves (split at white space; the language tag is not counted)."""
+    def at(n_shots, length, **ls):
+        s = st(shots=n_shots, **ls)
+        s["ui"]["len"] = length
+        del s["vals"]["s2_cut"], s["vals"]["s3_cut"]  # even cuts
+        return run(s)
+    words = lambda n: " ".join(["word"] * n) + "."
+    fit = ("Shot 1 has 13 spoken words in 5.2 s; about 12 fit at 2.5 words a second. "
+           "Shorten the lines, give one to another shot or make the shot longer.")
+    out = at(1, 124, **line(1, 1, "1", words(13)))  # 124 frames: 5.2 s, 12 words fit
+    assert ("- " + fit) in out[6], out[6]
+    assert "<d>[English] " + words(13) + "</d>" in out[0], out[0]
+    assert "spoken words" not in at(1, 124, **line(1, 1, "1", words(12)))[6]
+    assert "spoken words" not in at(1, 124, **line(1, 1, "1", words(12), lang="Japanese"))[6]  # the tag is not a word
+    out = at(1, 124, **lines(line(1, 1, "1", words(7)), line(1, 2, "2", words(5)), line(1, 3, "1,2", "Yes, sir.", off=True)))
+    assert "- Shot 1 has 14 spoken words in 5.2 s; about 12 fit" in out[6], out[6]  # 7 + 5 + 2, a voiceover too
+    out = at(1, 124, **lines(line(1, 1, "1", "  word \u3000 word\u2028word  ")))  # any white space splits, none counts
+    assert "spoken words" not in out[6], out[6]
+    # each shot is judged by its own length: 243 frames in two even shots are 5.1 s and 5.0 s
+    out = at(2, 243, **lines(line(1, 1, "1", words(12)), line(2, 1, "2", words(13))))
+    assert "spoken words" in out[6] and "Shot 1 has" not in out[6], out[6]
+    assert "- Shot 2 has 13 spoken words in 5.0 s; about 12 fit at 2.5 words a second." in out[6], out[6]
+    # a note, never a stop
+    s = st(**line(1, 1, "1", words(40)))
+    Node().run(json.dumps(s), 3, core.PICK_MODES[0], core.CHECKS[1])
+    # wording 1 has no such note
+    s = st(wording=0, s1_speaker="S1", s1_dialogue_line=words(40))
+    assert "spoken words" not in run(s)[6], run(s)[6]
+
 def test_old_fields_upgrade():
     old = st(s1_spk="S1,S2", s1_line="Wait for us", s1_lang="Japanese", s2_spk="S2", s2_line="Okay.", shots=2)
     new = st(shots=2, **lines(line(1, 1, "1,2", "Wait for us", lang="Japanese", verb="says", off=False),
