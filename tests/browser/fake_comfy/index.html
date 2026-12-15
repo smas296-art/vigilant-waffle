@@ -28,7 +28,7 @@ class FakeNode {
     this.mode = 0; // LGraphEventMode: 0 always, 2 never (muted), 4 bypass
     this.size = [200, 120];
     this.dirty = 0;
-    app.graph.add(this);
+    app.graph.add(this, FakeNode.reviveId ?? undefined);
     if (!builder) return;
     this.box = document.createElement("div");
     this.box.className = "node";
@@ -55,6 +55,14 @@ class FakeNode {
     this.onConfigure?.(info);
   }
   widget(name) { return this.widgets.find(w => w.name === name); }
+  isSubgraphNode() { return false; }
+  // LGraphNode.isInputConnected / getInputLink (frontend main): answered from the link store, not from input.link
+  isInputConnected(slot) { return slot < this.inputs.length && !!this.graph && this.graph.inputLink(this.id, slot) !== undefined; }
+  getInputLink(slot) {
+    if (!(slot < this.inputs.length)) return null;
+    if (!this.graph) throw new Error("NullGraphError");
+    return this.graph.inputLink(this.id, slot) ?? null;
+  }
   // LGraphNode.findInputSlot / findOutputSlot: the slot with exactly this name, or -1
   findInputSlot(name) { return this.inputs.findIndex(s => s.name == name); }
   findOutputSlot(name) { return this.outputs.findIndex(s => s.name == name); }
@@ -78,19 +86,19 @@ class FakeNode {
     if (!validConnection(output.type, input.type)) return null;
     if (b.onConnectInput?.(i, output.type, output, this, o) === false) return null;
     if (this.onConnectOutput?.(o, input.type, input, b, i) === false) return null;
-    const replaced = input.link != null ? graph.links.get(input.link) : null;
+    const replaced = graph.inputLink(b.id, i) ?? null;
     if (replaced) {
       graph.beforeChange();
       graph.links.delete(replaced.id);
       const from = graph.getNodeById(replaced.origin_id), out = from?.outputs[replaced.origin_slot];
       if (out?.links) out.links = out.links.filter(x => x !== replaced.id);
+      if (!graph.noMirrors) input.link = null;
       b.onConnectionsChange?.(1, i, false, replaced, input);
       from?.onConnectionsChange?.(2, replaced.origin_slot, false, replaced, out);
     }
     const l = { id: ++graph.lastLinkId, origin_id: this.id, origin_slot: o, target_id: b.id, target_slot: i, type: input.type || output.type };
     graph.links.set(l.id, l);
-    (output.links ??= []).push(l.id);
-    input.link = l.id;
+    if (!graph.noMirrors) { (output.links ??= []).push(l.id); input.link = l.id; }
     graph.incrementVersion();
     this.onConnectionsChange?.(2, o, true, l, output);
     b.onConnectionsChange?.(1, i, true, l, input);
@@ -102,15 +110,14 @@ class FakeNode {
     window.__disconnects = (window.__disconnects || 0) + 1;
     const i = typeof slot === "string" ? this.findInputSlot(slot) : slot;
     if (i === -1 || i >= this.inputs.length) return false;
-    const input = this.inputs[i], graph = this.graph, l = input.link != null ? graph.links.get(input.link) : null;
+    const input = this.inputs[i], graph = this.graph, l = graph.inputLink(this.id, i) ?? null;
     if (l) {
       const from = graph.getNodeById(l.origin_id);
       if (!from) return false;
       const out = from.outputs[l.origin_slot];
       if (!out) return false;
       graph.links.delete(l.id);
-      out.links = (out.links || []).filter(x => x !== l.id);
-      input.link = null;
+      if (!graph.noMirrors) { out.links = (out.links || []).filter(x => x !== l.id); input.link = null; }
       graph.incrementVersion();
       this.onConnectionsChange?.(1, i, false, l, input);
       from.onConnectionsChange?.(2, l.origin_slot, false, l, out);
@@ -165,8 +172,14 @@ window.make = {
     [["positive", "CONDITIONING"], ["LATENT", "LATENT"]],
     [["prompt", "", "text"], ["width", 1344], ["height", 768], ["length", 124]]),
   loadImage: (file = "picture.png") => plain("LoadImage", "Load Image", [], [["IMAGE", "IMAGE"], ["MASK", "MASK"]], [["image", file], ["upload", "image", "button"]]),
-  intConst: (v, title = "Int") => plain("PrimitiveInt", title, [], [["INT", "INT"]], [["value", v], ["control_after_generate", "fixed"]]),
-  floatConst: (v, title = "Float") => plain("PrimitiveFloat", title, [], [["FLOAT", "FLOAT"]], [["value", v]]),
+  // comfy_extras/nodes_primitive.py: the number is a widget that can also take a link, so the node has an input slot "value"
+  intConst: (v, title = "Int") => plain("PrimitiveInt", title, [["value", "INT", W("value")]], [["INT", "INT"]], [["value", v], ["control_after_generate", "fixed"]]),
+  floatConst: (v, title = "Float") => plain("PrimitiveFloat", title, [["value", "FLOAT", W("value")]], [["FLOAT", "FLOAT"]], [["value", v]]),
+  // The legacy "Primitive" (PrimitiveNode, extensions/core/widgetInputs.ts): a virtual node, never queued. It copies its value into
+  // the widget of the input it is plugged into; a socket with no widget (this add-on's forceInput ones) gets nothing from it.
+  primitive: (v, title = "Primitive") => Object.assign(plain("PrimitiveNode", title, [], [["INT", "INT"]], [["value", v], ["control_after_generate", "fixed"]]), { isVirtualNode: true }),
+  // A subgraph node with a widget of an inner node promoted to it: what comes out is whatever the nodes inside work out
+  subgraph: (v, title = "New Subgraph") => Object.assign(plain("0b9c1f5e-6c0e-4d53-9d0a-5a8d3a1c7e42", title, [], [["INT", "INT"]], [["value", v]]), { isSubgraphNode: () => true }),
   reroute: () => plain("Reroute", "Reroute", [["", "*"]], [["", "*"]], []),
   // computed when the workflow runs: nothing here can be read as a constant
   mathExpr: (expression = "a * 24") => plain("ComfyMathExpression", "Math Expression", [["values.a", "FLOAT,INT,BOOLEAN"], ["values.b", "FLOAT,INT,BOOLEAN"]],
@@ -183,8 +196,7 @@ window.link = (a, out, b, inp) => {
   if (o < 0 || i < 0) throw new Error(`no slot ${out} -> ${inp}`);
   const l = { id: ++g.lastLinkId, origin_id: a.id, origin_slot: o, target_id: b.id, target_slot: i, type: a.outputs[o].type };
   g.links.set(l.id, l);
-  (a.outputs[o].links ??= []).push(l.id);
-  b.inputs[i].link = l.id;
+  if (!g.noMirrors) { (a.outputs[o].links ??= []).push(l.id); b.inputs[i].link = l.id; }
   a.onConnectionsChange?.(2, o, true, l, a.outputs[o]);
   b.onConnectionsChange?.(1, i, true, l, b.inputs[i]);
   return l;
@@ -204,6 +216,31 @@ window.h3Workflow = () => {
   window.link(w.model, "MODEL", w.lora1, "model"); window.link(w.lora1, "MODEL", w.lora8, "model");
   window.link(w.builder, "prompt", w.h3, "prompt");
   return w;
+};
+// A frontend without the deprecated mirrors: no input.link, no output.links, on any node, from now on.
+window.dropLinkMirrors = () => {
+  app.graph.noMirrors = true;
+  for (const n of app.graph._nodes) { for (const i of n.inputs) delete i.link; for (const o of n.outputs) delete o.links; }
+};
+// LiteGraph.createNode(type) for a node of a loaded workflow (FakeGraph.restore): a new object of the old one's kind, same id.
+app.graph.revive = (old, s) => {
+  const g = app.graph, slot = (x, k) => { const y = { ...x }; delete y.link; delete y.links; if (!g.noMirrors) y[k] = null; return y; };
+  let n;
+  FakeNode.reviveId = s.id;
+  try {
+    if (old.box) { n = new old.constructor(); n.onNodeCreated?.(); }
+    else {
+      n = new FakeNode(false);
+      Object.assign(n, { type: old.type, comfyClass: old.comfyClass, inputs: old.inputs.map(x => slot(x, "link")), outputs: old.outputs.map(x => slot(x, "links")) });
+      if (old.isVirtualNode) n.isVirtualNode = true;
+      if (Object.hasOwn(old, "isSubgraphNode")) n.isSubgraphNode = old.isSubgraphNode;
+      for (const w of old.widgets) n.widgets.push(new FakeWidget(w.type, w.name, w.value, null, { ...w.options }));
+    }
+  } finally {
+    FakeNode.reviveId = null;
+  }
+  n.title = old.title;
+  return n;
 };
 for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(H3Node, { name: "H3PromptBuilderUI" }, app);
 class OtherNode extends FakeNode {}

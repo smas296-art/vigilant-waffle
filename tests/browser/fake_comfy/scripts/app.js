@@ -19,8 +19,8 @@ export class FakeGraph {
     });
   }
   get nodes() { return this._nodes; }
-  add(node) {
-    node.id = ++this.lastNodeId;
+  add(node, id) {
+    node.id = id ?? ++this.lastNodeId;
     node.graph = this;
     this._nodes.push(node);
     this._nodes_by_id[node.id] = node;
@@ -28,6 +28,16 @@ export class FakeGraph {
   }
   getNodeById(id) { return id != null && Object.hasOwn(this._nodes_by_id, id) ? this._nodes_by_id[id] ?? null : null; }
   getLink(id) { return id == null ? undefined : this.links.get(id); }
+  // Frontend main keeps the links in a store and reads a slot's links from there (litegraph/src/node/slotLinks.ts: inputLink,
+  // outputLinkIds); `input.link` and `output.links` are deprecated mirrors of it. Here the link store is asked the same way, and
+  // the mirrors are kept up only until dropLinkMirrors() (index.html) plays a frontend that no longer has them.
+  inputLink(nodeId, slot) {
+    for (const l of this.links.values()) if (l.target_id === nodeId && l.target_slot === slot) return l;
+    return undefined;
+  }
+  outputLinkIds(nodeId, slot) {
+    return [...this.links.values()].filter(l => l.origin_id === nodeId && l.origin_slot === slot).map(l => l.id).sort((a, b) => a - b);
+  }
   // LGraph.beforeChange / afterChange (LGraph.ts, frontend 1.62): they call the canvas's onBeforeChange / onAfterChange hooks, which
   // nothing in the frontend sets. They do NOT reach the change tracker: only app.canvas.emitBeforeChange / emitAfterChange do.
   beforeChange() { this.beforeChanges = (this.beforeChanges || 0) + 1; app.canvas.onBeforeChange?.(this); }
@@ -40,24 +50,35 @@ export class FakeGraph {
       nodes: this._nodes.map(n => ({ id: n.id, mode: n.mode, widgets_values: n.widgets.filter(w => w.serialize !== false).map(w => w.value) })),
     };
   }
-  // Undo in the real frontend loads the earlier workflow again; here the same nodes get their earlier links and values back.
+  // Undo in the real frontend loads the earlier workflow again (app.loadGraphData: graph.clear(), then graph.configure()): every
+  // node is taken out of the graph (node.graph is null from then on) and a NEW node object is made for each one in the snapshot,
+  // under the same id. Anything that still holds one of the old objects holds a node that is in no graph. `revive` (index.html)
+  // makes the new node from the old one's kind; its widget values and mode come from the snapshot.
   restore(state) {
+    const old = this._nodes;
     this.links.clear();
-    for (const n of this._nodes) { for (const i of n.inputs) i.link = null; for (const o of n.outputs) o.links = null; }
+    this._nodes = [];
+    this._nodes_by_id = {};
+    for (const n of old) {
+      for (const i of n.inputs) if (i && "link" in i) i.link = null;
+      for (const o of n.outputs) if (o && "links" in o) o.links = null;
+      n.graph = null;
+      n.box?.remove();
+    }
+    const made = [];
+    for (const s of state.nodes) {
+      const o = old.find(n => n.id === s.id);
+      if (o) made.push([this.revive(o, s), s]);
+    }
     for (const [id, origin_id, origin_slot, target_id, target_slot, type] of state.links) {
       const a = this.getNodeById(origin_id), b = this.getNodeById(target_id);
       if (!a || !b) continue;
       this.links.set(id, { id, origin_id, origin_slot, target_id, target_slot, type });
+      if (this.noMirrors) continue;
       (a.outputs[origin_slot].links ??= []).push(id);
       b.inputs[target_slot].link = id;
     }
-    for (const s of state.nodes) {
-      const n = this.getNodeById(s.id);
-      if (!n) continue;
-      n.mode = s.mode;
-      n.widgets.filter(w => w.serialize !== false).forEach((w, i) => { if (i < s.widgets_values.length) w.value = s.widgets_values[i]; });
-      n.onConfigure?.({});
-    }
+    for (const [n, s] of made) { n.mode = s.mode; n.configure({ widgets_values: s.widgets_values }); }
   }
 }
 // ChangeTracker (scripts/changeTracker.ts, frontend 1.62): undo is a stack of whole-graph snapshots. captureCanvasState() compares the
@@ -86,6 +107,7 @@ const tracker = {
     this.redoQueue.push(this.activeState);
     this.activeState = prev;
     app.graph.restore(JSON.parse(prev));
+    for (const ext of app.extensions) ext.afterConfigureGraph?.(); // as after any workflow load
     return true;
   },
 };
@@ -102,7 +124,7 @@ document.addEventListener("litegraph:canvas", e => {
 export const app = {
   extensions: [],
   registerExtension(ext) { this.extensions.push(ext); },
-  canvas: { graph_mouse: [0, 0], canvas: canvasEl, emitBeforeChange() { emit("before-change"); }, emitAfterChange() { emit("after-change"); } },
+  canvas: { graph_mouse: [0, 0], canvas: canvasEl, get graph() { return app.graph; }, emitBeforeChange() { emit("before-change"); }, emitAfterChange() { emit("after-change"); } },
   graph: new FakeGraph(),
   extensionManager: { workflow: { activeWorkflow: { changeTracker: tracker } } },
 };

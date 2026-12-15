@@ -2995,7 +2995,7 @@ DRAFT_MAX = dict(REF2, vals=dict(REF["vals"], tier="draft", refsize="max"))
 T2V = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 2}, "vals": {"s1_weather": "in thick fog"}, "vary": []}
 I2V, FL2V = dict(T2V, ui=dict(T2V["ui"], mode="i2va")), dict(T2V, ui=dict(T2V["ui"], mode="fl2va"))
 PIC = gsrc("Load Image", type="LoadImage", output="IMAGE")
-SECS = gsrc("Float (Duration)", 5, id=8, type="PrimitiveFloat", output="FLOAT", unit="seconds")
+SECS = gsrc("Float (Duration)", 5, id=8, type="PrimitiveFloat", output="FLOAT", unit="seconds", up=[{"id": 8, "title": "Float (Duration)"}])
 # (what the graph is like, saved state, graph, problem ids in order of the card, {fix id: links it asks for})
 RULES = [
     ("everything comes from this node", REF2, graph_of(h3=[h3_all()]), [], {}),
@@ -3017,6 +3017,15 @@ RULES = [
     ("no length socket", REF2, graph_of(h3=[without(h3_all(), "length")]), ["length"], {}),
     ("length from the node that also feeds this node's length", REF2,
      graph_of({"length": gsrc("Frames")}, [h3_all(length=gsrc("Frames"))]), [], {}),
+    ("length worked out from the node that feeds this node's seconds", REF2,
+     graph_of({"seconds": SECS}, [h3_all(length=gsrc("Math Expression", id=9, up=[{"id": 9, "title": "Math Expression"}, {"id": 8, "title": "Float (Duration)"}]))]),
+     ["length_shared"], {}),
+    ("... and from a node this one's seconds does not follow", REF2,
+     graph_of({"seconds": SECS}, [h3_all(length=gsrc("Math Expression", id=9, up=[{"id": 9, "title": "Math Expression"}, {"id": 11, "title": "Float"}]))]),
+     ["length_other"], {}),
+    ("length from outside the subgraph", REF2, graph_of(h3=[h3_all(length=gsrc("", id=None, type="", outside=True))]), ["length_other"], {}),
+    ("seconds by its title only, into this node's length input", REF2, graph_of({"length": gsrc("Duration", 5, unit="seconds", unitGuess=True)}, [h3_all()]),
+     ["seconds_into_frames"], {}),
     ("length from a node this one knows nothing of", REF2, graph_of(h3=[h3_all(length=gsrc("Math Expression", id=9))]), ["length_other"], {}),
     ("length from a constant that gives the same frames", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 124))]), [], {}),
     ("... the same after rounding up to 17k+5", REF2, graph_of(h3=[h3_all(length=gsrc("Frames", 120))]), [], {}),
@@ -3108,7 +3117,7 @@ def test_problem_rules(page, base):
                 assert (f[1], t[1]) in {("prompt", "prompt"), ("length_frames", "length"), ("width", "width"), ("height", "height"),
                                         ("ref_image_size", "ref_image_size")} and f[0] == 1, (what, g)
         seen.update(ids)
-    assert seen == {"no_h3", "wrong_h3", "h3_off", "prompt", "prompt_other", "length", "length_other", "seconds_into_frames", "size", "size_other",
+    assert seen == {"no_h3", "wrong_h3", "h3_off", "prompt", "prompt_other", "length", "length_other", "seconds_into_frames", "size", "size_other", "length_shared",
                     "refsize", "refsize_draft", "frame_missing", "frame_off", "frame_unused", "ref_count", "ref_off"}, seen
     # the rows: each of this node's outputs and where its partner on the H3 node gets its value
     frame, fr = open_embedded(page, base, {"state": REF_DRAFT, "embeddings": [], "graph": graph_of(
@@ -3131,6 +3140,76 @@ def test_problem_rules(page, base):
 
 
 PROBS = "[...document.querySelectorAll('#wireProbs .wprob')].map(e=>e.dataset.id)"
+
+
+def test_wiring_wording(page, base):
+    """What the card says in the cases a review found badly worded: [id, level, text] of each problem."""
+    said = lambda fr: fr.evaluate("wiringProblems().map(p=>[p.id,p.level,p.text])")  # noqa: E731
+    maths = lambda *up: gsrc("Math Expression", id=9, up=[{"id": 9, "title": "Math Expression"}, *up])  # noqa: E731
+    # one node feeds both: said calmly, in one line, without telling the user to do what they have done
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of({"seconds": SECS}, [h3_all(length=maths({"id": 8, "title": "Float (Duration)"}))])})
+    got = said(fr)
+    assert [g[:2] for g in got] == [["length_shared", "info"]], got
+    assert got[0][2] == ("The length of 'MiniMax H3 Reference to Video' and this node's seconds input both follow 'Float (Duration)', so they should agree. "
+                         "Connecting this node's length_frames output to that length input instead would make it certain."), got
+    assert fr.evaluate("document.querySelector('#wireProbs .wprob').className") == "wprob info"
+    # not shared: the fuller note, as before
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of({"seconds": SECS}, [h3_all(length=maths())])})
+    assert "plug the same frame count into this node's length input" in said(fr)[0][2], said(fr)
+    # facts from an older add-on (no `up`), or of the wrong shape, read as "not shared"
+    for up in (None, "x", [None, 7, {"id": {}}, {"title": "Float (Duration)"}], [{"id": 8}] * 500):
+        g = graph_of({"seconds": dict(SECS, up=up)}, [h3_all(length=dict(maths(), up=up))])
+        frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": g})
+        assert len(fr.evaluate("GRAPH.builder.inputs.seconds.up")) <= 16
+        assert [x[0] for x in said(fr)] == (["length_shared"] if isinstance(up, list) and len(up) == 500 else ["length_other"]), (up, said(fr))
+    # a bypassed loader: the pictures only "move up" when a live one comes after it
+    for inputs, moves, level in (({"ref_image_1": dict(PIC, bypassed=True)}, False, "info"),
+                                 ({"ref_image_0": dict(PIC, muted=True)}, False, "info"),
+                                 ({"ref_image_0": dict(PIC, bypassed=True), "ref_image_1": PIC}, True, "warn"),
+                                 ({"ref_image_1": dict(PIC, bypassed=True), "ref_image_2": dict(PIC, muted=True), "ref_image_3": PIC}, True, "warn"),
+                                 ({"ref_image_1": PIC, "ref_image_2": dict(PIC, muted=True), "ref_image_10": dict(PIC, bypassed=True)}, False, "info")):
+        frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of(h3=[h3_all(**inputs)])})
+        off = [g for g in said(fr) if g[0] == "ref_off"]
+        assert len(off) == 1 and ("move up" in off[0][2]) is moves and off[0][1] == level, (inputs, off)
+        assert "so no picture arrives there." in off[0][2]
+    # a unit guessed from a title is said as a guess, on either length input
+    guess = gsrc("Duration", 5, unit="seconds", unitGuess=True)
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of({"length": guess}, [h3_all(length=dict(guess, id=12))])})
+    secs = [g for g in said(fr) if g[0] == "seconds_into_frames"]
+    assert len(secs) == 2 and all(g[1] == "info" and "'Duration' looks like seconds, going by its name" in g[2] and "gives seconds" not in g[2] and "If it does count seconds" in g[2] for g in secs), secs
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of({"length": SECS}, [h3_all()])})
+    assert [g[1:] for g in said(fr)] == [["warn", "'Float (Duration)' gives seconds, but it is plugged into this node's length input, which counts frames. Plug it into this node's seconds input instead."]], said(fr)
+    # a link that comes in through the subgraph's inputs is a source, known when the workflow runs: not "a link that leads nowhere"
+    out = gsrc("", id=None, type="", output="", outside=True)
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of({"length": out, "width": out}, [h3_all(length=out, prompt=out, width=out)])})
+    got = said(fr)
+    assert [g[:2] for g in got] == [["prompt_other", "warn"], ["length_other", "info"], ["size_other", "info"]], got
+    assert all("outside this subgraph" in g[2] and "leads nowhere" not in g[2] and "another node" not in g[2] for g in got), got
+    assert "only known when the workflow runs" in got[1][2] and "only known when the workflow runs" in got[2][2]
+    assert f"length comes from outside this subgraph; {RUNTIME} 124 frames" in fr.evaluate(STRIP), fr.evaluate(STRIP)
+    assert f"width comes from outside this subgraph; {RUNTIME}" in fr.evaluate(STRIP), fr.evaluate(STRIP)
+    rows = fr.evaluate("[...document.querySelectorAll('#wireRows .wrow')].map(e=>e.innerText.replace(/\\s+/g,' ').trim())")
+    assert rows[1] == "length_frames → length comes from outside this subgraph", rows
+
+
+def test_unsaved_is_said_and_the_editor_stays(page, base):
+    frame, fr = open_embedded(page, base, {"state": REF2, "embeddings": [], "graph": graph_of(h3=[h3_all()])})
+    assert fr.evaluate("$('saveErr').hidden") is True
+    frame.locator("#bSave").click()
+    wait_msg(page, "h3pb:save")
+    page.evaluate("send({type:'h3pb:unsaved'})")
+    fr.wait_for_function("!$('saveErr').hidden")
+    assert "no longer in the workflow" in fr.evaluate("$('saveErr').innerText") and fr.evaluate("last.plain.length") > 0
+    assert fr.evaluate("$('saveErr').querySelectorAll('svg').length") == 1
+    # trying again hides the note until ComfyUI answers again
+    frame.locator("#bSave").click()
+    assert fr.evaluate("$('saveErr').hidden") is True
+    # the page on its own has the note hidden and takes no such message
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    page.evaluate("postMessage({type:'h3pb:unsaved'},'*')")
+    page.wait_for_timeout(100)
+    assert page.evaluate("$('saveErr').hidden") is True
 
 
 def test_fix_is_asked_only_by_a_click(page, base):

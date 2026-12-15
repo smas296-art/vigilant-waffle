@@ -61,6 +61,10 @@ const MAX_HOPS = 8; // reroutes and bypassed nodes followed before giving up on 
 const MAX_SCAN = 5000; // nodes looked at when searching the graph for an H3 node
 const MAX_FAN = 32; // links read from one output
 const MAX_H3 = 4;
+const MAX_UP = 16; // nodes named upstream of one source
+const SUBGRAPH_INPUT = "-10"; // SUBGRAPH_INPUT_ID: the origin of a link that comes in through the subgraph's own inputs
+// Node classes whose output is the number in their "value" widget and nothing else (comfy_extras/nodes_primitive.py)
+const CONSTANT_TYPES = ["PrimitiveInt", "PrimitiveFloat"];
 const MUTED = 2, BYPASSED = 4; // LGraphEventMode.NEVER, .BYPASS
 
 const text = x => (typeof x === "string" ? x.slice(0, 120) : "");
@@ -83,6 +87,51 @@ const nodeOf = (graph, id) => {
   return n && typeof n === "object" ? n : null;
 };
 
+// Whether input `i` of `node` has a link: true, false, or null when nothing can tell. node.isInputConnected / getInputLink are
+// the calls that last (frontend main keeps links in a store); input.link is a deprecated mirror of that, still read here for
+// older frontends. Any of them saying "connected" counts, so a guard built on this errs towards "taken".
+function plugged(node, i) {
+  let told = false;
+  for (const ask of [n => n.isInputConnected(i), n => n.getInputLink(i) != null]) {
+    try {
+      if (ask(node)) return true;
+      told = true;
+    } catch {
+      // not offered, or the node is in no graph: the next one may tell
+    }
+  }
+  const input = list(node.inputs)[i];
+  if (input && typeof input === "object" && "link" in input) {
+    if (input.link != null) return true;
+    told = true;
+  }
+  return told ? false : null;
+}
+// The link in input `i` of `node`, or null: none, or one that cannot be read.
+function inputLinkOf(graph, node, i) {
+  try {
+    const l = node.getInputLink(i);
+    if (l && typeof l === "object") return l;
+  } catch {
+    // fall back to the mirror
+  }
+  return linkOf(graph, slotsOf(node.inputs)[i]?.link);
+}
+// The ids of the links leaving output `slot` of `node`: output.links while the frontend has it, else the link store is searched.
+function outputLinkIds(graph, node, slot) {
+  const out = slotsOf(node.outputs)[slot];
+  if (!out) return [];
+  if (Array.isArray(out.links)) return out.links.slice(0, MAX_FAN);
+  if ("links" in out || !graph.links || typeof graph.links.values !== "function") return [];
+  const ids = [];
+  let seen = 0;
+  for (const l of graph.links.values()) {
+    if (++seen > MAX_SCAN * 4 || ids.length >= MAX_FAN) break;
+    if (l && typeof l === "object" && l.origin_id === node.id && l.origin_slot === slot) ids.push(l.id);
+  }
+  return ids;
+}
+
 // LiteGraph.isValidConnection, as far as bypassing needs it: same type, a wildcard, or lists that share a type
 function typesFit(a, b) {
   if (a === b || a === "*" || b === "*" || a === "" || b === "" || a === 0 || b === 0) return true;
@@ -102,25 +151,33 @@ function bypassSlot(n, outSlot, want) {
   return exact !== -1 ? exact : ins.findIndex(fits);
 }
 
-// A number the user typed into a constant node, or null. Only a node that works nothing out counts: nothing plugged into
-// it, one output, and a number widget called "value" (ComfyUI's PrimitiveInt / PrimitiveFloat and the like); a
-// control_after_generate that is not "fixed" changes the number between runs, so that is not a constant either.
+const isSubgraph = n => typeof n.isSubgraphNode === "function" && !!n.isSubgraphNode();
+
+// A number the user typed into a constant node, or null: "only known when the workflow runs". Only a node that is known to hand
+// on exactly the number in its "value" widget counts (CONSTANT_TYPES), with nothing plugged into it; a control_after_generate
+// that is not "fixed" changes the number between runs, so that is not a constant either. A node that merely looks the part is
+// not believed: a virtual node (the legacy "Primitive") is never queued and sends nothing to a socket that has no widget, and a
+// subgraph node's promoted "value" widget says nothing about what the subgraph works out.
 function constantOf(n) {
   if (n.mode != null && n.mode !== 0) return null;
-  if (slotsOf(n.inputs).some(i => i.link != null) || list(n.outputs).length !== 1) return null;
+  if (n.isVirtualNode || isSubgraph(n) || !CONSTANT_TYPES.includes(classOf(n))) return null;
+  if (slotsOf(n.inputs).some((_, i) => plugged(n, i) !== false) || list(n.outputs).length !== 1) return null;
   const ws = slotsOf(n.widgets), value = ws.find(w => w.name === "value");
   if (!value || ws.some(w => w !== value && !(w.name === "control_after_generate" && w.value === "fixed"))) return null;
   return typeof value.value === "number" && Number.isFinite(value.value) ? value.value : null;
 }
 
-// Whether a number source counts seconds or frames, from what it calls itself; null when nothing says. The output's own
-// name is the best evidence, then a FLOAT (frame counts are whole numbers), then the node's title and widget names.
+// Whether a number source counts seconds or frames, from what it calls itself: {unit, guess}; unit is null when nothing says.
+// The output's own name is the best evidence, then a FLOAT (frame counts are whole numbers). After those only the node's
+// title and its widget names are left, which the user or another pack chose freely: that is a guess, and is said as one.
 function unitOf(n, outSlot) {
   const out = slotsOf(n.outputs)[outSlot] ?? {};
-  if (typeof out.type !== "string" || !/^(?:INT|FLOAT|\*)(?:,|$)/i.test(out.type)) return null;
+  if (typeof out.type !== "string" || !/^(?:INT|FLOAT|\*)(?:,|$)/i.test(out.type)) return { unit: null, guess: false };
   const by = s => { const sec = /sec|duration/i.test(s), fr = /frame|length/i.test(s); return sec === fr ? null : sec ? "seconds" : "frames"; };
-  return by(text(out.name)) ?? by(text(out.label)) ?? (/^FLOAT$/i.test(out.type) ? "seconds" : null)
-    ?? by(text(n.title)) ?? by(slotsOf(n.widgets).slice(0, 8).map(w => text(w.name)).join(" "));
+  const sure = by(text(out.name)) ?? by(text(out.label)) ?? (/^FLOAT$/i.test(out.type) ? "seconds" : null);
+  if (sure) return { unit: sure, guess: false };
+  const unit = by(text(n.title)) ?? by(slotsOf(n.widgets).slice(0, 8).map(w => text(w.name)).join(" "));
+  return { unit, guess: unit !== null };
 }
 
 // The picture a Load Image node holds, as the address ComfyUI serves it at ("sub/name.png [input]" -> /view?...). null otherwise.
@@ -137,42 +194,74 @@ function previewOf(n) {
 
 const fact = (n, outSlot, more) => ({
   id: nodeId(n.id), title: titleOf(n), type: classOf(n), output: text(slotsOf(n.outputs)[outSlot]?.name),
-  bypassed: false, muted: false, missing: false, value: null, unit: null, preview: null, ...more,
+  bypassed: false, muted: false, missing: false, outside: false, value: null, unit: null, unitGuess: false, preview: null, up: [], ...more,
 });
-const GONE = { id: null, title: "", type: "", output: "", bypassed: false, muted: false, missing: true, value: null, unit: null, preview: null };
+const NOBODY = { id: null, title: "", type: "", output: "", bypassed: false, muted: false, missing: false, outside: false, value: null, unit: null,
+                 unitGuess: false, preview: null, up: [] };
+const GONE = { ...NOBODY, missing: true };
+const OUTSIDE = { ...NOBODY, outside: true }; // through the inputs of the subgraph this node is in
 
 // What is plugged into input `slot` of `node`, the way the queued prompt will see it: through reroutes and through bypassed
 // nodes that hand an input on. null: nothing plugged in. `bypassed` / `muted`: the link ends at a node that hands nothing on,
-// so the input gets nothing when the workflow runs. `missing`: the link leads nowhere that can be read. A value is given
-// only for a constant (constantOf); a chain longer than MAX_HOPS, a ring included, is named but has no value.
+// so the input gets nothing when the workflow runs. `missing`: the link leads nowhere that can be read. `outside`: it comes in
+// through the inputs of the subgraph this node is in, so it is a real source whose value is only known when the workflow runs.
+// A value is given only for a constant (constantOf); a chain longer than MAX_HOPS, a ring included, is named but has no value.
 function sourceOf(graph, node, slot, picture) {
   const input = slotsOf(node.inputs)[slot];
-  if (!input || input.link == null) return null;
+  if (!list(node.inputs)[slot] || !plugged(node, slot)) return null;
   const want = input.type;
-  let link = linkOf(graph, input.link);
+  let link = inputLinkOf(graph, node, slot);
   for (let hop = 0; ; hop++) {
     if (!link) return GONE;
+    if (String(link.origin_id) === SUBGRAPH_INPUT) return OUTSIDE;
     const n = nodeOf(graph, link.origin_id), out = link.origin_slot;
     if (!n) return GONE;
     if (n.mode === MUTED) return fact(n, out, { muted: true });
     const through = n.mode === BYPASSED ? bypassSlot(n, out, want) : classOf(n) === "Reroute" ? 0 : null;
-    if (through === null) return fact(n, out, { value: constantOf(n), unit: unitOf(n, out), preview: picture ? previewOf(n) : null });
-    const next = slotsOf(n.inputs)[through];
-    if (n.mode === BYPASSED && (!next || next.link == null)) {
-      // nothing to hand on. (An unlinked input that is a widget would hand its own value on: named, value unknown.)
-      return fact(n, out, next?.widget ? {} : { bypassed: true });
+    if (through === null) {
+      const u = unitOf(n, out);
+      return fact(n, out, { value: constantOf(n), unit: u.unit, unitGuess: u.guess, preview: picture ? previewOf(n) : null });
     }
-    if (!next || next.link == null) return fact(n, out, { missing: true }); // a reroute with nothing behind it
+    const next = list(n.inputs)[through] ? plugged(n, through) : false;
+    // A bypassed node with nothing plugged into the input it would hand on: the queue resolves that to nothing at all
+    // (ExecutableNodeDTO.resolveInput returns for an input without a link, a widget's own value included).
+    if (n.mode === BYPASSED && !next) return fact(n, out, { bypassed: true });
+    if (!next) return fact(n, out, { missing: true }); // a reroute with nothing behind it
     if (hop >= MAX_HOPS) return fact(n, out);
-    link = linkOf(graph, next.link);
+    link = inputLinkOf(graph, n, through);
   }
 }
+
+// The nodes a source's value follows from: itself first, then what is plugged into it, breadth first, at most MAX_UP of them
+// and MAX_HOPS links deep: [{id, title}]. A muted node hands nothing on, so the walk stops there.
+function upstreamOf(graph, id) {
+  const first = nodeOf(graph, id);
+  if (!first) return [];
+  const found = [], seen = new Set([first]);
+  let row = [first];
+  for (let depth = 0; row.length && depth <= MAX_HOPS && found.length < MAX_UP; depth++) {
+    const next = [];
+    for (const n of row) {
+      if (found.length >= MAX_UP) break;
+      found.push({ id: nodeId(n.id), title: titleOf(n) });
+      slotsOf(n.inputs).slice(0, 64).forEach((_, i) => {
+        if (next.length >= MAX_UP || !plugged(n, i)) return;
+        const l = inputLinkOf(graph, n, i), from = l ? nodeOf(graph, l.origin_id) : null;
+        if (from && from.mode !== MUTED && !seen.has(from)) { seen.add(from); next.push(from); }
+      });
+    }
+    row = next;
+  }
+  return found;
+}
+// For the editor only (not for the node's face, which is drawn often): a live source also says what it follows from.
+const traced = (graph, src) => (src && src.id != null && !src.bypassed && !src.muted && !src.missing ? { ...src, up: upstreamOf(graph, src.id) } : src);
 
 // Where output `slot` of `node` goes: [{node, input}], looking through reroutes, at most MAX_FAN of them.
 function targetsOf(graph, node, slot) {
   const found = [], seen = new Set();
   const walk = (n, s, depth) => {
-    for (const id of list(slotsOf(n.outputs)[s]?.links).slice(0, MAX_FAN)) {
+    for (const id of outputLinkIds(graph, n, s)) {
       if (found.length >= MAX_FAN || seen.has(id)) return;
       seen.add(id);
       const l = linkOf(graph, id), t = l ? nodeOf(graph, l.target_id) : null;
@@ -191,29 +280,38 @@ function h3Facts(graph, n) {
   const inputs = {}, widgets = {};
   slotsOf(n.inputs).slice(0, 64).forEach((input, i) => {
     const name = text(input.name).split(".").pop(); // "ref_images.ref_image_0" -> "ref_image_0"
-    if (H3_INPUT.test(name) && !(name in inputs)) inputs[name] = sourceOf(graph, n, i, PICTURE_INPUT.test(name));
+    if (H3_INPUT.test(name) && !(name in inputs)) inputs[name] = name === "length" ? traced(graph, sourceOf(graph, n, i, false)) : sourceOf(graph, n, i, PICTURE_INPUT.test(name));
   });
   for (const w of slotsOf(n.widgets).slice(0, 64))
     if (["width", "height", "length", "ref_image_size"].includes(w.name) && !(w.name in widgets)) widgets[w.name] = plainValue(w.value);
   return { id: nodeId(n.id), title: titleOf(n), type: classOf(n), mode: typeof n.mode === "number" ? n.mode : 0, inputs, widgets };
 }
 
+// The MiniMax H3 nodes the editor's card can be about, in its order: the ones this node's prompt reaches come first; if it
+// reaches none, any in the graph are listed. `prompts`: where this node's prompt output goes (targetsOf).
+const isH3 = n => !!n && typeof n === "object" && H3_TYPES.includes(classOf(n));
+function h3Nodes(graph, prompts) {
+  let h3 = [...new Set(prompts.map(t => t.node))].map(id => nodeOf(graph, id)).filter(isH3);
+  if (!h3.length) h3 = list(graph._nodes ?? graph.nodes).slice(0, MAX_SCAN).filter(isH3);
+  return h3.slice(0, MAX_H3);
+}
+
 // -> {ok:true, builder:{id, inputs:{length|seconds|width|height: src|null}, outputs:{prompt|length_frames|width|height|ref_image_size: [{node, input}]}},
 //     h3:[{id, title, type, mode, inputs:{name: src|null}, widgets:{width, height, length, ref_image_size}}]}
-//    src = {id, title, type, output, bypassed, muted, missing, value, unit, preview}
+//    src = {id, title, type, output, bypassed, muted, missing, outside, value, unit, unitGuess, preview, up:[{id, title}]}
+//    (`up`, the nodes a source follows from, is filled for this node's length and seconds inputs and the H3 nodes' length)
 // or {ok:false} when anything at all goes wrong: an odd graph must never stop the editor from opening.
-// The H3 nodes this node's prompt reaches come first; if it reaches none, any in the graph are listed.
 export function readGraph(node) {
   try {
     const graph = graphOf(node);
     if (!graph || typeof graph !== "object") return { ok: false };
     const ins = slotsOf(node.inputs), outs = slotsOf(node.outputs);
-    const inputs = Object.fromEntries(SOCKETS.map(k => { const i = ins.findIndex(s => s.name === k); return [k, i < 0 ? null : sourceOf(graph, node, i, false)]; }));
+    const inputs = Object.fromEntries(SOCKETS.map(k => {
+      const i = ins.findIndex(s => s.name === k), src = i < 0 ? null : sourceOf(graph, node, i, false);
+      return [k, k === "length" || k === "seconds" ? traced(graph, src) : src];
+    }));
     const outputs = Object.fromEntries(OUTPUTS.map(k => { const i = outs.findIndex(s => s.name === k); return [k, i < 0 ? [] : targetsOf(graph, node, i)]; }));
-    const isH3 = n => !!n && typeof n === "object" && H3_TYPES.includes(classOf(n));
-    let h3 = [...new Set(outputs.prompt.map(t => t.node))].map(id => nodeOf(graph, id)).filter(isH3);
-    if (!h3.length) h3 = list(graph._nodes ?? graph.nodes).slice(0, MAX_SCAN).filter(isH3);
-    return { ok: true, builder: { id: nodeId(node.id), inputs, outputs }, h3: h3.slice(0, MAX_H3).map(n => h3Facts(graph, n)) };
+    return { ok: true, builder: { id: nodeId(node.id), inputs, outputs }, h3: h3Nodes(graph, outputs.prompt).map(n => h3Facts(graph, n)) };
   } catch (err) {
     console.warn("[H3 Prompt Builder] couldn't read the graph around the node", err);
     return { ok: false };
@@ -222,7 +320,7 @@ export function readGraph(node) {
 
 // The node's sockets win over what the editor saved (h3_core.build): length, else seconds, for the clip length, and
 // width / height for that side of the size. Found by name, so their order on the node does not matter.
-const wiredInputs = node => Object.fromEntries(SOCKETS.map(k => [k, !!list(node.inputs).some(i => i && i.name === k && i.link != null)]));
+const wiredInputs = node => Object.fromEntries(SOCKETS.map(k => [k, list(node.inputs).some((s, i) => !!s && s.name === k && !!plugged(node, i))]));
 
 // Where the length and the size come from, for the node's face: "length: 'Float (Duration)' (seconds input) · size: this node".
 // A source that is bypassed or muted hands nothing on, so that socket counts as not connected, as it will when queued.
@@ -317,6 +415,11 @@ function markWorkflowChanged() {
 // at this moment. A fix may only plug one of THIS node's outputs into the like-named free input of a MiniMax H3 node, by the
 // pairs below. So no seconds value can reach a frames input (duration_s and other nodes' outputs are not on the list), and a
 // link the user made is never replaced (LGraphNode.connect would replace it without asking).
+// The request must also be one the card can show a button for:
+//  - the target is an H3 node the card can be about: the first one in readGraph's order, or the first of its kind there (the
+//    card picks by the editor's mode, which only the editor knows);
+//  - the links are the whole fix: one link for prompt, length and refsize; for size both sides, or just one side when the
+//    other already comes from this node. Half a size (one side set here, the other left on the H3 node) is never made.
 const FIXES = {
   prompt: [["prompt", "prompt"]],
   length: [["length_frames", "length"]],
@@ -335,12 +438,13 @@ const NO = {
   api: "this version of ComfyUI doesn't offer the calls it needs.",
   refused: "ComfyUI refused the connection.",
   unreadable: "the workflow couldn't be read.",
+  blind: "this version of ComfyUI doesn't say whether the input already has a connection, so it is safer to connect it by hand.",
   stuck: "ComfyUI refused the connection, and a link that was already made couldn't be taken back: check the H3 node's inputs.",
 };
 const only = (slots, name) => { const hits = slots.map((s, i) => (s.name === name ? i : -1)).filter(i => i >= 0); return hits.length === 1 ? hits[0] : -1; };
 // the link in input `inp` of `target` is one this node's output `out` makes
 const isOurs = (graph, node, target, out, inp) => {
-  const l = linkOf(graph, slotsOf(target.inputs)[inp]?.link);
+  const l = inputLinkOf(graph, target, inp);
   return !!l && l.origin_id === node.id && l.origin_slot === out && l.target_id === target.id && l.target_slot === inp;
 };
 
@@ -366,10 +470,22 @@ function planFix(node, m) {
     const out = only(outs, outName), inp = only(slotsOf(t.inputs), inName);
     if (out < 0 || inp < 0) return { no: NO.socket };
     const input = slotsOf(t.inputs)[inp];
-    if (input.link != null) return { no: NO.taken };
+    // never onto an input that has a link, and never when nothing can say whether it has one
+    const taken = plugged(t, inp);
+    if (taken === null) return { no: NO.blind };
+    if (taken) return { no: NO.taken };
     // the output must be the kind h3_ui declares for that name, and the input must take it
     if (outs[out].type !== OUTPUT_TYPE[outName] || typeof input.type !== "string" || !typesFit(outs[out].type, input.type)) return { no: NO.type };
     steps.push({ out, inp });
+  }
+  // only an H3 node the card can be about (see above)
+  const prompt = only(outs, "prompt"), shown = h3Nodes(graph, prompt < 0 ? [] : targetsOf(graph, node, prompt));
+  if (target !== shown[0] && !H3_TYPES.some(type => shown.find(n => classOf(n) === type) === target)) return { no: NO.unknown };
+  // the whole fix: a side of the size that is not asked for must already come from this node
+  for (const [o, i] of pairs) {
+    if (used.has(o)) continue;
+    const out = only(outs, o), inp = only(slotsOf(target.inputs), i);
+    if (out < 0 || inp < 0 || !isOurs(graph, node, target, out, inp)) return { no: NO.unknown };
   }
   // a node that moves an incoming link to another input (LGraphNode.onBeforeConnectInput) could have it land on a taken one
   if (typeof target.onBeforeConnectInput === "function") return { no: NO.redirect };
@@ -415,7 +531,7 @@ export function applyFix(node, m) {
       for (const s of made.reverse()) {
         // only ever a link this call made
         if (isOurs(graph, node, target, s.out, s.inp)) quietly(() => target.disconnectInput(s.inp));
-        if (slotsOf(target.inputs)[s.inp]?.link != null) clean = false;
+        if (plugged(target, s.inp) !== false) clean = false;
       }
     }
   } finally {
@@ -436,6 +552,30 @@ async function getJSON(route, fallback) {
   }
 }
 
+// The node the editor was opened on, as the workflow has it now. An undo in ComfyUI (its change tracker hears Ctrl+Z on the
+// window before anything here can stop it) loads the workflow again: the node the editor was opened on is then in no graph,
+// and a new node object has its id. -> that live node; null when the workflow no longer has such a node; and the node as it
+// was opened when no graph can be asked at all (an odd graph must not stop a save).
+function liveNode(node) {
+  const id = nodeId(node.id);
+  let asked = false;
+  if (id !== null) {
+    for (const g of new Set([node.graph, app.canvas?.graph, app.rootGraph ?? app.graph])) {
+      if (!g || typeof g !== "object" || typeof g.getNodeById !== "function") continue;
+      let n;
+      try {
+        n = g.getNodeById(id);
+      } catch {
+        continue;
+      }
+      asked = true;
+      if (n === node) return node;
+      if (n && typeof n === "object" && classOf(n) === NODE && stateWidget(n)) return n;
+    }
+  }
+  return asked ? null : node;
+}
+
 function openEditor(node) {
   if (document.getElementById(OVERLAY_ID)) return;
   addStyle();
@@ -447,7 +587,9 @@ function openEditor(node) {
   overlay.append(frame);
   document.body.append(overlay);
 
-  const ask = msg => frame.contentWindow?.postMessage(msg, "*");
+  // The editor is served by ComfyUI itself, next to this file: messages go only to, and are taken only from, a page of this
+  // origin in that frame. Should the frame ever show another site, it hears nothing and is not listened to.
+  const ask = msg => frame.contentWindow?.postMessage(msg, location.origin);
   const close = () => {
     removeEventListener("message", onMessage);
     removeEventListener("keydown", onKey, true);
@@ -459,7 +601,7 @@ function openEditor(node) {
     e.stopPropagation();
   };
   const onMessage = async e => {
-    if (e.source !== frame.contentWindow || !e.data || typeof e.data !== "object") return;
+    if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
     const m = e.data;
     if (m.type === "h3pb:ready") {
       const [config, embeddings] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", [])]);
@@ -474,17 +616,21 @@ function openEditor(node) {
       }
       frame.contentWindow?.focus();
     } else if (m.type === "h3pb:save" && m.state) {
-      writeState(node, JSON.stringify(m.state));
-      node.setDirtyCanvas?.(true, true);
+      // written to the node the workflow has now, which after an undo is not the object the editor was opened on
+      const live = liveNode(node);
+      if (!live) return ask({ type: "h3pb:unsaved" }); // the editor stays open and says so: the prompt can still be copied
+      writeState(live, JSON.stringify(m.state));
+      live.setDirtyCanvas?.(true, true);
       markWorkflowChanged();
-      paintFace(node);
+      paintFace(live);
       close();
     } else if (m.type === "h3pb:fix") {
       // asked by a click on the editor's Wiring card; checked and carried out in applyFix, answered with the graph as it now is
-      const result = applyFix(node, m);
+      const live = liveNode(node);
+      const result = live ? applyFix(live, m) : { ok: false, reason: NO.self };
       const answer = { type: "h3pb:fixed", id: text(m.id), ...result };
       try {
-        ask({ ...answer, graph: readGraph(node) });
+        ask({ ...answer, graph: readGraph(live ?? node) });
       } catch (err) {
         console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
         ask({ ...answer, graph: { ok: false } });

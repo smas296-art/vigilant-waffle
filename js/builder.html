@@ -214,6 +214,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 </style>
 <div class="layout">
   <section>
+    <div class="note" id="saveErr" role="alert" hidden><span>Not saved: this node is no longer in the workflow (an undo or a reload in ComfyUI can take it away). Nothing was written. The editor stays open so you can copy the prompt; Cancel closes it.</span></div>
     <div class="note" id="oldNote" hidden><span>Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is.</span></div>
     <nav class="tabs" id="tabs" aria-label="Sections"></nav>
     <div id="panels"></div>
@@ -1162,8 +1163,9 @@ function cleanGraph(g){
   try{
     if(!isObj(g)||g.ok!==true||!isObj(g.builder))return{ok:false};
     const str=x=>typeof x==="string"?x.slice(0,120):"",num=x=>typeof x==="number"&&isFinite(x)?x:null,id=x=>num(x)!=null||(typeof x==="string"&&x.length<=64)?x:null;
-    const src=x=>!isObj(x)?null:{id:id(x.id),title:str(x.title),type:str(x.type),output:str(x.output),bypassed:x.bypassed===true,muted:x.muted===true,missing:x.missing===true,
-      value:num(x.value),unit:x.unit==="seconds"||x.unit==="frames"?x.unit:null,preview:typeof x.preview==="string"&&x.preview.length<=2048?x.preview:null};
+    const src=x=>!isObj(x)?null:{id:id(x.id),title:str(x.title),type:str(x.type),output:str(x.output),bypassed:x.bypassed===true,muted:x.muted===true,missing:x.missing===true,outside:x.outside===true,
+      value:num(x.value),unit:x.unit==="seconds"||x.unit==="frames"?x.unit:null,unitGuess:x.unitGuess===true,preview:typeof x.preview==="string"&&x.preview.length<=2048?x.preview:null,
+      up:(Array.isArray(x.up)?x.up:[]).slice(0,16).filter(isObj).map(u=>({id:id(u.id),title:str(u.title)})).filter(u=>u.id!=null)};
     const own=(o,k)=>isObj(o)&&Object.prototype.hasOwnProperty.call(o,k)?o[k]:null;
     const bi=own(g.builder,"inputs"),bo=own(g.builder,"outputs"),inputs={},outputs={};
     for(const k of["length","seconds","width","height"])inputs[k]=src(own(bi,k));
@@ -1178,7 +1180,8 @@ function cleanGraph(g){
 }
 /* New facts from the add-on (when the editor opens, and after the wiring changed): the preview follows them. */
 function setGraph(g){GRAPH=cleanGraph(g);render()}
-const srcName=s=>s&&(s.title||s.type)?`'${s.title||s.type}'`:"another node";
+/* `outside`: the link comes in through the inputs of the subgraph this node is in: a real source, known when the workflow runs. */
+const srcName=s=>s&&s.outside?"outside this subgraph":s&&(s.title||s.type)?`'${s.title||s.type}'`:"another node";
 const offWord=s=>s.muted?"muted":"bypassed";
 /* What the node will really use, by its own rules (h3_core.build): the length socket, else the seconds socket, else this editor's
    length; a wired width or height replaces that side of the size. Each socket is one of
@@ -1772,6 +1775,8 @@ function plugOf(H,k,out){if(!has(H.inputs,k))return"nosock";const s=H.inputs[k];
   return s.id!=null&&s.id===GRAPH.builder.id&&s.output===out?"mine":"other"}
 const offWhy=s=>s.missing?"through a link that leads nowhere":`from ${srcName(s)}, which is ${offWord(s)}`;
 const sameSrc=(a,b)=>!!a&&!!b&&a.id!=null&&a.id===b.id&&a.output===b.output;
+/* The first node both sources follow from (`up`: each source's own node, then what feeds it), or null. */
+const sharedUp=(a,b)=>!a||!b?null:a.up.find(u=>b.up.some(x=>x.id===u.id))||null;
 function wiringProblems(){
   const P=[];if(!GRAPH||!GRAPH.ok)return P;
   const R=real(),wh=last.wh,mode=ui.mode,ref=mode==="ref2va",B=GRAPH.builder,H=wiringH3(),want=H3_FOR(mode);
@@ -1793,14 +1798,18 @@ function wiringProblems(){
       +(st==="nosock"?" It shows no length socket to connect: drag this node's length_frames output onto its length field by hand.":""),st==="empty"?fix("length","Connect length_frames",[L("length_frames","length")]):null);
     else if(st==="off")add("length_other",`The length of ${hn} comes ${offWhy(s)}, so no length arrives there. This node writes${cuts} for ${mineLen}.`);
     else if(st==="other"&&!sameSrc(s,R.on("length")&&R.on("length").src)){
-      const known=s.value!=null&&R.known;
-      if(!(known&&align(s.value)===R.frames))add("length_other",`The length of ${hn} comes from ${srcName(s)}`+(known?` (${align(s.value)} frames)`:"")+`, not from this node, which writes${cuts} for ${mineLen}. `
+      const known=s.value!=null&&R.known,mineSock=R.from==="own"?null:R.on(R.from),both=!known&&mineSock?sharedUp(s,mineSock.src):null;
+      /* the usual set-up, already done right: one node (a duration, say) feeds both the H3 node's length, through some maths, and this node */
+      if(both)add("length_shared",`The length of ${hn} and this node's ${R.from} input both follow ${srcName(both)}, so they should agree. Connecting this node's length_frames output to that length input instead would make it certain.`,null,"info");
+      else if(!(known&&align(s.value)===R.frames))add("length_other",`The length of ${hn} comes from ${srcName(s)}`+(known?` (${align(s.value)} frames)`:"")+`, not from this node, which writes${cuts} for ${mineLen}. `
         +(known?"The two differ, so the times in the prompt won't fit the clip. ":"Its value is only known when the workflow runs, so it can't be checked here. ")
         +"To be sure they agree, plug the same frame count into this node's length input (or the same seconds into its seconds input), or replace that link with this node's length_frames.",null,known?"warn":"info")}}
   /* a seconds value in a frames input */
   {const a=R.on("length"),s=H.inputs.length;
-    if(a&&a.src&&a.src.unit==="seconds")add("seconds_into_frames",`${srcName(a.src)} gives seconds, but it is plugged into this node's length input, which counts frames. Plug it into this node's seconds input instead.`);
-    if(plugOf(H,"length","length_frames")==="other"&&s.unit==="seconds")add("seconds_into_frames",`${srcName(s)} gives seconds, but it is plugged into the length input of ${hn}, which counts frames. Plug it into this node's seconds input instead, and connect this node's length_frames to that length input.`)}
+    /* a unit read off a node's title alone is a guess (unitGuess), and is said as one */
+    const says=x=>x.unitGuess?`${srcName(x)} looks like seconds, going by its name, and`:`${srcName(x)} gives seconds, but`,then=x=>x.unitGuess?"If it does count seconds, plug":"Plug";
+    if(a&&a.src&&a.src.unit==="seconds")add("seconds_into_frames",`${says(a.src)} it is plugged into this node's length input, which counts frames. ${then(a.src)} it into this node's seconds input instead.`,null,a.src.unitGuess?"info":"warn");
+    if(plugOf(H,"length","length_frames")==="other"&&s.unit==="seconds")add("seconds_into_frames",`${says(s)} it is plugged into the length input of ${hn}, which counts frames. ${then(s)} it into this node's seconds input instead, and connect this node's length_frames to that length input.`,null,s.unitGuess?"info":"warn")}
   /* frame size: a fix only for sockets that are free, and only when no side comes from another node */
   {const side=["width","height"].map((k,i)=>{const st=plugOf(H,k,k),s=H.inputs[k];return{k,i,st,s,val:st==="mine"?wh[i]:st==="other"?(s.value!=null?socketSide(s.value):null):st==="off"?null:H.widgets[k]}});
     const others=side.filter(x=>x.st==="other"||x.st==="off"),free=side.filter(x=>x.st==="empty"||x.st==="nosock"),differs=side.some(x=>x.val!=null&&x.val!==wh[x.i]);
@@ -1829,8 +1838,11 @@ function wiringProblems(){
       add("refsize_draft",`With "match", ComfyUI shrinks every reference picture to the clip's pixel count before the model sees it: about ${sq}×${sq} at this draft size, which leaves little of a face. `
         +(st==="mine"?`Choose "Keep up to 2048 px (max)" under Video size to keep the pictures large; that is slower.`:`Set ref_image_size to "max" on ${hn} to keep the pictures large; that is slower.`))}
     const pics=Object.keys(H.inputs).filter(k=>/^ref_image_\d+$/.test(k)).sort((a,b)=>a.slice(10)-b.slice(10)),dead=pics.filter(k=>H.inputs[k]&&(H.inputs[k].bypassed||H.inputs[k].muted)),
-      live=pics.filter(k=>H.inputs[k]&&!H.inputs[k].bypassed&&!H.inputs[k].muted).length;
-    if(dead.length)add("ref_off",dead.map(k=>`${k}: ${srcName(H.inputs[k])} is ${offWord(H.inputs[k])}, so no picture arrives there.`).join(" ")+" The pictures after it move up, so <Picture N> in the prompt may name a different picture than you expect.");
+      liveKeys=pics.filter(k=>H.inputs[k]&&!H.inputs[k].bypassed&&!H.inputs[k].muted),live=liveKeys.length;
+    /* pictures only move up when a live one comes after a dead one; a dead loader on the last connected input moves nothing */
+    const moved=dead.length>0&&liveKeys.some(k=>+k.slice(10)>+dead[0].slice(10));
+    if(dead.length)add("ref_off",dead.map(k=>`${k}: ${srcName(H.inputs[k])} is ${offWord(H.inputs[k])}, so no picture arrives there.`).join(" ")
+      +(moved?` The pictures after ${dead.length>1?"them":"it"} move up, so <Picture N> in the prompt may name a different picture than you expect.`:""),null,moved?"warn":"info");
     if(live!==refs.pics)add("ref_count",`${plural(live,"picture")} ${live===1?"arrives":"arrive"} at ${hn}, but the References tab describes ${refs.pics}. Plug in one picture for each, in the same order (ref_image_0 is <Picture 1>).`)}
   /* frame pictures */
   if(!ref&&H.type===want){const need=Object.values(FRAMES[mode]||{});
@@ -1844,7 +1856,7 @@ let FIX_WAIT=null,FIX_MSG="",FIX_PATIENCE=5000;  // the fix asked for and not ye
 /* Ask the add-on for a fix. Called from the click on a fix button, and from nowhere else. */
 function askFix(f){if(!EMBED||FIX_WAIT||!f)return;FIX_WAIT=f.id;FIX_MSG="";paintWire();
   clearTimeout(askFix.t);askFix.t=setTimeout(()=>{if(FIX_WAIT!==f.id)return;FIX_WAIT=null;FIX_MSG="ComfyUI didn't answer, so it isn't known whether the fix was applied. Close the editor and open it again to see the connections as they are.";paintWire()},FIX_PATIENCE);
-  parent.postMessage({type:"h3pb:fix",id:f.id,links:f.links.map(l=>({from:[...l.from],to:[...l.to]}))},"*")}
+  toHost({type:"h3pb:fix",id:f.id,links:f.links.map(l=>({from:[...l.from],to:[...l.to]}))})}
 /* The add-on's answer: whether it was done, why not, and the graph as it now is. An answer nobody asked for is ignored. */
 function fixAnswered(m){if(!FIX_WAIT||m.id!==FIX_WAIT)return;FIX_WAIT=null;clearTimeout(askFix.t);
   FIX_MSG=m.ok===true?"Connected. The workflow changed straight away (this is not part of Save): once this editor is closed, Ctrl+Z in ComfyUI takes it back in one step."
@@ -2069,16 +2081,22 @@ function start(state){
     pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk")}
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
 }
-/* ---------- embedded in ComfyUI: talk to the node by postMessage ---------- */
+/* ---------- embedded in ComfyUI: talk to the node by postMessage ----------
+   ComfyUI serves this page itself, so the window that opened it has this page's origin: messages are sent to that origin only
+   and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
+const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
 function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{})}}
 function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
 function saveToNode(){
   const R=real(),st=stateForSave(),dur=((R.known?R.frames:ui.len)/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
   st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
-  LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();parent.postMessage({type:"h3pb:save",state:st},"*");
+  LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();$("saveErr").hidden=true;toHost({type:"h3pb:save",state:st});
 }
-function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;parent.postMessage({type:"h3pb:cancel"},"*")}
+function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;toHost({type:"h3pb:cancel"})}
+/* ComfyUI answered a Save with "this node is gone" (an undo there while this editor was open can do that). Nothing was written;
+   the editor stays open so the prompt can be copied. */
+function notSaved(){const e=$("saveErr");if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("alert"));e.hidden=false;e.scrollIntoView({block:"nearest"})}
 function setEmbeddings(list){EMB_LIST=(list||[]).filter(x=>typeof x==="string");let dl=$("embList");if(!dl){dl=h("datalist",{id:"embList"});document.body.append(dl)}
   dl.replaceChildren(...EMB_LIST.map(x=>h("option",{value:x})));if($("emb"))$("emb").setAttribute("list","embList")}
 if(EMBED){
@@ -2089,12 +2107,13 @@ if(EMBED){
   $("varyAll").onclick=()=>{locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>!/^subj\d+_identity$/.test(id)||v(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
-  addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
+  addEventListener("message",e=>{if(e.source!==parent||(HOST!=="*"&&e.origin!==HOST)||!e.data||typeof e.data!=="object")return;const m=e.data;
     if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
       for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings)}
     else if(m.type==="h3pb:fixed"&&started)fixAnswered(m);
+    else if(m.type==="h3pb:unsaved"&&started)notSaved();
     else if(m.type==="h3pb:requestClose")requestClose()});
-  parent.postMessage({type:"h3pb:ready"},"*");
+  toHost({type:"h3pb:ready"});
 }else start(null);
 </script>
 </body>

@@ -484,7 +484,7 @@ def fix_workflow(page, base, unplug, state=DRAFT, extra=""):
 
 def link_into(page, name):
     """[origin node, origin output name] of what is plugged into the H3 node's input, or None."""
-    return page.evaluate("""(()=>{const i=w.h3.inputs.find(s=>s.name===%s),l=i.link==null?null:__app.graph.getLink(i.link);
+    return page.evaluate("""(()=>{const h=__app.graph.getNodeById(w.h3.id),l=h.getInputLink(h.inputs.findIndex(s=>s.name===%s));
       return l?[l.origin_id,__app.graph.getNodeById(l.origin_id).outputs[l.origin_slot].name]:null})()""" % json.dumps(name))
 
 
@@ -543,6 +543,8 @@ def test_fix_is_one_undo_step(page, base):
     # the user's earlier link is one step, the fix (two links) is one step
     assert page.evaluate(f"[{TRACKER}.undoQueue.length,{TRACKER}.befores,{TRACKER}.changeCount,__connects]") == [2, 1, 0, 2]
     assert page.evaluate(f"{TRACKER}.undo()") is True
+    # undo loads the workflow again: the nodes are new objects under the old ids
+    assert page.evaluate("[n.graph,__app.graph.getNodeById(n.id)===n,__app.graph.getNodeById(w.h3.id).title]") == [None, False, "MiniMax H3 Reference to Video"]
     assert page.evaluate(LINKS) == before  # exactly as it was: both links gone, nothing else touched
     assert [link_into(page, "width"), link_into(page, "height")] == [None, None]
     assert page.evaluate(f"{TRACKER}.undoQueue.length") == 1
@@ -555,7 +557,10 @@ def test_fix_is_all_or_nothing(page, base):
                        ("w.h3.onConnectInput=(i)=>w.h3.inputs[i].name!=='height'", 1),
                        ("const c=n.connect;n.connect=function(o,t,i){if(t.inputs[i].name==='height')throw new Error('boom');return c.apply(this,arguments)}", 1),
                        # the link is made, but connect says it failed: it is taken back too
-                       ("const c=n.connect;n.connect=function(o,t,i){c.apply(this,arguments);return t.inputs[i].name==='height'?null:{}}", 2)):
+                       ("const c=n.connect;n.connect=function(o,t,i){c.apply(this,arguments);return t.inputs[i].name==='height'?null:{}}", 2),
+                       # connect says it made a link, but none is there: the add-on looks for itself and does not take its word
+                       ("n.connect=function(){return {id:1}}", 0),
+                       ("const c=n.connect;n.connect=function(o,t,i){return t.inputs[i].name==='height'?{id:1}:c.apply(this,arguments)}", 1)):
         before = fix_workflow(page, base, ["width", "height"])
         fr = open_editor(page)
         listen(fr)
@@ -712,8 +717,14 @@ def test_fix_checks_the_graph_again(page, base):
         # the editor still works
         assert fr.evaluate("last.plain.length") > 0, what
         fr.click("#bSave")
-        page.wait_for_function("!document.getElementById('h3pb-overlay')")
-        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 2, what
+        if "under that id" in what:
+            # Save looks for the node again too: the workflow has another node under this id, so nothing is written
+            fr.wait_for_function("!$('saveErr').hidden")
+            assert page.evaluate("[!!document.getElementById('h3pb-overlay'),n.widget('builder_state').value===%s]" % json.dumps(json.dumps(DRAFT))) == [True, True]
+            close_editor(page, fr)
+        else:
+            page.wait_for_function("!document.getElementById('h3pb-overlay')")
+            assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 2, what
         if "graph" not in what:
             assert page.evaluate(LINKS) == before, what
 
@@ -781,6 +792,308 @@ def test_wiring_card_text_is_plain(page, base):
     page.wait_for_timeout(100)
     assert page.evaluate("window.pwned") is None and fr.evaluate("window.pwned") is None
     assert fr.evaluate("document.querySelectorAll('img').length") == 0
+
+
+
+# ---------- review findings on Tasks 10 and 11 ----------
+def test_only_known_constants_are_believed(page, base):
+    # nodes that look like a constant (nothing plugged in, one output, a number widget called "value") but are not one the queue sends
+    for setup, title in (
+            ("w.c=make.primitive(300); link(w.c,0,n,'length')", "Primitive"),            # virtual: never queued, the socket gets nothing
+            ("w.c=make.subgraph(300,'Inner'); link(w.c,0,n,'length')", "Inner"),         # a promoted widget, not what the subgraph works out
+            ("w.c=make.intConst(300,'Lookalike'); w.c.type=w.c.comfyClass='SomePackInt'; w.c.inputs=[]; link(w.c,0,n,'length')", "Lookalike"),
+            ("w.c=make.intConst(300,'Virtual'); w.c.isVirtualNode=true; link(w.c,0,n,'length')", "Virtual"),
+            ("w.c=make.intConst(300,'Sub'); w.c.isSubgraphNode=()=>true; link(w.c,0,n,'length')", "Sub")):
+        workflow(page, base)
+        page.evaluate(setup)
+        src = page.evaluate(READ)["builder"]["inputs"]["length"]
+        assert [src["title"], src["value"]] == [title, None], (setup, src)
+        fr = open_editor(page)
+        assert fr.evaluate("last.frames") == 124, (setup, fr.evaluate("last.frames"))
+        assert f"length comes from '{title}'; {UNKNOWN} 124 frames" in strip(fr), (setup, strip(fr))
+        close_editor(page, fr)
+    # ComfyUI's own Int and Float nodes are still read, with their real widget-backed input slot
+    workflow(page, base)
+    page.evaluate("w.c=make.intConst(300,'Frames'); link(w.c,0,n,'length'); w.d=make.floatConst(2.5); link(w.d,0,n,'seconds')")
+    assert page.evaluate("[w.c.inputs[0].name,!!w.c.inputs[0].widget,w.d.inputs[0].name]") == ["value", True, "value"]
+    b = page.evaluate(READ)["builder"]["inputs"]
+    assert [b["length"]["value"], b["seconds"]["value"]] == [300, 2.5], b
+
+
+def test_bypassed_constant_counts_as_not_connected(page, base):
+    # a real Int / Float has an input slot for its number; bypassed, it hands on that input, which has no link: nothing arrives
+    workflow(page, base)
+    page.evaluate("w.c=make.floatConst(10,'Off'); w.c.mode=4; link(w.c,'FLOAT',n,'seconds'); w.d=make.intConst(300,'Off too'); w.d.mode=4; link(w.d,'INT',n,'length')")
+    b = page.evaluate(READ)["builder"]["inputs"]
+    assert [b["seconds"]["bypassed"], b["length"]["bypassed"], b["seconds"]["value"]] == [True, True, None], b
+    page.evaluate("n.onDrawForeground?.()")
+    assert "length: this node" in face(page), face(page)
+    fr = open_editor(page)
+    assert fr.evaluate("last.frames") == 124 and "'Off' is bypassed" in strip(fr) and "from this node" in strip(fr), strip(fr)
+    close_editor(page, fr)
+    # with something plugged into its number, a bypassed one hands that on
+    page.evaluate("w.e=make.floatConst(3,'Three'); link(w.e,0,w.c,'value'); w.d.mode=2")
+    sec = page.evaluate(READ)["builder"]["inputs"]["seconds"]
+    assert [sec["title"], sec["value"], sec["bypassed"]] == ["Three", 3, False], sec
+
+
+def test_fix_guard_without_link_mirrors(page, base):
+    # frontend main keeps links in a store; input.link / output.links are deprecated mirrors. Without them the guard must still hold.
+    fix_workflow(page, base, ["width", "height"])
+    fr = open_editor(page)
+    listen(fr)
+    assert fr.evaluate("!!$('wfix_size')")
+    page.evaluate(f"dropLinkMirrors(); window.mine=link(w.size,'width',w.h3,'width'); {TRACKER}.captureCanvasState()")
+    assert page.evaluate("['link' in w.h3.inputs[0], 'links' in n.outputs[0], w.h3.isInputConnected(w.h3.findInputSlot('width'))]") == [False, False, True]
+    before = page.evaluate(LINKS)
+    fr.click("#wfix_size")
+    reply = wait_fixed(fr)
+    assert reply["ok"] is False and "never replaces" in reply["reason"], reply
+    assert page.evaluate(LINKS) == before and page.evaluate("[__connects,__disconnects]") == [0, 0]
+    assert link_into(page, "width") == [page.evaluate("w.size.id"), "width"] and link_into(page, "height") is None
+    close_editor(page, fr)
+    # everything else works from the calls alone: reading, the face, a fix, and taking a failed fix back
+    fix_workflow(page, base, ["prompt", "width", "height"], extra="dropLinkMirrors(); link(w.seconds,'FLOAT',n,'seconds')")
+    assert "length: 'Float (Duration)' (seconds input)" in face(page), face(page)
+    g = page.evaluate(READ)
+    assert g["builder"]["inputs"]["seconds"]["value"] == 5 and g["h3"][0]["inputs"]["length"]["title"] == "Math Expression", g
+    assert g["h3"][0]["inputs"]["prompt"] is None and g["builder"]["outputs"]["prompt"] == []
+    fr = open_editor(page)
+    listen(fr)
+    fr.click("#wfix_prompt")
+    assert wait_fixed(fr)["ok"] is True
+    nid = page.evaluate("n.id")
+    assert link_into(page, "prompt") == [nid, "prompt"]
+    assert page.evaluate(READ)["builder"]["outputs"]["prompt"] == [{"node": page.evaluate("w.h3.id"), "input": "prompt"}]
+    before = page.evaluate(LINKS)
+    page.evaluate("window.__failConnectAt=__connects+2")
+    fr.wait_for_function("!!$('wfix_size')&&!$('wfix_size').disabled")
+    fr.click("#wfix_size")
+    reply = wait_fixed(fr, 2)
+    assert reply["ok"] is False and reply["reason"] == "ComfyUI refused the connection." and page.evaluate(LINKS) == before, reply
+    assert "Nothing was changed" in fr.evaluate("$('wireMsg').textContent")
+    close_editor(page, fr)
+    # a frontend that offers none of the ways to ask: the fix is refused, because a connect there could replace a link unseen
+    fix_workflow(page, base, ["width", "height"], extra="dropLinkMirrors()")
+    fr = open_editor(page)
+    listen(fr)
+    before = page.evaluate(LINKS)
+    page.evaluate("w.h3.isInputConnected=undefined; w.h3.getInputLink=undefined")
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[H,'width']},{from:[B,'height'],to:[H,'height']}]}")
+    assert reply["ok"] is False and "by hand" in reply["reason"], reply
+    assert page.evaluate(LINKS) == before and page.evaluate("[__connects,__disconnects]") == [0, 0]
+
+
+def test_subgraph_boundary_is_a_source_not_a_dead_link(page, base):
+    # inside a subgraph, a link from the subgraph's own inputs has origin_id -10 (SUBGRAPH_INPUT_ID): no node, but a real source
+    workflow(page, base)
+    page.evaluate("""w.h3.disconnectInput('length');
+      for(const [id,t,name] of [[900,n,'length'],[901,w.h3,'length']]){const i=t.findInputSlot(name);
+        __app.graph.links.set(id,{id,origin_id:-10,origin_slot:0,target_id:t.id,target_slot:i,type:'INT'}); t.inputs[i].link=id}""")
+    g = page.evaluate(READ)
+    for src in (g["builder"]["inputs"]["length"], g["h3"][0]["inputs"]["length"]):
+        assert [src["outside"], src["missing"], src["id"], src["value"]] == [True, False, None, None], src
+    page.evaluate("n.onDrawForeground?.()")
+    assert "length: the length input" in face(page), face(page)
+    fr = open_editor(page)
+    assert fr.evaluate("last.frames") == 124
+    assert f"length comes from outside this subgraph; {UNKNOWN} 124 frames" in strip(fr), strip(fr)
+    card = fr.evaluate(CARD).replace("\n", " ")
+    assert "length_frames → length comes from outside this subgraph" in card and "leads nowhere" not in card, card
+    probs = fr.evaluate("wiringProblems().filter(p=>p.id.startsWith('length')).map(p=>[p.id,p.level,p.text])")
+    assert len(probs) == 1 and probs[0][:2] == ["length_other", "info"] and "only known when the workflow runs" in probs[0][2], probs
+    # a link that really leads nowhere is still said to
+    page.evaluate("__app.graph.links.get(901).origin_id=4242")
+    assert page.evaluate(READ)["h3"][0]["inputs"]["length"]["missing"] is True
+
+
+def test_title_alone_is_a_guess_at_the_unit(page, base):
+    workflow(page, base)
+    page.evaluate("w.c=make.intConst(5,'Duration'); link(w.c,0,n,'length')")
+    src = page.evaluate(READ)["builder"]["inputs"]["length"]
+    assert [src["unit"], src["unitGuess"]] == ["seconds", True], src
+    fr = open_editor(page)
+    text = fr.evaluate("wiringProblems().filter(p=>p.id==='seconds_into_frames').map(p=>p.text).join(' ')")
+    assert "'Duration' looks like seconds, going by its name" in text and "gives seconds" not in text, text
+    close_editor(page, fr)
+    # a Float, or an output that says so itself, is not a guess
+    workflow(page, base)
+    page.evaluate("link(w.seconds,0,n,'length'); w.c=make.intConst(5,'Plain'); w.c.outputs[0].name='seconds'; link(w.c,0,n,'width')")
+    b = page.evaluate(READ)["builder"]["inputs"]
+    assert [b["length"]["unit"], b["length"]["unitGuess"], b["width"]["unit"], b["width"]["unitGuess"]] == ["seconds", False, "seconds", False], b
+    fr = open_editor(page)
+    assert "'Float (Duration)' gives seconds" in fr.evaluate(CARD), fr.evaluate(CARD)
+
+
+def test_wiring_card_on_the_usual_workflow(page, base):
+    # the user's own set-up, done right: a Float "Duration" feeds the H3 node's length through a maths node, and this node's seconds
+    workflow(page, base, DRAFT)
+    page.evaluate("link(w.seconds,'FLOAT',n,'seconds'); link(w.size,'width',n,'width'); link(w.size,'height',n,'height')")
+    ids = page.evaluate("({sec:w.seconds.id,frames:w.frames.id})")
+    g = page.evaluate(READ)
+    up = lambda src: [u["id"] for u in src["up"]]  # noqa: E731
+    assert up(g["h3"][0]["inputs"]["length"]) == [ids["frames"], ids["sec"]] and up(g["builder"]["inputs"]["seconds"]) == [ids["sec"]], g
+    assert g["h3"][0]["inputs"]["length"]["up"][1]["title"] == "Float (Duration)"
+    fr = open_editor(page)
+    card = fr.evaluate(CARD)
+    assert "both follow 'Float (Duration)'" in card and "length_frames" in card, card
+    assert "plug the same" not in card.lower() and "seconds into its seconds input" not in card, card
+    probs = fr.evaluate("wiringProblems().map(p=>[p.id,p.level])")
+    assert ["length_shared", "info"] in probs and not any(p[0] in ("length_other", "size_other") for p in probs), probs
+    # the bypassed loader is on the last connected picture input: nothing moves up, and the card does not say so
+    assert "ref_image_1: 'Load Image' is bypassed" in card and "move up" not in card, card
+    close_editor(page, fr)
+    # bypassed in front of a live picture, the pictures do move
+    page.evaluate("w.pic1.mode=4; w.pic2.mode=0")
+    fr = open_editor(page)
+    assert "ref_image_0: 'Load Image' is bypassed" in fr.evaluate(CARD) and "The pictures after it move up" in fr.evaluate(CARD), fr.evaluate(CARD)
+    close_editor(page, fr)
+    # the walk upstream is bounded: a ring, and a node with a great many feeders
+    page.evaluate("""w.a=make.reroute(); w.b=make.mathExpr(); link(w.b,'FLOAT',w.a,0); link(w.a,0,w.b,'values.a'); w.h3.disconnectInput('length'); link(w.b,'INT',w.h3,'length');
+      w.m=make.mathExpr(); w.m.inputs=Array.from({length:200},(_,i)=>({name:'values.x'+i,type:'FLOAT',link:null}));
+      for(let i=0;i<200;i++)link(make.floatConst(i),0,w.m,i); n.disconnectInput('seconds'); link(w.m,'FLOAT',n,'seconds')""")
+    g = page.evaluate(READ)
+    assert g["ok"] is True and len(g["h3"][0]["inputs"]["length"]["up"]) <= 16 and len(g["builder"]["inputs"]["seconds"]["up"]) == 16, g
+
+
+def test_forged_fix_must_be_one_the_card_offers(page, base):
+    # half a size fix: both sides free, only the height asked for
+    before = fix_workflow(page, base, ["width", "height"])
+    fr = open_editor(page)
+    listen(fr)
+    half = "{type:'h3pb:fix',id:'size',links:[{from:[B,'%s'],to:[H,'%s']}]}"
+    for side in ("height", "width"):
+        reply = forged(fr, page, half % (side, side))
+        assert reply["ok"] is False and reply["reason"], (side, reply)
+        assert page.evaluate(LINKS) == before and page.evaluate(f"[__connects,{TRACKER}.befores]") == [0, 0], side
+    # ... nor when the other side comes from somewhere else, or from another of this node's outputs
+    for other in ("link(w.size,'width',w.h3,'width')", "n.outputs[1].type='INT'; link(n,'length_frames',w.h3,'width')"):
+        before = fix_workflow(page, base, ["width", "height"], extra=other)
+        fr = open_editor(page)
+        listen(fr)
+        reply = forged(fr, page, half % ("height", "height"))
+        assert reply["ok"] is False and page.evaluate(LINKS) == before and page.evaluate("__connects") == 0, (other, reply)
+    # the one free side when the other is already this node's: that is what the card offers, and it is made
+    fix_workflow(page, base, ["width", "height"], extra="link(n,'width',w.h3,'width')")
+    fr = open_editor(page)
+    listen(fr)
+    assert fr.evaluate("$('wfix_size').textContent") == "Connect height"
+    reply = forged(fr, page, half % ("height", "height"))
+    assert reply["ok"] is True, reply
+    nid = page.evaluate("n.id")
+    assert [link_into(page, "width"), link_into(page, "height")] == [[nid, "width"], [nid, "height"]]
+    # a different H3 node than the card is about: this node's prompt goes to w.h3, so that is the only one the card shows
+    before = fix_workflow(page, base, ["length"], extra="w.h3b=make.h3Ref(); w.h3b.title='Another H3'")
+    fr = open_editor(page)
+    listen(fr)
+    assert fr.evaluate("GRAPH.h3.map(h=>h.id)") == [page.evaluate("w.h3.id")]
+    for fix in ("{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[%d,'length']}]}",
+                "{type:'h3pb:fix',id:'prompt',links:[{from:[B,'prompt'],to:[%d,'prompt']}]}",
+                "{type:'h3pb:fix',id:'size',links:[{from:[B,'width'],to:[%d,'width']},{from:[B,'height'],to:[%d,'height']}]}"):
+        other = page.evaluate("w.h3b.id")
+        reply = forged(fr, page, fix % ((other,) * fix.count("%d")))
+        assert reply["ok"] is False and reply["reason"], (fix, reply)
+        assert page.evaluate(LINKS) == before and page.evaluate("__connects") == 0, fix
+    reply = forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[H,'length']}]}")
+    assert reply["ok"] is True and link_into(page, "length") == [page.evaluate("n.id"), "length_frames"], reply
+    # with both kinds of H3 node reached by the prompt, the card is about the one the mode needs: either can be the target
+    fix_workflow(page, base, ["length"], extra="w.h3b=make.h3Image(); link(n,'prompt',w.h3b,'prompt'); w.h3c=make.h3Image(); link(n,'prompt',w.h3c,'prompt')")
+    fr = open_editor(page)
+    listen(fr)
+    ids = page.evaluate("[w.h3b.id,w.h3c.id]")
+    assert forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[%d,'length']}]}" % ids[1])["ok"] is False  # the second of its kind
+    assert forged(fr, page, "{type:'h3pb:fix',id:'length',links:[{from:[B,'length_frames'],to:[%d,'length']}]}" % ids[0])["ok"] is True
+
+
+EVIL_CHILD = "<!DOCTYPE html><script>parent.postMessage({type:'h3pb:save',state:{v:1,vals:{x:'forged'},summary:'forged'}},'*');" \
+             "parent.postMessage({type:'h3pb:fix',id:'prompt',links:[{from:[1,'prompt'],to:[2,'prompt']}]},'*');" \
+             "addEventListener('message',e=>{document.title+='heard '+JSON.stringify(e.data).slice(0,80)+' '});document.title='loaded '</" + "script>"
+EVIL_PARENT = "<!DOCTYPE html><iframe id=f src='%s/extensions/h3pb/builder.html?embedded=1'></iframe><script>window.got=[];" \
+              "addEventListener('message',e=>got.push(e.data));const f=document.getElementById('f');" \
+              "f.onload=()=>{f.contentWindow.postMessage({type:'h3pb:init',state:{},graph:null},'*');window.sent=true}</" + "script>"
+
+
+def test_messages_only_between_editor_and_comfyui(page, base):
+    before = fix_workflow(page, base, ["prompt"])
+    fr = open_editor(page)
+    listen(fr)
+    # the editor takes messages from ComfyUI's window only: not from itself, not from a frame inside it
+    fr.evaluate("FIX_WAIT='prompt'")
+    fr.evaluate("""(()=>{const g=JSON.parse(JSON.stringify(GRAPH));g.h3=[];
+      window.postMessage({type:'h3pb:fixed',id:'prompt',ok:true,graph:g},'*'); window.postMessage({type:'h3pb:unsaved'},'*');
+      window.postMessage({type:'h3pb:requestClose'},'*');
+      const f=document.createElement('iframe');f.srcdoc="<script>parent.postMessage({type:'h3pb:requestClose'},'*')</"+"script>";document.body.append(f)})()""")
+    page.wait_for_timeout(250)
+    assert page.evaluate("!!document.getElementById('h3pb-overlay')") is True
+    assert fr.evaluate("[GRAPH.h3.length,FIX_WAIT,$('wireMsg').textContent,$('saveErr').hidden]") == [1, "prompt", "", True]
+    fr.evaluate("FIX_WAIT=null")
+    # the add-on takes messages only from a page of ComfyUI's own origin in the editor's frame: if that frame ever shows
+    # another site, its messages are dropped, and it is told nothing
+    other = tempfile.mkdtemp(prefix="other_origin_")
+    try:
+        with open(os.path.join(other, "child.html"), "w") as f:
+            f.write(EVIL_CHILD)
+        with open(os.path.join(other, "parent.html"), "w") as f:
+            f.write(EVIL_PARENT % base)
+        with serve(other) as elsewhere:
+            assert elsewhere != base
+            page.evaluate("url=>new Promise(done=>{const f=document.querySelector('#h3pb-overlay iframe');f.onload=()=>setTimeout(done,200);setTimeout(done,2000);f.src=url})", elsewhere + "/child.html")
+            assert page.evaluate("[n.widget('builder_state').value,!!document.getElementById('h3pb-overlay')]") == [json.dumps(DRAFT), True]
+            evil = next(f for f in page.frames if "child.html" in f.url)
+            assert page.evaluate(LINKS) == before and page.evaluate("__connects") == 0
+            page.mouse.click(5, 5)  # a click on the backdrop: the add-on asks its editor to close, which is not said to a page of another origin
+            page.wait_for_timeout(150)
+            assert evil.evaluate("document.title") == "loaded", evil.evaluate("document.title")
+            # the editor, opened by a page of another origin, does not start for it and tells it nothing
+            p2 = page.context.browser.new_page()
+            p2.goto(elsewhere + "/parent.html")
+            p2.wait_for_function("window.sent===true")
+            p2.wait_for_timeout(400)
+            inner = next(f for f in p2.frames if "builder.html" in f.url)
+            assert inner.evaluate("[last.plain, $('bSave').hidden, !!$('wireCard'), INIT]") == ["", False, False, None]
+            assert p2.evaluate("got.length") == 0
+            p2.close()
+    finally:
+        shutil.rmtree(other, ignore_errors=True)
+
+
+def test_save_after_undo_reaches_the_live_node(page, base):
+    # ComfyUI hears Ctrl+Z on its window before the open editor can stop it: the workflow is loaded again under the editor
+    workflow(page, base)
+    page.evaluate(f"{TRACKER}.reset()")
+    fr = open_editor(page)
+    page.evaluate(f"link(w.seconds,'FLOAT',n,'seconds'); {TRACKER}.captureCanvasState()")
+    assert page.evaluate(f"{TRACKER}.undo()") is True
+    assert page.evaluate("[n.graph,__app.graph.getNodeById(n.id)===n,__app.graph.getNodeById(n.id).constructor===n.constructor]") == [None, False, True]
+    stale = page.evaluate("n.widget('builder_state').value")
+    fr.evaluate("document.getElementById('s1_weather').value='in heavy rain';render()")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    state = json.loads(page.evaluate("__app.graph.getNodeById(n.id).widget('builder_state').value"))
+    assert state["vals"]["s1_weather"] == "in heavy rain", state["vals"]
+    assert page.evaluate("n.widget('builder_state').value") == stale  # nothing went to the node that is in no graph
+    assert state["summary"] in face(page) and page.evaluate("document.querySelectorAll('.node').length") == 1, face(page)
+    assert page.evaluate("__app.graph.getNodeById(n.id).dirty") >= 1
+    # a fix asked for after the undo is made on the live node as well
+    fix_workflow(page, base, ["prompt"])
+    fr = open_editor(page)
+    listen(fr)
+    page.evaluate(f"link(w.seconds,'FLOAT',n,'seconds'); {TRACKER}.captureCanvasState(); {TRACKER}.undo()")
+    fr.click("#wfix_prompt")
+    assert wait_fixed(fr)["ok"] is True
+    assert link_into(page, "prompt") == [page.evaluate("n.id"), "prompt"]
+    close_editor(page, fr)
+    # the node is gone from the workflow altogether: nothing is written, the editor says so and stays open with the prompt
+    workflow(page, base)
+    fr = open_editor(page)
+    preview = fr.evaluate("last.plain")
+    page.evaluate("__app.graph._nodes.splice(__app.graph._nodes.indexOf(n),1); delete __app.graph._nodes_by_id[n.id]; n.graph=null")
+    fr.click("#bSave")
+    fr.wait_for_function("!$('saveErr').hidden")
+    assert "no longer in the workflow" in fr.evaluate("$('saveErr').textContent") and "copy the prompt" in fr.evaluate("$('saveErr').textContent")
+    assert page.evaluate("[!!document.getElementById('h3pb-overlay'),n.widget('builder_state').value]") == [True, json.dumps(NEW)]
+    assert fr.evaluate("last.plain") == preview and fr.evaluate("$('outCard').innerText.length") > 20
+    close_editor(page, fr)
 
 
 
