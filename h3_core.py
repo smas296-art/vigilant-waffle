@@ -268,13 +268,31 @@ def look_pool(look, field, pairs):
     """What a random run may draw for `field` under `look`: the field's own options (`pairs`, in the options file's order and
     with its weights) that the look's list names. None when the look says nothing about the field or names nothing the
     field has: then the whole list is drawn from, as without a look. A value the options file lacks is never drawn, so
-    a run cannot pick what the editor does not show. The editor's lookPool() is the same."""
+    a run cannot pick what the editor does not show. An option of weight 0 is never drawn either, so it is no part of the
+    pool, unless every option the look names has weight 0 (then all of them, as for any list). A pool of one value means
+    "not drawn": the field keeps the value the state holds (look_fixed). The editor's lookPool() is the same."""
     key = look_key(field) if look else None
     names = look.get(key) if key else None
     if not isinstance(names, list):
         return None
     names = {x for x in names if isinstance(x, str)}
-    return [p for p in pairs if p[0] in names] or None
+    inside = [p for p in pairs if p[0] in names]
+    return [p for p in inside if p[1] > 0] or inside or None
+
+
+def look_fixed(look, field, c):
+    """Whether `look` leaves one value for `field` (options file `c`): such a field is not drawn. A random run leaves it as
+    the state holds it, so the prompt is the editor's preview, and it is no pick. The editor's lookFixed() is the same."""
+    key = look_key(field) if look else None
+    if not key:
+        return False
+    if key == field:
+        table = c["soundscape"] if field == "snd_ambient" else c["music"]
+        pairs = pairs_of(table.get(field[4:], []))
+    else:
+        pairs = [p for p in pairs_of(c["fields"].get(key, [])) if p[0] != AS_PIC]
+    inside = look_pool(look, field, pairs)
+    return bool(inside) and len(inside) == 1
 
 
 def trim(s):
@@ -453,7 +471,7 @@ def socket_side(x, name, notes):
     if x > MAX_RESOLUTION:
         notes.append((False, f"The {name} input is above {MAX_RESOLUTION} (ComfyUI's largest size), so {MAX_RESOLUTION} is used."))
         x = MAX_RESOLUTION
-    return snap32(x)
+    return snap32(max(x, 0))  # anything below 16 is 32 anyway; a huge negative whole number does not fit a float
 
 
 # --- wording 2: shot cuts are saved as proportions of the clip, s{i}_cutp for shot i >= 2 ("0.5000") ---
@@ -665,7 +683,7 @@ class H3PromptBuilder:
         Step mode: the seed is an index into every combination of the varying fields, so seeds 0..N-1 give
         each combination exactly once. Subject options always stay within the subject's type.
         look (wording 2): the chosen look when random runs stay inside it. A field it governs is drawn from look_pool();
-        a pool of one value sets the field to it with no draw, and the field is then not a pick."""
+        a pool of one value is not drawn: the field keeps its value (h3_ui does not mark such a field random) and is not a pick."""
         kw, varied = dict(kw), []
         S, ms = c["subjects"], c["subjects"]["max_subjects"]
         rng = random.Random(seed)
@@ -753,8 +771,9 @@ class H3PromptBuilder:
         for k, pairs in order:
             if k in kw and (kw[k] == RANDOM or everything):
                 inside = look_pool(look, k, pairs) if wording >= 2 else None
-                if inside and len(inside) == 1:  # the look leaves no choice: fixed, not drawn, not counted
-                    kw[k] = inside[0][0]
+                if inside and len(inside) == 1:  # the look leaves no choice: not drawn, not counted, left as it is
+                    if kw[k] == RANDOM:  # no saved value to keep (h3_ui never sends this)
+                        kw[k] = inside[0][0]
                     continue
                 pairs = inside or pairs
                 varied.append(k)

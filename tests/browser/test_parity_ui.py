@@ -18,7 +18,8 @@ from test_embed import open_embedded, wait_msg  # noqa: E402
 
 core = load_core()
 load_package()
-UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+h3_ui = importlib.import_module(PKG + ".h3_ui")
+UI = h3_ui.H3PromptBuilderUI
 SHAPES = core.SHAPES
 LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
 ODD = "It costs $& and $1, {line} or {lang}"  # nothing here may be read as a pattern
@@ -159,7 +160,7 @@ def setup_js(t):
         if((mount&&{t}%3!=2&&CAMK.includes(k))||(coverage&&{t}%4!=1&&k==='composition'))own.delete(id);
         if({json.dumps(look_led(t))}&&(lookKey(id)||id==='nomus'))own.delete(id)}}
       if({t}%4==0){{$('s2_composition').value={json.dumps(HAND)};own.add('s2_composition')}}
-      applyPresets(); paintSegs(); showShot();
+      applyPresets(true); paintSegs(); showShot();  // (true: as a click on the look, which also replaces what the shuffle above drew from its pool)
       render(); }})()"""
 
 
@@ -403,12 +404,16 @@ def test_look_dice_match_the_node(page, base):
                 for k, x in picks.items():
                     got[k].add(x)
                     assert not pools.get(k) or x in [p or "(none)" for p in pools[k]], (t, k, x, pools[k])
-        # the editor's own draws: Preview a run stays in the same pools and writes the one value of a fixed field
+        # the editor's own draws: Preview a run stays in the same pools and leaves a fixed field as it is, like the node
+        was = dict(zip(vary, fr.evaluate(f"{json.dumps(vary)}.map(v)")))
+        kw = h3_ui.state_to_kwargs(state, c, 2)[3]  # what the node hands its prompt builder
+        for k in vary:  # a fixed field goes in as the state holds it; every other one as "(random)"
+            assert kw[h3_ui.map_id(k)] == (state["vals"][k] if k in fixed else core.RANDOM), (t, k, kw[h3_ui.map_id(k)])
         for _ in range(25):
             fr.evaluate("shuffleCore()")
             now = fr.evaluate(f"{json.dumps(vary)}.map(v)")
             for k, x in zip(vary, now):
-                assert not pools.get(k) or x in pools[k], (t, k, x, pools[k])
+                assert x == was[k] if k in fixed else not pools.get(k) or x in pools[k], (t, k, x, was[k], pools.get(k))
                 if k in got:
                     got[k].add("ed:" + x)
         for k in drawn:

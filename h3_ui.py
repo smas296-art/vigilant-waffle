@@ -183,9 +183,12 @@ def state_to_kwargs(state, c, wording=1):
         key = map_id(k)
         if key and key not in RESERVED:
             kw[key] = convert(key, v)
+    # wording 2: a field the look leaves one value for is not drawn. It keeps the value saved here, which is what the
+    # editor's preview shows, instead of becoming a random field.
+    look = core.look_of(c, kw.get("look")) if wording >= 2 and kw.get("lookDice", True) is not False else None
     for k in vary:
         key = map_id(k) if isinstance(k, str) else None
-        if key in randomizable:
+        if key in randomizable and not (look and core.look_fixed(look, key, c)):
             kw[key] = core.RANDOM
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
     shots = min(max(int(num(u.get("shots"), 1)), 1), max_shots)

@@ -119,6 +119,13 @@ def test_huge_and_odd_socket_values():
                 out = run(st(wording=wording), **{side: bad})
                 assert out[k] == own, (side, bad, out[k])
                 assert [n for n in notes(out) if "input" in n] == [f"The {side} input isn't a number, so it is ignored."], (side, bad, out[6])
+    # far below zero: the smallest size, as for any number below 32 (a huge negative whole number once raised OverflowError)
+    for wording in (2, None):
+        for side, k in (("width", 4), ("height", 5)):
+            for low in (-10 ** 400, -1e308, -100000, -1, 0, 15, 16, 47):
+                out = run(st(wording=wording), **{side: low})
+                assert out[k] == 32 and out[9 - k] == (768, 1344)[k - 4], (side, low, out[4:6])
+    assert core.socket_side(-10 ** 400, "width", []) == 32 and core.socket_side(48, "width", []) == 64
     # both sides bad: one note each, and no "size comes from"
     out = run(st(), width=float("nan"), height="tall")
     assert [n for n in notes(out) if "input" in n] == ["The width input isn't a number, so it is ignored.",
@@ -585,25 +592,56 @@ def assert_eq(a, b):
     assert a == b, (a, b)
 
 
-def test_single_value_pool_is_fixed_and_uncounted():
-    # Conversation has one style: a style marked to vary is that style, whatever the field held, and is no pick
+def test_single_value_pool_is_left_as_saved():
+    """A look that leaves one value for a field does not draw it: the field keeps what the state holds (what the user set, and
+    what the editor's preview shows), spends no draw and is no pick."""
     s = look_state("Conversation", ("s1_style", "s1_lighting"), s1_style="anime")
-    only = look_state("Conversation", ("s1_lighting",), s1_style="cinematic live-action")
+    only = look_state("Conversation", ("s1_lighting",), s1_style="anime")
     for step in (False, True):
         for n in range(60):
             out = run_at(s, n, step)
-            assert out[0].startswith("integrated_multimodal_description: [Shot 1] Cinematic live-action. "), out[0]
+            assert out[0].startswith("integrated_multimodal_description: [Shot 1] Anime. "), out[0]
             assert set(picked(out)) == {"s1_lighting"}, out[3]
             # no random draw is spent on it: the fields after it draw exactly as if it had not been marked
             assert out == run_at(only, n, step), (step, n)
     assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 2"
-    # only fixed fields vary: nothing is random
-    s = look_state("Conversation", ("s1_style", "s1_atmosphere", "snd_ambient"), s1_style="anime", s1_atmosphere="with falling leaves",
-                   snd_ambient="steady rain")
-    out = run_at(s, 5)
-    assert out[3] == "(nothing set to random)", out[3]
-    assert "Cinematic live-action." in out[0] and "falling leaves" not in out[0] and "overall_soundscape: Quiet room tone." in out[0], out[0]
-    assert run_at(s, 5, True)[3] == "combination 1 of 1 (seed has wrapped around)", run_at(s, 5, True)[3]
+    # only fixed fields vary: nothing is random, and every field is as saved
+    vals = dict(s1_style="anime", s1_atmosphere="with falling leaves", snd_ambient="steady rain")
+    s = look_state("Conversation", ("s1_style", "s1_atmosphere", "snd_ambient"), **vals)
+    for step in (False, True):
+        out = run_at(s, 5, step)
+        assert out[3] == ("combination 1 of 1 (seed has wrapped around)" if step else "(nothing set to random)"), out[3]
+        assert out[0] == run_at(look_state("Conversation", (), **vals), 5)[0], out[0]
+        assert "Anime." in out[0] and "falling leaves" in out[0] and "overall_soundscape: Steady rain." in out[0], out[0]
+    # a field the state does not hold keeps the node's default, as when it is not marked
+    assert run_at(look_state("Conversation", ("s1_style",)), 3)[0] == run_at(look_state("Conversation", ()), 3)[0]
+    # the helper both the node and the tests use
+    c = core.cfg()
+    look = core.look_of(c, "Conversation")
+    assert core.look_fixed(look, "s1_style", c) and core.look_fixed(look, "s3_atmosphere", c) and core.look_fixed(look, "snd_ambient", c)
+    assert not core.look_fixed(look, "s1_lighting", c) and not core.look_fixed(look, "s1_weather", c)
+    assert not core.look_fixed(look, "mus_tempo", c) and not core.look_fixed(None, "s1_style", c)
+
+
+def test_zero_weight_options_are_not_in_a_pool():
+    """Weight 0 means "never drawn". A look's pool is what a run can really draw, so an option of weight 0 is no part of it
+    (unless every option the look names has weight 0: then all of them, as for any list). A pool that is left with one
+    value is not drawn: the field stays as saved and is no pick, in both pick modes."""
+    def weigh(c):
+        c["fields"]["lighting"] = {x: (1 if x == CANDLE else 0) for x in c["fields"]["lighting"]}
+
+    def check():
+        c = core.cfg()
+        pairs = core.pairs_of(c["fields"]["lighting"])
+        assert [p[0] for p in core.look_pool(core.look_of(c, "Warm drama"), "s1_lighting", pairs)] == [CANDLE]
+        assert {p[0] for p in core.look_pool(core.look_of(c, "Conversation"), "s1_lighting", pairs)} == {OVERCAST, GOLD}  # both 0: both
+        s = look_state(vary=("s1_lighting", "s1_weather"), s1_lighting=GOLD)
+        for step in (False, True):
+            for n in range(30):
+                out = run_at(s, n, step)
+                assert set(picked(out)) == {"s1_weather"} and "golden-hour" in out[0] and "candlelight" not in out[0], (step, out[3], out[0])
+        assert run_at(s, 0, True)[3].split("\n")[0] == "combination 1 of 8"
+    with_cfg(weigh, check)
 
 
 def test_look_dice_off_draws_from_all():
