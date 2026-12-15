@@ -87,6 +87,7 @@ TYPED_RE = re.compile(r"^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_
 # the old size dropdown (core.ASPECTS labels) -> the editor's shape. The old square is above the pixel budget, so it
 # becomes a custom 1024x1024 (never a silent change of size); any other label was read as a custom size and still is.
 OLD_ASPECT = {a: "custom" if a.startswith("1:1") else a.split(" ")[0] for a in core.ASPECTS if a != "custom"}
+CAST_DICE_RE = re.compile(r"subj([1-9][0-9]*)_([a-z]+)")
 SIZE_FIELDS = ("shape", "tier", "draft", "refsize")  # text fields of the size card
 
 
@@ -190,10 +191,19 @@ def state_to_kwargs(state, c, wording=1):
     # wording 2: a field the look leaves one value for is not drawn. It keeps the value saved here, which is what the
     # editor's preview shows, instead of becoming a random field.
     look = core.look_of(c, kw.get("look")) if wording >= 2 and kw.get("lookDice", True) is not False else None
+    cast_vary = []
     for k in vary:
         key = map_id(k) if isinstance(k, str) else None
         if key in randomizable and not (look and core.look_fixed(look, key, c)):
             kw[key] = core.RANDOM
+        # wording 2: the cast's own dice (subj{j}_age ... _marks) of a subject who has an identity. The field keeps its saved
+        # value here, and build() is told that it is marked: one that is then not drawn stays as the editor shows it.
+        m = CAST_DICE_RE.fullmatch(k) if wording >= 2 and isinstance(k, str) else None
+        who = vals.get(f"subj{m.group(1)}_identity") if m and m.group(2) in core.CAST_ATTRS else None
+        if isinstance(who, str) and who and k not in cast_vary:
+            cast_vary.append(k)
+    if cast_vary:
+        kw["cast_vary"] = cast_vary
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
     shots = min(max(int(num(u.get("shots"), 1)), 1), max_shots)
     frames = int(num(u.get("len"), 124))

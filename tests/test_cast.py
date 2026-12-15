@@ -597,12 +597,220 @@ def test_values_that_are_not_text_take_the_default():
     assert "extras_pic" not in ui.upgrade_vals({"extras_pic": 1})
 
 
-def test_cast_fields_are_not_drawn_yet():
-    # (the dice for them come later: marked to vary, they keep their value and count for nothing)
-    s = st(**person(1, age="elderly"))
-    s["vary"] = ["subj1_age", "subj1_hair", "extras_who"]
-    out = run(s)
-    assert out[3] == "(nothing set to random)" and "An elderly woman walks" in out[0], out[3]
+DICE = ("age", "build", "hair", "mood", "palette", "marks")
+
+
+def run_at(s, seed=0, step=False):
+    return Node().run(json.dumps(s), seed, core.PICK_MODES[1 if step else 0], core.CHECKS[0])
+
+
+def picks_of(out):
+    """random_picks as {field: value} in the order listed, without the "combination x of N" line"""
+    return dict(x.split(" = ", 1) for x in out[3].split("\n") if " = " in x)
+
+
+def total_of(out):
+    m = re.match(r"combination [0-9,]+ of ([0-9,]+)", out[3])
+    return int(m.group(1).replace(",", ""))
+
+
+def varying(s, *ids):
+    s["vary"] = list(ids)
+    return s
+
+
+def test_cast_dice_draw_from_cast_lists():
+    assert core.CAST_ATTRS == DICE
+    cast = core.cfg()["cast"]
+    ids = ["subj1_" + a for a in DICE]
+    s = varying(st(**person(1, age="elderly", attire=COAT)), "s1_weather", *reversed(ids))
+    got = {a: set() for a in DICE}
+    for seed in range(400):
+        out = run_at(s, seed)
+        p = picks_of(out)
+        assert list(p) == ids + ["s1_weather"], list(p)  # a subject's own fields first, in the order of CAST_ATTRS
+        for a in DICE:
+            x = p["subj1_" + a]
+            assert x in [o or "(none)" for o in cast[a]], (a, x)
+            got[a].add(x)
+        # the prompt is the one of a state that holds what was drawn
+        fixed = st(**join(person(1, attire=COAT), {k: "" if x == "(none)" else x for k, x in p.items() if k in ids},
+                          {"s1_weather": "" if p["s1_weather"] == "(none)" else p["s1_weather"]}))
+        assert out[0] == run_at(fixed, seed)[0], (seed, p)
+        assert out == run_at(s, seed)  # the same seed, the same run
+    for a in DICE:
+        assert got[a] == {o or "(none)" for o in cast[a]}, (a, got[a])
+    # what the plan leaves without dice: marked to vary, it keeps its value and is no pick
+    two = join(person(1, accent="British", position="on the left"), person(2, identity=M), {"extras_who": "a few passers-by", "s1_l1_who": "1", "s1_l1_text": "Hello."})
+    s = varying(st(relation="old friends", formation="side by side", **two), "subj1_accent", "subj1_position", "extras_who", "extras_doing", "relation", "formation")
+    for step in (False, True):
+        out = run_at(s, 5, step)
+        assert out[3] == ("combination 1 of 1 (seed has wrapped around)" if step else "(nothing set to random)"), out[3]
+        assert out[0] == run_at(dict(s, vary=[]), 5, step)[0] and "British accent" in out[0] and "as old friends" in out[0]
+    # the earlier wording has no such fields: nothing is drawn, nothing changes
+    old = varying(st(wording=None, **person(1, age="elderly")), *ids)
+    assert run_at(old, 3)[3] == "(nothing set to random)" and run_at(old, 3)[0] == run_at(dict(old, vary=[]), 3)[0]
+    # an options file without "cast" (an older file): the built-in lists are drawn from
+    s = varying(st(), "subj1_hair")
+    seen = with_cfg(lambda c: c.pop("cast"), lambda: {picks_of(run_at(s, seed))["subj1_hair"] for seed in range(200)})
+    assert seen == {o or "(none)" for o in core.CAST["hair"]}, seen
+
+
+def test_cast_dice_skip_non_humans():
+    ids = ["subj1_" + a for a in DICE]
+    for step in (False, True):
+        nothing = "combination 1 of 1" if step else "(nothing set to random)"
+        # an animal: the fields are a person's
+        s = varying(st(**person(1, identity=DOG, age="elderly", hair="grey hair")), *ids)
+        out = run_at(s, 0, step)
+        assert out[3] == nothing and out[0] == run_at(dict(s, vary=[]), 0, step)[0] and "elderly" not in out[0], out[3]
+        # a slot nobody is in
+        s = varying(st(**person(2, age="elderly")), "subj2_age", "subj2_hair", "subj3_mood")
+        out = run_at(s, 0, step)
+        assert out[3] == nothing and out[0] == run_at(dict(s, vary=[]), 0, step)[0], out[3]
+        # ... also when its identity is marked too (the node then draws someone, as it always did, and nothing more)
+        s = varying(st(), "subj2_identity", "subj2_age")
+        assert list(picks_of(run_at(s, 1, step))) == ["subj2_identity"], run_at(s, 1, step)[3]
+        # someone who is in an input picture: build, marks and colours are never written for them, so they are not drawn
+        # (their saved values stay); age and hair can tell two people apart and the mood is always written, so they are
+        s = varying(st("i2va", **person(1, build="slim", marks="freckles", palette="dark tones")), *ids)
+        out = run_at(s, 2, step)
+        assert list(picks_of(out)) == ["subj1_age", "subj1_hair", "subj1_mood"], out[3]
+        if step:
+            assert total_of(out) == 7 * 9 * 7, out[3]
+        # the same person described in words, and a second person who is new to the picture: all six
+        for s in (varying(st("t2va"), *ids), varying(st("i2va", **person(2, identity=M)), *[k.replace("1", "2") for k in ids]),
+                  varying(st("ref2va", **person(1, source="Picture 1")), *ids)):
+            assert len(picks_of(run_at(s, 2, step))) == 6, run_at(s, 2, step)[3]
+        # ... and tied to the picture by their source
+        s = varying(st("i2va", **person(2, identity=M, source="Picture 1")), "subj2_build", "subj2_marks", "subj2_palette", "subj2_mood")
+        assert list(picks_of(run_at(s, 2, step))) == ["subj2_mood"], run_at(s, 2, step)[3]
+    # an identity that varies across types: a person gets a draw, anyone else gets nothing, whatever the field held
+    s = varying(st(**person(1, age="elderly")), "subj1_identity", "subj1_age")
+    kinds = set()
+    for seed in range(300):
+        out = run_at(s, seed)
+        p = picks_of(out)
+        assert list(p) == ["subj1_identity", "subj1_age"]
+        human = any(o == p["subj1_identity"] for o in core.opts_of(core.cfg()["subjects"]["identity"]["human"]))
+        kinds.add((human, p["subj1_age"] != "(none)"))
+    assert kinds == {(True, True), (True, False), (False, False)}, kinds
+
+
+def test_step_through_counts_cast_fields():
+    c = core.cfg()
+    weather = len([o for o in core.opts_of(c["fields"]["weather"]) if o != core.AS_PIC])
+    s = varying(st(), "subj1_age", "subj1_mood", "s1_weather")
+    total = total_of(run_at(s, 0, True))
+    assert total == 7 * 7 * weather, total
+    seen = set()
+    for seed in range(total):
+        out = run_at(s, seed, True)
+        seen.add(tuple(picks_of(out).values()))
+        assert out[3].startswith(f"combination {seed + 1:,} of {total:,}\nsubj1_age = "), out[3]
+    assert len(seen) == total
+    assert picks_of(run_at(s, 1, True))["s1_weather"] != picks_of(run_at(s, 0, True))["s1_weather"]  # the last field changes fastest
+    assert [picks_of(run_at(s, weather * k, True))["subj1_age"] for k in range(3)] == ["(none)", "teenage", "twenty-something"]
+    # the identity varies across types: each person with each age once, anyone else once
+    ident = c["subjects"]["identity"]
+    people = len(core.opts_of(ident["human"]))
+    others = sum(len(core.opts_of(o)) for k, o in ident.items() if k != "human")
+    s = varying(st(**person(1, age="elderly")), "subj1_identity", "subj1_age", "subj1_marks")
+    total = total_of(run_at(s, 0, True))
+    assert total == people * 7 * 6 + others, (total, people, others)
+    seen = [tuple(picks_of(run_at(s, seed, True)).values()) for seed in range(total)]
+    assert len(set(seen)) == total
+    assert sum(1 for x in seen if x[1:] == ("(none)", "(none)")) == people + others
+    # with a look on: the cast fields are no part of a look, so they are counted in full beside the look's pools
+    s = varying(st(look="Warm drama"), "subj1_build", "s1_lighting")
+    assert total_of(run_at(s, 0, True)) == 7 * 2, run_at(s, 0, True)[3]
+
+
+def test_weights_apply():
+    def weighted(c):
+        c["cast"]["age"] = {"teenage": 3, "": 0, "elderly": 1, "ancient": 0}
+        c["cast"]["build"] = {"": 0, "slim": 1}  # one option: nothing to draw
+        c["cast"]["hair"] = ["grey hair"]  # a list without "": nothing picked is still the first option
+        c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: all of them, as for any list
+    s = varying(st(**person(1, build="stocky")), "subj1_age", "subj1_build", "subj1_hair", "subj1_mood")
+
+    def go():
+        assert core.cast_pool(core.cfg(), "age") == [("", 0.0), ("teenage", 3.0), ("elderly", 1.0), ("ancient", 0.0)]
+        assert core.cast_pool(core.cfg(), "hair") == [("", 1.0), ("grey hair", 1.0)]
+        n = {}
+        for seed in range(600):
+            out = run_at(s, seed)
+            p = picks_of(out)
+            assert list(p) == ["subj1_age", "subj1_hair", "subj1_mood"], out[3]  # the build is not drawn and is no pick
+            assert "A stocky " in out[0] or " stocky woman" in out[0], out[0]  # ... and keeps its value
+            for k, x in p.items():
+                n[k, x] = n.get((k, x), 0) + 1
+        assert {x for k, x in n if k == "subj1_age"} == {"teenage", "elderly"}, n
+        assert 2.2 < n["subj1_age", "teenage"] / n["subj1_age", "elderly"] < 4.2, n
+        assert {x for k, x in n if k == "subj1_hair"} == {"(none)", "grey hair"} and {x for k, x in n if k == "subj1_mood"} == {"(none)", "calm"}, n
+        # step-through leaves out what has weight 0: 2 ages * 2 hairs * 2 moods
+        assert total_of(run_at(s, 0, True)) == 8, run_at(s, 0, True)[3]
+        steps = [tuple(picks_of(run_at(s, k, True)).values()) for k in range(8)]
+        assert steps[:3] == [("teenage", "(none)", "(none)"), ("elderly", "(none)", "(none)"), ("teenage", "grey hair", "(none)")], steps
+        assert len(set(steps)) == 8
+    with_cfg(weighted, go)
+
+
+def old_dice_states():
+    """Two wording-2 setups whose dice are all fields the node drew before the cast got dice of its own. They hold cast
+    values (age, hair, mood, build) that are not marked."""
+    a = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 2},
+         "vals": {"subj1_identity": W, "subj1_age": "elderly", "subj1_hair": "grey hair", "subj2_identity": DOG, "s1_subj1_action": WALKS, "s1_subj2_action": WALKS,
+                  "s2_subj1_action": WALKS, "look": "Warm drama"},
+         "vary": ["subj1_identity", "subj1_attire", "subj1_state", "subj2_prop", "subj3_attire", "s1_weather", "s1_lighting", "s2_motion", "s1_subj2_action",
+                  "snd_ambient", "mus_tempo", "s2_setting"]}
+    b = {"v": 1, "wording": 2, "ui": {"mode": "i2va", "len": 124, "lenMode": "preset", "shots": 1},
+         "vals": {"subj1_identity": M, "subj1_mood": "tired", "subj2_identity": W, "subj2_source": "Picture 1", "subj2_build": "slim", "s1_subj1_action": WALKS,
+                  "s1_subj2_action": WALKS, "extras_who": "a few passers-by", "relation": "old friends"},
+         "vary": ["subj1_appearance", "subj1_attire", "subj1_state", "subj1_prop", "subj2_identity", "subj2_appearance", "subj2_attire", "subj2_state", "subj2_prop",
+                  "subj3_identity", "s1_time_of_day", "s1_atmosphere", "mus_instrumentation", "snd_action_sfx", "s1_subj1_action"]}
+    return [a, b]
+
+
+# sha256 over [prompt, random_picks] of old_dice_states() for OLD_SEEDS, random then step-through, taken from the code as it
+# was before the cast's dice (commit 0800c64). Never re-record: a change here means an old setup draws differently.
+OLD_SEEDS = (0, 1, 2, 3, 7, 11, 42, 1000, 99991, 2 ** 31)
+OLD_DRAWS = "851f6723fc8554cb373b9e99681b0e2fc07be10d0f3bfb6c1280f03e8dff417a"
+
+
+def test_old_dice_of_the_new_wording_draw_as_before():
+    import hashlib
+    outs = []
+    for s in old_dice_states():
+        for step in (False, True):
+            for seed in OLD_SEEDS:
+                o = run_at(s, seed, step)
+                outs.append([o[0], o[3]])
+    # a few in words, so that a failure says what moved
+    assert outs[0][1].split("\n")[:3] == ["subj1_identity = steam train", "subj1_attire = with warm light inside", "subj1_state = idling quietly"], outs[0][1]
+    assert outs[10][1].split("\n")[0] == "combination 1 of 60,092,928", outs[10][1]
+    assert outs[20][1].split("\n")[4:6] == ["subj2_identity = whale", "subj2_appearance = scruffy"], outs[20][1]
+    assert outs[30][1].split("\n")[0] == "combination 1 of 22,889,422,402,560", outs[30][1]
+    assert hashlib.sha256(json.dumps(outs).encode()).hexdigest() == OLD_DRAWS
+    # the unmarked cast values are still in the prompt, untouched by the draws beside them
+    assert "tired mood" in outs[20][0], outs[20][0]
+
+
+def test_old_vary_lists_draw_as_before():
+    """The recorded old setups that vary something: read under the new wording they make the very same picks."""
+    import os
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "baseline_redesign.json"), encoding="utf-8") as f:
+        base = json.load(f)
+    n = 0
+    for key in ("ui_cases", "editor_cases"):
+        for case in base[key]:
+            s = case["state"]
+            if not (isinstance(s, dict) and s.get("vary") and isinstance(case["out"], list)):
+                continue
+            out = Node().run(json.dumps(dict(s, wording=2)), case["seed"], case["pick_mode"], case["check_level"], length=case["length"])
+            assert out[3] == case["out"][3], (key, case["seed"], out[3], case["out"][3])
+            n += " = " in out[3]
+    assert n >= 30, n
 
 
 if __name__ == "__main__":

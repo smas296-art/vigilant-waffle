@@ -776,6 +776,205 @@ def test_look_dice_match_the_node(page, base):
     assert seen["the switch off"] == 2 and seen["a field the look fixes"] >= 3 and seen["a pool of two or more"] >= 5, seen
 
 
+DOG, CAR = "animal" + SEP + "stray dog", "object/vehicle" + SEP + "vintage car"
+WALKS, WAITS = "locomotion" + SEP + "walks slowly forward", "stillness" + SEP + "waits patiently"
+DICE = core.CAST_ATTRS
+ALL6 = lambda j: [f"subj{j}_{a}" for a in DICE]  # noqa: E731
+
+
+def dice_state(mode="t2va", shots=1, vary=(), **vals):
+    base = {"subj1_identity": WM, "s1_subj1_action": WALKS, "s1_subj2_action": WAITS, "s1_subj3_action": WALKS, "s2_subj1_action": WAITS}
+    base.update(vals)
+    return {"v": 1, "wording": 2, "ui": {"mode": mode, "len": 243, "lenMode": "preset", "shots": shots}, "vals": base, "vary": sorted(vary)}
+
+
+def weighted_cast(c):
+    c["cast"]["age"] = {"teenage": 3, "": 0, "elderly": 1, "ancient": 0}  # weights, and options that are never drawn
+    c["cast"]["build"] = {"": 0, "slim": 1}  # one option: nothing to draw
+    c["cast"]["hair"] = ["grey hair"]  # a list without "": nothing picked is still the first option
+    c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: all of them
+    c["cast"]["marks"] = [""]  # nothing at all
+
+
+# (what it is about, options-file change or None, state, the cast fields the node must list as picks)
+DICE_SETUPS = [
+    ("a person, an animal and an empty slot",
+     None, dice_state(subj2_identity=DOG, subj2_age="elderly", subj3_age="teenage", vary=ALL6(1) + ALL6(2) + ALL6(3) + ["s1_weather", "subj1_attire", "subj2_prop"]),
+     ALL6(1)),
+    ("people tied to the input picture and one who is new to it",
+     None, dice_state("i2va", subj1_identity=MN, subj1_build="slim", subj2_identity=WM, subj2_source="Picture 1", subj2_marks="freckles", subj3_identity=CH,
+                      vary=ALL6(1) + ALL6(2) + ALL6(3) + ["subj2_attire", "s1_time_of_day"]),
+     ["subj1_age", "subj1_hair", "subj1_mood", "subj2_age", "subj2_hair", "subj2_mood"] + ALL6(3)),
+    ("a look on, Shuffle stays within the look",
+     None, dice_state(shots=2, look="Warm drama", subj1_mood="tired",
+                      vary=["s1_lighting", "s1_style", "s2_lighting", "mus_tempo", "snd_ambient", "subj1_mood", "subj1_palette", "s2_weather"]),
+     ["subj1_mood", "subj1_palette"]),
+    ("the same look with the switch off",
+     None, dice_state(look="Warm drama", lookDice=False, vary=["s1_lighting", "s1_style", "mus_tempo", "subj1_hair", "subj1_marks"]),
+     ["subj1_hair", "subj1_marks"]),
+    ("an identity that varies across every type",
+     None, dice_state(subj1_age="elderly", vary=["subj1_identity", "subj1_age", "subj1_marks", "subj1_state"]),
+     ["subj1_age", "subj1_marks"]),
+    ("identities that vary within a type: people stay people, an animal stays one",
+     None, dice_state(subj2_identity=MN, subj2_attire=COAT, subj3_identity=DOG, subj3_appearance="animal" + SEP + "scruffy",
+                      vary=["subj2_identity", "subj2_build", "subj2_hair", "subj3_identity", "subj3_age", "subj3_mood"]),
+     ["subj2_build", "subj2_hair"]),
+    ("weights, weight 0, a field with one option, a list with nothing",
+     weighted_cast, dice_state(subj1_build="slim", subj1_marks="", subj2_identity=MN, vary=ALL6(1) + ["subj2_age", "subj2_build", "s1_weather"]),
+     ["subj1_age", "subj1_hair", "subj1_mood", "subj1_palette", "subj2_age"]),
+    ("extras, a relation, a formation that places people, an accent, a position: none of them has dice",
+     None, dice_state(subj2_identity=WM, subj1_accent="British", subj1_position="in the foreground", extras_who="a few passers-by", relation="old friends",
+                      formation="side by side", s1_l1_who="1", s1_l1_text="Hello there.",
+                      vary=["extras_who", "extras_doing", "relation", "formation", "subj1_accent", "subj1_position", "subj2_position", "subj1_hair",
+                            "subj2_hair", "subj2_age", "subj1_identity"]),
+     ["subj1_hair", "subj2_hair", "subj2_age"]),
+    ("first + last: one person in each picture",
+     None, dice_state("fl2va", subj2_identity=MN, subj2_source="Picture 2", subj2_palette="dark tones", subj3_identity=CH, subj3_source="Picture 3",
+                      vary=ALL6(1) + ALL6(2) + ALL6(3)),
+     ["subj1_age", "subj1_hair", "subj1_mood", "subj2_age", "subj2_hair", "subj2_mood"] + ALL6(3)),
+    ("Full reference: a source is no input picture of the scene",
+     None, dice_state("ref2va", subj1_source="Picture 1", pic1_role="subject definition", subj2_identity=CAR, vary=ALL6(1) + ALL6(2) + ["subj2_appearance"]),
+     ALL6(1)),
+    ("three shots, someone who is not in the second, two of a kind told apart by what is drawn",
+     None, dice_state("i2va", shots=3, subj2_identity=WM, subj2_source="Picture 1", s2_subj1_here=False, s3_subj1_action=WALKS, s3_subj2_action=WAITS,
+                      vary=["subj1_age", "subj1_hair", "subj2_age", "subj2_hair", "subj2_build", "s2_subj1_action", "s3_motion"]),
+     ["subj1_age", "subj1_hair", "subj2_age", "subj2_hair"]),
+    ("an options file from before the cast lists",
+     lambda c: c.pop("cast"), dice_state(subj2_identity=CH, vary=["subj1_age", "subj2_mood", "subj2_marks", "subj1_prop"]),
+     ["subj1_age", "subj2_mood", "subj2_marks"]),
+]
+
+
+def node_with(change, state, seed=0, step=False):
+    real = core.cfg
+
+    def fake():
+        c = real()
+        if change:
+            change(c)
+        return c
+    core.cfg = fake
+    try:
+        return UI().run(json.dumps(state), seed, core.PICK_MODES[1 if step else 0], core.CHECKS[0])
+    finally:
+        core.cfg = real
+
+
+def test_cast_dice_match_the_node(page, base):
+    """The cast's own dice (age, build, hair, mood, colours, marks): the editor and the node draw each field from the same
+    options, in the same order, with the same weights; count the same fields as varying; count the same combinations; and
+    step through them in the same order. A drawn run's preview is the node's prompt for the same picks."""
+    seen = {}
+    for q, (what, change, state, want) in enumerate(DICE_SETUPS):
+        c = core.cfg()
+        if change:
+            change(c)
+        frame, fr = open_embedded(page, base, {"state": state, "embeddings": [], "config": c})
+        mode = state["ui"]["mode"]
+        cast_ids = [k for k in state["vary"] if re.fullmatch(r"subj\d_(%s)" % "|".join(DICE), k)]
+        # what the editor says: the picks it counts, the combinations, and each cast field's pool with its weights
+        mine = fr.evaluate("[...locks].filter(id=>drawn(id)&&!lookFixed(id)).sort()")
+        info, total = fr.evaluate("$('lockInfo').textContent"), fr.evaluate("String(comboSpace().total)")
+        assert sorted(k for k in mine if k in cast_ids) == sorted(want), (what, mine, want)
+        pools = fr.evaluate("""ids=>Object.fromEntries(ids.map(id=>{const m=id.match(/^subj(\\d+)_(.+)$/);
+          return[id,castDice(m[1],m[2])?drawable($(id)).map(o=>[o.value,+o.dataset.w]):null]}))""", cast_ids)
+        assert info == f"{len(mine)} vary per run", (what, info, mine)
+        assert fr.evaluate("$('comboInfo').textContent") == f" · {int(total):,} combination" + ("s" if int(total) > 1 else ""), (what, fr.evaluate("$('comboInfo').textContent"), total)
+        # the dice in sight are the ones that do something now; a useless mark stays in sight so that it can be taken off
+        useful = fr.evaluate("ids=>ids.filter(diceUseful)", cast_ids)
+        assert set(useful) <= set(want), (what, useful, want)
+        frame.locator("#bSave").click()
+        saved = wait_msg(page, "h3pb:save")["state"]
+        assert saved["summary"].endswith(f" · {len(mine)} vary"), saved["summary"]
+        assert [k for k in saved["vary"] if k in cast_ids] == cast_ids, (what, saved["vary"])
+        # the node's pools: the same options in the same order with the same weights
+        for k in cast_ids:
+            j, a = int(k[4]), k.split("_", 1)[1]
+            pairs = core.cast_pool(c, a)
+            pairs = [p for p in pairs if p[1] > 0] or pairs
+            theirs = [[o, w] for o, w in pairs] if k in want else None
+            assert pools[k] == theirs, (what, k, pools[k], theirs)
+        # the node: the same picks and the same number of combinations, each pick inside the pool
+        got = {k: set() for k in want}
+        fixed_text = node_with(change, dict(saved, vary=[]))[0]
+        for step in (False, True):
+            for seed in range(30):
+                out = node_with(change, saved, seed, step)
+                lines = out[3].split("\n")
+                if step:
+                    m = PICK_RE.match(lines.pop(0))
+                    assert m and m.group(2).replace(",", "") == total, (what, out[3].split("\n")[0], total)
+                picks = dict(x.split(" = ", 1) for x in lines if " = " in x)
+                assert sorted(picks) == mine, (what, sorted(picks), mine)
+                for k in want:
+                    assert picks[k] in [o or "(none)" for o, _ in pools[k]], (what, k, picks[k], pools[k])
+                    got[k].add(picks[k])
+        # stepping through: the editor's combination i is the node's seed i, word for word
+        n = int(total)
+        for i in sorted(set(list(range(min(n, 20))) + [n - 1, n // 2, n // 3, (n * 5) // 7])):
+            plain = fr.evaluate("i=>{comboSpace().decode(BigInt(i));return composePlaced().plain}", str(i))
+            out = node_with(change, saved, i, True)
+            if plain != out[0]:
+                print(f"STEP MISMATCH {what} #{i}:")
+                print("\n".join(difflib.unified_diff(plain.split("\n"), out[0].split("\n"), "builder", "node", lineterm="", n=0)))
+            assert plain == out[0], (what, i)
+            fr.evaluate("st=>{restoring=true;setState({ui:st.ui,vals:st.vals,locks:st.vary,own:st.own,held:st.held},true);restoring=false}", saved)
+        assert fr.evaluate("last.plain") == fixed_text, what
+        # a random run as Batch makes it (shuffleCore, then the prompt without render()): the preview is the node's prompt
+        # for the very same picks; what is not drawn keeps its value; every drawn value is inside the pool
+        was = fr.evaluate("ids=>ids.map(v)", cast_ids)
+        for _ in range(25):
+            plain, drawn_state = fr.evaluate("(()=>{shuffleCore();const r=composePlaced();return[r.plain,stateForSave()]})()")
+            assert plain == node_with(change, dict(drawn_state, vary=[]))[0], (what, drawn_state["vals"])
+            human = {j: str(drawn_state["vals"][f"subj{j}_identity"]).startswith("human" + SEP) for j in (1, 2, 3)}
+            for k, x0 in zip(cast_ids, was):
+                x = drawn_state["vals"][k]
+                if k not in want:
+                    assert x == x0, (what, k, x, x0)
+                elif not human[int(k[4])]:
+                    assert x == "", (what, k, x)
+                else:
+                    assert x in [o for o, _ in pools[k]], (what, k, x)
+                    got[k].add("ed:" + (x or "(none)"))
+        for k in want:  # both sides reach every value of the pool that weighs something, and nothing else
+            reach = {o or "(none)" for o, w in pools[k] if w > 0 or all(w2 <= 0 for _, w2 in pools[k])}
+            ed = {x[3:] for x in got[k] if x.startswith("ed:")}
+            node = {x for x in got[k] if not x.startswith("ed:")}
+            assert node - {"(none)"} <= reach | {"(none)"} and ed <= reach | {"(none)"}, (what, k, got[k], reach)
+            if len(reach) <= 4:
+                assert ed >= reach and node >= reach, (what, k, got[k], reach)
+        # "Vary all" marks what a run can draw and nothing else: the count is the node's, and every mark is a useful one
+        fr.evaluate("st=>{restoring=true;setState({ui:st.ui,vals:st.vals,locks:st.vary,own:st.own,held:st.held},true);restoring=false}", saved)
+        frame.locator("#varyAll").click()
+        marks = fr.evaluate("[...locks].sort()")
+        n_all = len(marks)
+        assert fr.evaluate("$('lockInfo').textContent") == f"{n_all} vary per run" and fr.evaluate("$('toast').textContent") == f"{n_all} fields vary per run"
+        assert fr.evaluate("ids=>ids.every(id=>diceUseful(id)&&!lookFixed(id))", marks), what
+        all_state = fr.evaluate("stateForSave()")
+        for step in (False, True):
+            out = node_with(change, all_state, 4, step)
+            assert sorted(x.split(" = ")[0] for x in out[3].split("\n") if " = " in x) == marks, (what, out[3], marks)
+        assert PICK_RE.match(node_with(change, all_state, 4, True)[3]).group(2).replace(",", "") == fr.evaluate("String(comboSpace().total)"), what
+        humans = [j for j in (1, 2, 3) if str(state["vals"].get(f"subj{j}_identity", "")).startswith("human" + SEP)]
+        for j in (1, 2, 3):
+            tied = pic_of(state["vals"], mode, j)
+            for a in DICE:
+                on = f"subj{j}_{a}" in marks
+                can = j in humans and not (tied and a in core.PIC_UNWRITTEN) and len([p for p in core.cast_pool(c, a) if p[1] > 0] or core.cast_pool(c, a)) > 1
+                assert on == can, (what, j, a, on, can)
+        for k, there in (("an animal", any(str(state["vals"].get(f"subj{j}_identity", "")).startswith("animal") for j in (1, 2, 3))),
+                         ("a person in a picture", any(pic_of(state["vals"], mode, j) for j in humans)),
+                         ("a look that holds the dice", bool(state["vals"].get("look")) and state["vals"].get("lookDice") is not False),
+                         ("an empty slot marked", any(not state["vals"].get(f"subj{k[4]}_identity") for k in cast_ids)),
+                         ("a marked field that is not drawn", len(want) < len(cast_ids)),
+                         ("its own options file", bool(change)), ("extras", bool(state["vals"].get("extras_who"))),
+                         ("a varying identity", any(k.endswith("_identity") for k in state["vary"])),
+                         ("more than a thousand combinations", n > 1000)):
+            seen[k] = seen.get(k, 0) + bool(there)
+    print("cast dice:", ", ".join(f"{k} {n}" for k, n in seen.items()))
+    assert len(DICE_SETUPS) >= 12 and all(n >= 1 for n in seen.values()), seen
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     with serve() as base, sync_playwright() as p:

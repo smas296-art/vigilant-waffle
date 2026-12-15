@@ -443,6 +443,9 @@ CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-a
                       "a teacher and student"],
         "formations": ["", "side by side", "facing each other", "seated around a table", "walking together", "standing in a line"]}
 CAST_FIELDS = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
+# the CAST_FIELDS that have dice (wording 2). The accent has none, nor have the extras, the relation, the formation or a position.
+CAST_ATTRS = ("age", "build", "hair", "mood", "palette", "marks")
+PIC_UNWRITTEN = ("build", "marks", "palette")  # never written for someone who is in an input picture, so never drawn for them
 HUMAN = "human"
 SHORT_ORDER = ("position", "attire", "hair", "appearance", "age")  # what may tell two of the same kind apart, in this order
 NUM_WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "nine"]
@@ -453,6 +456,41 @@ def cast_options(c, key):
     x = c.get("cast")
     x = x.get(key) if isinstance(x, dict) else None
     return [o for o in (x if isinstance(x, (list, dict)) else CAST[key]) if isinstance(o, str)]
+
+
+def cast_pairs(c, key):
+    """A list of "cast" as [(option, weight)]: every option of a list weighs 1, a table gives each its weight. The editor's
+    castPairs() is the same."""
+    x = c.get("cast")
+    x = x.get(key) if isinstance(x, dict) else None
+    if isinstance(x, dict):
+        return [(o, float(w) if isinstance(w, (int, float)) and not isinstance(w, bool) else 1.0) for o, w in x.items()]
+    return [(o, 1.0) for o in (x if isinstance(x, list) else CAST[key]) if isinstance(o, str)]
+
+
+def cast_pool(c, key):
+    """What the dice of a cast field draw from, as the editor's chip row lists it (castList): "" (nothing picked) first, with
+    the weight the file gives it or 1 when the file leaves it out, then the file's options in their order."""
+    pairs = cast_pairs(c, key)
+    none = next((p for p in pairs if p[0] == ""), ("", 1.0))
+    return [none] + [p for p in pairs if p[0] != ""]
+
+
+def human_id(ident):
+    return isinstance(ident, str) and ident.startswith(HUMAN + SEP)
+
+
+def pic_tied(kw, mode, j):
+    """The input picture subject j is already in (image modes only), or None: their source, or Picture 1 for subject 1
+    with no source, as before. The editor's picOf() is the same."""
+    frame_pics = FRAME_PICS.get(mode, [])
+    src = kw.get(f"subj{j}_source", "(none)")
+    if not frame_pics:
+        return None
+    k = int(src.split()[1]) if src.startswith("Picture") else 0
+    if k in frame_pics:
+        return k
+    return 1 if j == 1 else None  # subject 1 stays in Picture 1, as before, even with a leftover source
 
 
 def is_human(kw, j):
@@ -922,12 +960,18 @@ class H3PromptBuilder:
 
     # ---------------- random and step-through ----------------
     @staticmethod
-    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None, wording=1, look=None):
+    def resolve(kw, c, seed=0, everything=False, step=False, shot_count=None, wording=1, look=None, mode=None, cast_vary=()):
         """Fill in (random) fields. Random mode: weighted picks from a seeded RNG (same seed, same prompt).
         Step mode: the seed is an index into every combination of the varying fields, so seeds 0..N-1 give
         each combination exactly once. Subject options always stay within the subject's type.
         look (wording 2): the chosen look when random runs stay inside it. A field it governs is drawn from look_pool();
-        a pool of one value is not drawn: the field keeps its value (h3_ui does not mark such a field random) and is not a pick."""
+        a pool of one value is not drawn: the field keeps its value (h3_ui does not mark such a field random) and is not a pick.
+        cast_vary (wording 2): the subj{j}_{CAST_ATTRS} fields marked to vary (h3_ui sends them of subjects that have an identity;
+        one that holds (random) counts too). They keep their saved values in `kw`, so one that is not drawn stays as it is.
+        One is drawn when it can change the prompt: the subject is a person, or may be drawn as one; it has two options
+        or more (weight 0 does not count); and it is not one of PIC_UNWRITTEN of someone who is in an input picture of
+        `mode`. It is drawn after the subject's four attributes, and only then, so a setup that marks none of them draws as
+        it did before they had dice. Someone drawn as anything but a person gets "". The editor's castDice() is the same."""
         kw, varied = dict(kw), []
         S, ms = c["subjects"], c["subjects"]["max_subjects"]
         rng = random.Random(seed)
@@ -975,14 +1019,33 @@ class H3PromptBuilder:
                     return live([p for p in flat_pairs(S.get(a, {})) if not p[0] or not t or p[0].startswith(t + SEP)])
                 return [(kw.get(k, ""), 1.0)]
 
+            # wording 2: the cast's own dice, drawn after the four attributes and only when marked
+            cast_pools = {}
+            if wording >= 2 and cur and any(human_id(p[0]) for p in id_pairs):
+                for a in CAST_ATTRS:
+                    k = f"subj{j}_{a}"
+                    if (k in cast_vary or kw.get(k) == RANDOM) and not (a in PIC_UNWRITTEN and pic_tied(kw, mode, j)):
+                        pairs = live(cast_pool(c, a))
+                        if len(pairs) > 1:
+                            cast_pools[a] = pairs
+            for a in CAST_ATTRS:  # (random) with nothing to draw: nothing picked
+                if wording >= 2 and a not in cast_pools and kw.get(f"subj{j}_{a}") == RANDOM:
+                    kw[f"subj{j}_{a}"] = ""
+            attrs = SUBJ_ATTRS + tuple(cast_pools)
+
+            def cast_list(ident, a, cast_pools=cast_pools):
+                return cast_pools[a] if human_id(ident) else [("", 1.0)]
+
             if not step:
                 ident = wpick(id_pairs) if id_var else cur
                 kw[ik] = ident
                 for a in SUBJ_ATTRS:
                     if attr_var[a] or not ident:
                         kw[f"subj{j}_{a}"] = wpick(attr_pairs(ident, a))
+                for a in cast_pools:
+                    kw[f"subj{j}_{a}"] = wpick(cast_list(ident, a))
             else:
-                per_id = [(ident, [attr_pairs(ident, a) for a in SUBJ_ATTRS]) for ident, _ in id_pairs]
+                per_id = [(ident, [attr_pairs(ident, a) for a in SUBJ_ATTRS] + [cast_list(ident, a) for a in cast_pools]) for ident, _ in id_pairs]
                 counts = []
                 for _, lists in per_id:
                     n = 1
@@ -990,17 +1053,18 @@ class H3PromptBuilder:
                         n *= max(1, len(lst))
                     counts.append(n)
 
-                def apply(idx, j=j, ik=ik, per_id=per_id, counts=counts):
+                def apply(idx, j=j, ik=ik, per_id=per_id, counts=counts, attrs=attrs):
                     for (ident, lists), n in zip(per_id, counts):
                         if idx < n:
                             kw[ik] = ident
-                            for a, lst in zip(SUBJ_ATTRS, lists):
+                            for a, lst in zip(attrs, lists):
                                 kw[f"subj{j}_{a}"] = lst[idx % len(lst)][0] if lst else ""
                                 idx //= max(1, len(lst))
                             return
                         idx -= n
                 dims.append((sum(counts), apply))
             varied += [f"subj{j}_{a}" for a in SUBJ_ATTRS if attr_var[a] and (kw.get(ik) or id_var)]
+            varied += [f"subj{j}_{a}" for a in cast_pools]
 
         # everything else, in a stable order
         order = []
@@ -1058,7 +1122,8 @@ class H3PromptBuilder:
         # settings of the random draws only; the classic node never sends them.
         look, look_dice = kw.pop("look", None), kw.pop("lookDice", True)
         look = look_of(c, look) if W >= 2 and look_dice is not False else None
-        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W, look)
+        cast_vary = kw.pop("cast_vary", ())  # wording 2: the cast fields marked to vary (h3_ui); their values stay in kw
+        kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W, look, mode, cast_vary if W >= 2 else ())
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
 
         # size and length. The length socket wins over the seconds socket, which wins over the node's own length.
@@ -1152,15 +1217,7 @@ class H3PromptBuilder:
             return "" if p in ("(none)", "") else p
 
         def pic_of(j):
-            """The input picture this subject is already in (image modes only): its source, or Picture 1 for
-            subject 1 with no source, as before."""
-            src = kw.get(f"subj{j}_source", "(none)")
-            if not frame_pics:
-                return None
-            k = int(src.split()[1]) if src.startswith("Picture") else 0
-            if k in frame_pics:
-                return k
-            return 1 if j == 1 else None  # subject 1 stays in Picture 1, as before, even with a leftover source
+            return pic_tied(kw, mode, j)
 
         def short(j):
             if W >= 2:  # a detail only when someone else has the same identity

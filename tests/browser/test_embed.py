@@ -2292,7 +2292,10 @@ def test_vary_count_only_counts_real_draws(page, base):
     frame.locator("#f_lookDice").click()
     frame.locator("#varyAll").click()
     n = len([x for x in node_run(fr.evaluate("stateForSave()"))[3].split("\n") if " = " in x])  # the node's picks: no field of a shot or a subject that is not in use
-    assert fr.evaluate("locks.size") > n > 10 and fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run", (n, fr.evaluate("$('lockInfo').textContent"))
+    # ... and marks nothing else: not a field of a shot or a subject that is not in use, not the style that the look holds to one value
+    assert fr.evaluate("locks.size") == n > 10 and fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run", (n, fr.evaluate("$('lockInfo').textContent"))
+    assert fr.evaluate("['s1_style','s4_weather','subj3_identity','s1_lighting','s1_weather'].map(id=>locks.has(id))") == [False, False, False, True, True]
+    assert fr.evaluate("ui.shots") == 3 and fr.evaluate("[...locks].every(id=>diceUseful(id)&&!lookFixed(id))")
     assert fr.evaluate("$('toast').textContent") == f"{n} fields vary per run"
 
 
@@ -3585,7 +3588,10 @@ def test_vary_count_equals_the_nodes_picks(page, base):
     """"N vary per run" is the number of picks the node reports: a mark that draws nothing is not counted, and a mark on a
     field that has no dice is not kept."""
     cases = [(dict(vary=["s1_subj2_action", "s1_weather"], s1_subj2_here=False), 1),
-             (dict(vary=["subj1_age", "extras_who", "subj2_voice", "s1_weather", "nothing_here"]), 1),
+             (dict(vary=["subj1_age", "extras_who", "subj2_voice", "s1_weather", "nothing_here", "subj1_accent", "relation", "subj1_position"]), 2),
+             # people of the input picture: build and marks are never written for them; a mood and an age can be
+             (dict(vary=["subj1_build", "subj2_marks", "subj3_age", "subj1_mood", "subj2_palette"]), 2),
+             (dict(vary=["subj1_build", "subj2_marks", "subj3_age", "subj1_mood", "subj3_hair"], subj3_identity="animal \u00b7 stray dog"), 1),
              (dict(vary=["s3_weather", "s2_weather", "subj3_attire", "s1_subj3_action"], subj3_identity=""), 1),
              (dict(vary=["subj3_attire", "subj3_identity", "s1_subj3_action"], subj3_identity=""), 3),
              (dict(vary=["subj1_prop", "subj1_attire"], subj1_identity="object/vehicle \u00b7 vintage car"), 2),
@@ -3599,7 +3605,136 @@ def test_vary_count_equals_the_nodes_picks(page, base):
         saved = fr.evaluate("stateForSave().vary")
         assert all(fr.evaluate("id=>!!$(id)&&!!$(id).dataset.shuf", x) for x in saved), saved
         assert len([x for x in node_run(dict(st, vary=saved))[3].split("\n") if " = " in x]) == n, saved
-    assert "subj1_age" not in saved and fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+        assert not {"extras_who", "subj2_voice", "nothing_here", "subj1_accent", "relation", "subj1_position"} & set(saved), saved
+        assert ("subj1_age" in saved) == ("subj1_age" in st["vary"])
+    assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+
+
+DICE_ROWS = ["age", "build", "hair", "mood", "palette", "marks"]
+
+
+def test_cast_dice_in_the_editor(page, base):
+    """The cast's own dice: on the six rows the node draws, in sight only where a draw can change the prompt, counted as
+    the node counts them; a previewed run reads as the node writes those picks."""
+    st = cast("i2va", subj3_source="(none)")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    dice = lambda fid: fr.evaluate(f"(()=>{{const b=$('f_{fid}').querySelector('.lock');return !!b&&!b.hidden&&b.getClientRects().length>0}})()")  # noqa: E731
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#more1 summary").click()
+    # someone in the input picture: no dice on build, marks and colours, which are never written for them
+    assert [a for a in DICE_ROWS if dice(f"subj1_{a}")] == ["age", "hair", "mood"]
+    assert fr.evaluate("%s.map(a=>diceUseful('subj1_'+a))" % json.dumps(DICE_ROWS + ["accent"])) == [True, False, True, True, False, False, False]
+    assert fr.evaluate("%s.map(a=>diceUseful('subj3_'+a))" % json.dumps(DICE_ROWS)) == [True] * 6  # the child is new to the scene
+    # described in words: all six
+    fr.evaluate("setMode('t2va')")
+    assert [a for a in DICE_ROWS if dice(f"subj1_{a}")] == DICE_ROWS
+    # one marked: the footer counts it and its combinations, and Preview a run draws it like the node
+    frame.locator("#f_subj1_mood .lock").click()
+    assert fr.evaluate("$('lockInfo').textContent+$('comboInfo').textContent") == "1 vary per run · 7 combinations"
+    seen = set()
+    for _ in range(90):
+        frame.locator("#shuf").click()
+        seen.add(fr.evaluate("v('subj1_mood')"))
+        assert fr.evaluate("last.plain") == node_run(dict(fr.evaluate("stateForSave()"), vary=[]))[0]
+    assert seen == {"", "cheerful", "nervous", "tired", "serious", "relaxed", "irritated"}, seen
+    state = fr.evaluate("stateForSave()")
+    assert state["vary"] == ["subj1_mood"]
+    for seed in range(7):
+        out = node_with_cfg(options_file(), state, seed, True)
+        assert out[3].split("\n")[0] == f"combination {seed + 1} of 7" and out[3].split("\n")[1].startswith("subj1_mood = "), out[3]
+    # back in the picture, a mark on the build changes nothing: not counted, and its dice stay so that it can be taken off
+    fr.evaluate("setMode('i2va')")
+    fr.evaluate("toggleLock('subj1_build')")
+    assert fr.evaluate("$('lockInfo').textContent+$('comboInfo').textContent") == "1 vary per run · 7 combinations"
+    assert dice("subj1_build") and not fr.evaluate("diceUseful('subj1_build')")
+    alone = "(()=>{const was=[...locks];locks=new Set(['subj1_build']);paintLockInfo();const t=$('lockInfo').textContent+$('comboInfo').textContent;locks=new Set(was);paintLockInfo();return t})()"
+    assert fr.evaluate(alone) == "0 vary per run \u00b7 1 combination"
+    assert len([x for x in node_run(fr.evaluate("stateForSave()"))[3].split("\n") if " = " in x]) == 1
+    frame.locator("#f_subj1_build .lock").click()
+    assert not dice("subj1_build") and fr.evaluate("[...locks]") == ["subj1_mood"]
+    # Vary all marks what a run can draw: nothing of the build, marks and colours of the two people of the picture
+    frame.locator("#varyAll").click()
+    marks = fr.evaluate("[...locks].sort()")
+    assert [k for k in marks if k[:4] == "subj" and k.split("_", 1)[1] in DICE_ROWS] == sorted(
+        [f"subj{j}_{a}" for j in (1, 2) for a in ("age", "hair", "mood")] + [f"subj3_{a}" for a in DICE_ROWS]), marks
+    picks = [x.split(" = ")[0] for x in node_run(fr.evaluate("stateForSave()"))[3].split("\n") if " = " in x]
+    assert sorted(picks) == marks and fr.evaluate("$('lockInfo').textContent") == f"{len(marks)} vary per run"
+    assert fr.evaluate("$('comboInfo').textContent") == " · " + node_with_cfg(options_file(), fr.evaluate("stateForSave()"), 0, True)[3].split("\n")[0].split(" of ")[1] + " combinations"
+    # picking someone who is not a person by hand takes the marks of a person's fields along with the fields
+    fr.evaluate("(()=>{locks=new Set(['subj3_age','subj3_hair','subj3_attire']);paintLocks();render()})()")
+    frame.locator("#castPick3").click()
+    frame.locator("#castType3 button", has_text="animal").click()
+    cchip(frame, "subj3_identity", "stray dog").click()
+    assert fr.evaluate("[...locks]") == ["subj3_attire"] and fr.evaluate("$('lockInfo').textContent") == "1 vary per run"
+    # a loaded state: someone who is not a person keeps what their fields hold and their marks through a preview and through
+    # the type switch (slot 2 and 3 as well as slot 1), and none of it is drawn or written
+    st = cast("t2va", vary=["subj2_age", "subj3_hair", "s1_weather"], subj2_identity="animal · stray dog", subj2_age="elderly",
+              subj3_identity="object/vehicle · vintage car", subj3_hair="grey hair")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("(()=>{shuffle();$('matchType').click();$('matchType').click();shuffle()})()")
+    assert fr.evaluate("[v('subj2_age'),v('subj3_hair'),[...locks].sort()]") == ["elderly", "grey hair", ["s1_weather", "subj2_age", "subj3_hair"]]
+    assert fr.evaluate("$('lockInfo').textContent+$('comboInfo').textContent").startswith("1 vary per run · ")
+    assert "elderly" not in fr.evaluate("last.plain") and fr.evaluate("last.plain") == node_run(dict(fr.evaluate("stateForSave()"), vary=[]))[0]
+
+
+def test_batch_runs_read_as_the_node_writes_them(page, base):
+    """Batch composes without render(). A formation places people by who first appears together, so a run that changes
+    that group must be placed again before it is written: the node has no render() and reads the positions it is given."""
+    # (the saved places are the formation's own, so they are not the user's and follow it)
+    two = dict(subj2_source="(none)", subj3_source="(none)", formation="side by side", relation="old friends")
+    st = cast("t2va", vary=["subj1_hair", "subj2_identity", "subj3_age", "s1_weather"], **two)
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert fr.evaluate("[1,2,3].map(j=>v('subj'+j+'_position'))") == ["on the left", "in the center", "on the right"], fr.evaluate("[last.plain,[...own],stageBad]")
+    fixed = lambda state: node_run(dict(state, vary=[]))[0]  # noqa: E731
+    # the group changes under a run (here: by hand, as a drawn identity or a drawn presence would change it): three become two
+    plain, old, state = fr.evaluate("(()=>{$('subj3_identity').value='';const old=compose().plain,r=composePlaced();return[r.plain,old,stateForSave()]})()")
+    assert [state["vals"][f"subj{j}_position"] for j in (1, 2)] == ["on the left", "on the right"], state["vals"]
+    assert plain == fixed(state) and "side by side" in plain and old != plain, plain
+    fr.evaluate("st=>setState({ui:st.ui,vals:st.vals,locks:st.vary,own:st.own},true)", st)
+    assert fr.evaluate("[1,2,3].map(j=>v('subj'+j+'_position'))") == ["on the left", "in the center", "on the right"]
+    # Batch, both ways: every prompt is the node's for the state it was made from, and the setup comes back
+    for mode in ("rand", "all"):
+        before = fr.evaluate("JSON.stringify(stateForSave())")
+        fr.evaluate(f"(()=>{{bopt.mode={json.dumps(mode)};bopt.n=12;bopt.u=false;bopt.start=5;runBatch()}})()")
+        made = fr.evaluate("batch.map(b=>[b.plain,{v:1,wording:2,ui:b.state.ui,vals:b.state.vals,vary:[]}])")
+        assert len(made) == 12
+        for plain, state in made:
+            assert plain == fixed(state), (mode, state["vals"])
+            assert "side by side" in plain and [state["vals"][f"subj{j}_position"] for j in (1, 2, 3)] == ["on the left", "in the center", "on the right"]
+        assert len({state["vals"]["s1_weather"] for _, state in made}) > 3
+        assert mode == "all" or len({state["vals"]["subj1_hair"] for _, state in made}) > 1  # (stepping through, the last field changes fastest)
+        assert fr.evaluate("JSON.stringify(stateForSave())") == before
+    assert node_with_cfg(options_file(), st, 4, True)[0] == fr.evaluate("(()=>{bopt.mode='all';bopt.n=1;bopt.start=5;runBatch();return batch[0].plain})()")
+
+
+def test_standalone_shuffle_draws_the_cast_fields(page, base):
+    """Stand-alone: Shuffle and Batch draw a person's age, build, hair, mood, colours and marks like any other field; a
+    padlock keeps one fixed; Every combination counts them."""
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("isHuman(1)") and page.evaluate("$('comboInfo').textContent") == ""
+    assert page.evaluate("%s.map(a=>!!$('f_subj1_'+a).querySelector('.lock'))" % json.dumps(DICE_ROWS + ["accent"])) == [True] * 6 + [False]
+    page.evaluate("(()=>{$('subj1_age').value='elderly';toggleLock('subj1_age')})()")
+    got = {a: set() for a in DICE_ROWS}
+    for _ in range(50):
+        page.evaluate("shuffle()")
+        human = page.evaluate("isHuman(1)")
+        for a in DICE_ROWS:
+            x = page.evaluate(f"v('subj1_{a}')")
+            assert human or a == "age" or x == "", (a, x)  # drawn as an animal or a thing: nothing of a person's
+            if human:
+                got[a].add(x)
+        state = page.evaluate("getState()")
+        assert page.evaluate("last.plain") == node_run({"v": 1, "wording": 2, "ui": state["ui"], "vals": state["vals"], "vary": []})[0]
+    assert got["age"] == {"elderly"} and all(len(got[a]) > 2 for a in DICE_ROWS[1:]), got
+    # Every combination: everything locked but a mood and a build -> 7 * 7; the locked age is no part of it
+    total = page.evaluate("""(()=>{$('subj1_identity').value='human · woman';filterSubj(1);
+      locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));locks.delete('subj1_mood');locks.delete('subj1_build');
+      paintLocks();render();return String(comboSpace().total)})()""")
+    assert total == "49", total
+    made = page.evaluate("(()=>{bopt.mode='all';bopt.n=60;bopt.start=1;runBatch();return batch.map(b=>[b.state.vals.subj1_build,b.state.vals.subj1_mood,b.state.vals.subj1_age].join('|'))})()")
+    assert len(made) == 49 == len(set(made)) and all(x.endswith("|elderly") for x in made), made
+    assert made[:2] == ["||elderly", "slim||elderly"], made[:3]  # within a subject the first field changes fastest, as in the node
 
 
 def test_position_that_is_not_text_matches_the_node(page, base):
@@ -3632,7 +3767,7 @@ CAST_ROWS = ["age", "build", "hair", "marks", "palette", "mood", "accent"]
 
 def test_more_details_chips(page, base):
     """More details holds the further ways to describe a person, as chips over the options file's "cast" lists. They reach
-    the prompt as the node writes them, are offered for people only, and carry no dice yet."""
+    the prompt as the node writes them, are offered for people only, and all but the accent carry dice."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from _load import load_core
     core = load_core()
@@ -3648,8 +3783,9 @@ def test_more_details_chips(page, base):
     assert shown(rows) == rows
     for a in CAST_ROWS:
         assert opts(fr, f"subj1_{a}") == c[a] and cchips(fr, f"subj1_{a}") == c[a][1:], a
-        # no dice until the node can draw them: nothing to mark, nothing a shuffle touches
-        assert fr.evaluate(f"[$('subj1_{a}').dataset.shuf||'',$('f_subj1_{a}').querySelectorAll('.lock').length]") == ["", 0], a
+        # dice on all but the accent, which the node does not draw
+        assert fr.evaluate(f"[$('subj1_{a}').dataset.shuf||'',$('f_subj1_{a}').querySelectorAll('.lock').length]") == (["", 0] if a == "accent" else ["1", 1]), a
+        assert frame.locator(f"#f_subj1_{a} .lock").count() == (0 if a == "accent" else 1) and (a == "accent" or frame.locator(f"#f_subj1_{a} .lock").is_visible())
     picks = [("age", "middle-aged"), ("hair", "short black hair"), ("marks", "round glasses"), ("mood", "irritated"), ("accent", "British"),
              ("build", "slim"), ("palette", "dark tones")]
     for a, x in picks:
@@ -3664,10 +3800,19 @@ def test_more_details_chips(page, base):
     state = fr.evaluate("stateForSave()")
     assert {a: state["vals"][f"subj1_{a}"] for a, _ in picks} == dict(picks) and state["vary"] == []
     assert plain == node_run(state)[0]
-    fr.evaluate("locks=new Set(%s.map(a=>'subj1_'+a));shuffleCore()" % json.dumps(CAST_ROWS))  # a shuffle leaves them alone
-    assert fr.evaluate("%s.map(a=>v('subj1_'+a))" % json.dumps([a for a, _ in picks])) == [x for _, x in picks]
-    assert fr.evaluate("String(comboSpace().total)") == "1"
-    fr.evaluate("locks=new Set();paintLocks();render()")
+    # marked to vary: a run draws each from its own list (the accent has no dice, so its mark is not kept and it stays)
+    fr.evaluate("setState({...getState(),locks:%s.map(a=>'subj1_'+a)})" % json.dumps(CAST_ROWS))
+    assert fr.evaluate("[...locks].sort()") == sorted("subj1_" + a for a in CAST_ROWS if a != "accent")
+    assert fr.evaluate("String(comboSpace().total)") == str(7 * 7 * 9 * 7 * 6 * 6) and fr.evaluate("$('lockInfo').textContent") == "6 vary per run"
+    assert fr.evaluate("$('comboInfo').textContent") == " \u00b7 111,132 combinations"
+    got = {a: set() for a in CAST_ROWS}
+    for _ in range(60):
+        fr.evaluate("shuffleCore()")
+        for a in CAST_ROWS:
+            got[a].add(fr.evaluate(f"v('subj1_{a}')"))
+    assert got["accent"] == {"British"} and all(len(got[a]) > 3 and got[a] <= set(c[a]) for a in CAST_ROWS if a != "accent"), got
+    fr.evaluate("(()=>{%s.forEach(([a,x])=>{$('subj1_'+a).value=x});locks=new Set();paintLocks();render()})()" % json.dumps(picks))
+    assert fr.evaluate("$('lockInfo').textContent+$('comboInfo').textContent") == ""
     # someone who is in the input picture is not described again: the card says so, and the prompt adds only what the picture leaves open
     fr.evaluate("setMode('i2va')")
     assert fr.evaluate("$('prev1').textContent") == "Shown in <Picture 1>, so their look is not described again."

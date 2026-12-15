@@ -342,7 +342,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
     </div>
     <div class="ob" id="ob"></div>
     <div class="meter" id="meter" hidden><i id="mfill"></i></div>
-    <div class="wc"><span id="words"></span><span id="lockInfo"></span></div>
+    <div class="wc"><span id="words"></span><span><span id="lockInfo"></span><span id="comboInfo"></span></span></div>
     <div id="warns"></div>
     <div class="bar">
       <button class="btn p" id="copy" data-i="copy">Copy prompt <span class="kbd" id="copyKbd"></span></button>
@@ -822,6 +822,7 @@ function diceUseful(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   let m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)return false;
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m&&(!v(`subj${m[2]}_identity`)||!v(`s${m[1]}_subj${m[2]}_here`)))return false;
   m=id.match(/^subj(\d+)_/);if(m&&!v(`subj${m[1]}_identity`))return false;
+  m=id.match(CAST_DICE);if(m)return isHuman(m[1])&&castDice(m[1],m[2]);  // the cast's own dice: a person's, and only what can change the prompt
   return drawable(s).length>1}
 /* Does a run of the node draw this field when it is marked to vary (h3_core resolve: one pick each)? A field with dice, of a shot in
    use; an action only of someone who is in that shot; anything of a subject only when they have an identity or that varies too. */
@@ -829,10 +830,13 @@ function drawn(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   let m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)return false;
   const who=j=>!!v(`subj${j}_identity`)||locks.has(`subj${j}_identity`);
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m)return who(m[2])&&!!v(`s${m[1]}_subj${m[2]}_here`);
+  m=id.match(CAST_DICE);if(m)return castDice(m[1],m[2]);
   m=id.match(/^subj(\d+)_(?!identity$)/);return!m||who(m[1])}
 function paintDice(){document.querySelectorAll(".f>.fl>.lock").forEach(b=>{const id=b.closest(".f").id.slice(2);b.hidden=!locks.has(id)&&!diceUseful(id)})}
 /* embedded: how many fields a run really draws (render() repaints it, since a look or its switch changes the answer) */
-function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):""}
+function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):"";
+  /* ... and how many combinations stepping through them makes: the node's "combination 1 of N" */
+  const N=EMBED&&locks.size?comboSpace().total:0n;$("comboInfo").textContent=N?` \u00b7 ${N.toLocaleString("en-US")} combination${N===1n?"":"s"}`:""}
 
 /* ---------- subjects: type-aware options ---------- */
 const roleId=(k,n)=>({pics:"pic",videos:"video",audios:"audio"}[k])+n+"_role",inUse=id=>v(id)!=="(unused)";
@@ -889,6 +893,27 @@ const castOpts=key=>castPairs(key).map(p=>p[0]);
 const isHuman=j=>{const x=v(`subj${j}_identity`);return typeof x==="string"&&x.startsWith(HUMAN+SEP)};
 /* one of the CAST_FIELDS of subject j: "" for anyone who is not a person, whatever the field holds */
 const castVal=(j,a)=>isHuman(j)?trim(v(`subj${j}_${a}`)):"";
+/* ---- the cast's own dice (h3_core CAST_ATTRS, resolve) ----
+   The CAST_FIELDS that have dice: the accent has none, nor have the extras, the relation, the formation or a position. */
+const CAST_ATTRS=["age","build","hair","mood","palette","marks"],CAST_DICE=/^subj(\d+)_(age|build|hair|mood|palette|marks)$/;
+const PIC_UNWRITTEN=["build","marks","palette"];  // never written for someone who is in an input picture, so never drawn for them
+const SUBJ_ATTRS=["appearance","attire","state","prop"],humanId=x=>typeof x==="string"&&x.startsWith(HUMAN+SEP);
+/* h3_core.pic_tied: the input picture subject j is already in (image modes only), or 0: their source, or Picture 1 for
+   subject 1 with no source */
+function picOf(j){const fp=FRAME_PICS[ui.mode]||[],s=v(`subj${j}_source`);if(!fp.length)return 0;
+  const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(+j===1?1:0)}
+/* the options a draw or a step can land on: not "(as in the picture)", and those of weight above 0 when there are any */
+const liveOpts=os=>{os=os.filter(o=>o.value!==AS_PIC);const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+/* Who subject j can be in a run: the identity as set, or, when it varies, every identity on offer, within the type of the
+   first of the four attributes that is kept and set (h3_core resolve: id_pairs). Nobody for an empty slot. */
+function idPool(j){const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)return[];if(fixedField(idS.id))return[cur];
+  const fx=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)).find(s=>fixedField(s.id)&&s.value),grp=fx&&v("matchType")!==false?fx.value.split(SEP)[0]:"";
+  return liveOpts([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
+/* Does a run draw this cast field when it is free to vary? Only when that can change the prompt: the slot has someone in it who
+   is a person or may be drawn as one; the field has two options or more to draw from (weight 0 does not count); and it is
+   not one of PIC_UNWRITTEN of someone who is in an input picture (age and hair can tell two people of a picture apart, and
+   the mood is always written, so those are drawn for them too). A field that is not drawn keeps its value and is no pick. */
+function castDice(j,a){const s=$(`subj${j}_${a}`);return!!s&&!!v(`subj${j}_identity`)&&!(PIC_UNWRITTEN.includes(a)&&picOf(j))&&idPool(j).some(humanId)&&drawable(s).length>1}
 const moodPhrase=mood=>mood?`in ${art(mood+" mood")}`:"";
 /* what a picture does not fix about someone in it: expression, mood, what they hold */
 const live2=j=>[strip(v(`subj${j}_state`)),moodPhrase(castVal(j,"mood")),strip(v(`subj${j}_prop`))].filter(Boolean);
@@ -1290,8 +1315,9 @@ function build(){
   psb.append(note("","Everyone in the clip: introduced once, then called by a short name."));
   const chipS=(id,label,opts,o={})=>{const f=sel(id,opts,label,o);f.classList.add("cf");
     f.append(h("div",{class:"cfb"},o.pre,h("div",{class:"chips",id:"ch_"+id,role:"group","aria-label":label}),o.post));return f};
-  /* a "cast" list as the options of a chip row: "" (nothing picked, the default) first, whatever the file's order */
-  const castList=key=>[["",1]].concat(castPairs(key).filter(p=>p[0]!==""));
+  /* a "cast" list as the options of a chip row: "" (nothing picked, the default) first, whatever the file's order, with the
+     weight the file gives it (1 when the file leaves it out) */
+  const castList=key=>{const ps=castPairs(key),none=ps.find(p=>p[0]==="");return[none||["",1]].concat(ps.filter(p=>p[0]!==""))};  // (h3_core.cast_pool)
   /* the stage: a zone per position and a tray, a token per person (paintStage); under it how they know each other and how they
      are arranged. Closed until asked for. */
   const ZONE={[AT.L]:["zl","left"],[AT.C]:["zc","center"],[AT.R]:["zr","right"],[AT.F]:["zf","foreground"],[AT.B]:["zb","background"],[AT.N]:["zn","not placed"]};
@@ -1311,9 +1337,9 @@ function build(){
     h("div",{class:"cast",id:"castStrip",role:"group","aria-label":"Cast"}));
   for(const j of range(ms)){
     const chipF=(a,label,opts,o={})=>chipS(`subj${j}_${a}`,label,opts,o);
-    /* (the cast's further fields carry no dice: the node does not draw them yet) */
+    /* (the accent carries no dice: the node does not draw it) */
     const more=h("details",{class:"more",id:"more"+j},h("summary",{},svg("chev"),"More details",h("span",{id:"moreSum"+j})),
-      ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a))),chipF("voice","Voice",cfg.voices||["(none)"]),chipF("accent",CAST_LABEL.accent,castList("accent")));
+      ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a),{shuf:CAST_ATTRS.includes(a)})),chipF("voice","Voice",cfg.voices||["(none)"]),chipF("accent",CAST_LABEL.accent,castList("accent")));
     const c=h("div",{class:`card subj p${pcOf(j)}`,id:"sc"+j,hidden:true},
       h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{id:"sct"+j},`Subject ${j}`),h("div",{class:"prev",id:"prev"+j})),dice(),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
@@ -1331,7 +1357,7 @@ function build(){
     h("div",{class:"hint",id:"extrasHint",style:"margin:4px 0 8px"}),
     h("div",{class:"xpic"},xpic),chipS("extras_who","Who",castList("extras")),chipS("extras_doing","Doing",doing.length?doing:[[CAST.extras_doing[0],1]]));
   psb.append(xc);
-  psb.append(h("div",{class:"castopt"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(filterSubj))));
+  psb.append(h("div",{class:"castopt"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(j=>filterSubj(j)))));
   /* shots */
   const ps=mkp("shots");
   ps.append(h("div",{class:"stabs",id:"shotTabs",role:"tablist","aria-label":"Shots"}));
@@ -1519,7 +1545,6 @@ function compose(frames=real().frames){
   const shots=[],intro=new Set(),voiced=new Set(),nums=speakerNumbers(n,slots);let lastc=0;
   const marks=[],mark=(t,j)=>{marks.push([t,j]);return t};  // each mention of a subject, for the colours of the preview; changes no text
   const fp=FRAME_PICS[mode]||[],posOf=j=>{const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""},
-    picOf=j=>{const s=v(`subj${j}_source`);if(!fp.length)return 0;const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(j===1?1:0)},
     short=j=>short2(j,slots),fresh=new Set();  // fresh: named by a picture's group sentence, their own first sentence still to come
   /* the clip's first group sentence carries the relation and the formation. stage: that group (n: its size, 0 when there is none), and
      for each of the two the checker's sentence when it is set and not written ("" otherwise) */
@@ -1648,6 +1673,12 @@ function paintOutput(r){
   if(ui.view==="plain")ob.replaceChildren(h("pre",{class:"plain"},r.plain));
   else ob.replaceChildren(...r.blocks.map(b=>h("div",{class:"os"},h("div",{class:"ok"},b.k),h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+": "+b.t,"Section copied")},svg("copy")),h("div",{class:"ot",html:hl(b.t,b.k,r.marks)}))));
 }
+/* The prompt with everyone in their place. A formation places people once it is known who first appears together: by the
+   editor's own length (`place`), so that a length wired in the graph, which can leave a shot out, changes the preview and no
+   saved field. Batch composes through this too, so a drawn run reads as the node writes it (the node has no render()). */
+function composePlaced(){let r=compose();const place=r.frames===ui.len?r.stage:compose(ui.len).stage;
+  if(syncPlaces(place))r=compose();
+  r.place=place;return r}
 function render(){
   const mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects,dur=ui.len/24,R=real(),rdur=R.frames/24;
   for(const j of range(ms)){$(`f_subj${j}_source`).classList.toggle("dim",!ref&&!FRAME_PICS[mode]);$(`f_subj${j}_retention`).classList.toggle("dim",!ref)}
@@ -1677,11 +1708,7 @@ function render(){
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
-  /* A formation places people once it is known who first appears together: by the editor's own length (`place`), so that a length
-     wired in the graph, which can leave a shot out, changes the preview and no saved field. */
-  let r=compose();const place=r.frames===ui.len?r.stage:compose(ui.len).stage;
-  if(syncPlaces(place))r=compose();
-  r.place=place;last=r;paintOutput(r);
+  const r=composePlaced();last=r;paintOutput(r);
   paintCast(r);paintStage(r);paintExtras();paintDice();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */
@@ -1919,8 +1946,11 @@ function shuffleCore(scope){
      pool came from the look (fromLook): it is not marked as set by hand, and the next look replaces it. */
   for(const s of sels)if(isGov(s.id)&&!lookPool(s.id))own.add(s.id);
   sels.filter(s=>/^subj\d+_identity$/.test(s.id)).forEach(s=>{if(!(s.value||scope))return;const j=s.id.match(/\d+/)[0],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(id=>fixedField(id)&&v(id));rnd(s,keep?v(keep).split(SEP)[0]:"")});
-  range(cfg.subjects.max_subjects).forEach(filterSubj);
-  sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;rnd(s)});
+  range(cfg.subjects.max_subjects).forEach(j=>filterSubj(j));  // (not forEach(filterSubj): the index would be read as "picked by hand")
+  sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;
+    /* the cast's own dice (castDice): not drawn where that changes nothing; someone drawn as anything but a person gets "" */
+    const cm=s.id.match(CAST_DICE);if(cm){if(!castDice(cm[1],cm[2]))return;if(!isHuman(cm[1])){s.value="";return}}
+    rnd(s)});
 }
 function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${varyCount([...locks])} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
@@ -1933,17 +1963,17 @@ function openDrawer(t){ui.dtab=t;$("drawer").classList.add("on");$("scrim").clas
 function closeDrawer(){$("drawer").classList.remove("on");$("scrim").classList.remove("on")}
 function fmtBatch(arr,f){return f==="json"?JSON.stringify(arr,null,2):f==="num"?arr.map((p,i)=>`${i+1}.\n${p}`).join("\n\n"):f==="line"?arr.map(p=>p.replace(/\n/g,"\\n")).join("\n"):arr.join("\n\n---\n\n")}
 function comboSpace(){
-  const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[];
-  const live=os=>{os=os.filter(o=>o.value!==AS_PIC);const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+  const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[],live=liveOpts;
   const ok=s=>{if(fixedField(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)};
   for(const j of range(ms)){
     const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)continue;
-    const attrs=["appearance","attire","state","prop"].map(a=>$(`subj${j}_${a}`));
-    let ids=[cur];
-    if(ok(idS)){const fx=attrs.find(s=>fixedField(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
-    const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])}));
+    const attrs=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)),ids=idPool(j);
+    /* the cast's own dice, after the four attributes (h3_core resolve): a person gets the field's options, anyone else "" */
+    const cast=CAST_ATTRS.filter(a=>{const s=$(`subj${j}_${a}`);return!!s&&ok(s)&&castDice(j,a)}).map(a=>$(`subj${j}_${a}`)),sels=attrs.concat(cast);
+    const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])
+      .concat(cast.map(s=>humanId(id)?drawable(s).map(o=>o.value):[""]))}));
     const counts=per.map(p=>p.lists.reduce((a,l)=>a*BigInt(Math.max(1,l.length)),1n));
-    dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));attrs[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});
+    dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));sels[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});
   }
   for(const s of $("panels").querySelectorAll("select[data-shuf]")){
     if(/^subj\d+_/.test(s.id)||!ok(s))continue;
@@ -1961,12 +1991,12 @@ function runBatch(){
   readBopt();const N=bopt.n,saved=getState(),out=[];restoring=true;
   if(bopt.mode==="all"){
     const sp=comboSpace(),start=BigInt(bopt.start)-1n;
-    for(let k=0n;k<BigInt(N)&&k<sp.total;k++){const idx=(start+k)%sp.total;sp.decode(idx);const r=compose();out.push({plain:r.plain,state:getState(),mode:ui.mode,no:idx+1n})}
+    for(let k=0n;k<BigInt(N)&&k<sp.total;k++){const idx=(start+k)%sp.total;sp.decode(idx);const r=composePlaced();out.push({plain:r.plain,state:getState(),mode:ui.mode,no:idx+1n})}
     setState(saved,true);batch=out;paintDrawer();
     toast(`Made ${out.length} combinations from #${out.length?out[0].no.toLocaleString():0} (of ${sp.total.toLocaleString()})`,"layers");return;
   }
   const seen=new Set();let tries=0;
-  while(out.length<N&&tries<N*6){tries++;shuffleCore();const r=compose();if(bopt.u&&seen.has(r.plain))continue;seen.add(r.plain);out.push({plain:r.plain,state:getState(),mode:ui.mode})}
+  while(out.length<N&&tries<N*6){tries++;shuffleCore();const r=composePlaced();if(bopt.u&&seen.has(r.plain))continue;seen.add(r.plain);out.push({plain:r.plain,state:getState(),mode:ui.mode})}
   setState(saved,true);batch=out;paintDrawer();
   toast(out.length<N?`Made ${out.length} of ${N}; the rest would repeat`:`Made ${out.length} prompts`,"layers");
 }
@@ -2083,7 +2113,8 @@ if(EMBED){
   $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
   document.querySelector(".hdr .sub").textContent="Editing a ComfyUI node \u00b7 Save writes these settings into it";
   $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
-  $("varyAll").onclick=()=>{locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>!/^subj\d+_identity$/.test(id)||v(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
+  $("varyAll").onclick=()=>{/* every field whose dice do something now (diceUseful) and that the look does not hold to one value: what is marked is what a run draws */
+    locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>diceUseful(id)&&!lookFixed(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||(HOST!=="*"&&e.origin!==HOST)||!e.data||typeof e.data!=="object")return;const m=e.data;
