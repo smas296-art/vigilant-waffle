@@ -1161,14 +1161,19 @@ const castFocus=id=>{const e=$(id);if(e)e.focus()};
 function pickPerson(j){ui.person=j;render();castFocus("castPick"+j)}
 /* Take slot j out of every line and every "toward", in every shot, used or not: [lines of their own that now have no speaker,
    lines said together that go on without them (counting lines with text), actions in the shots in use that were aimed at them
-   and are now aimed at "(auto)"]. */
-function detachPerson(j){const all=range(cfg.subjects.max_subjects);let solo=0,joint=0,aimed=0;
+   and are now aimed at "(auto)", the labels of the audio files that were their voice and are now nobody's (named only where
+   Full reference shows them)]. A voice is never handed on to whoever takes the slot next. */
+function detachPerson(j){const all=range(cfg.subjects.max_subjects),L=refLabels(),voices=[];let solo=0,joint=0,aimed=0;
   for(const i of range(maxShots())){
     for(const k of range(MAX_LINES)){const e=$(`s${i}_l${k}_who`);if(!e)continue;const ids=parseWho(e.value,all);if(!ids.includes(j))continue;
       const rest=ids.filter(x=>x!==j).join(",");if(trim(v(`s${i}_l${k}_text`)))rest?joint++:solo++;e.value=rest}
     for(const o of all){const t=$(`s${i}_subj${o}_target`);if(!t||o===j||t.value!==`Subject ${j}`)continue;
       if(i<=ui.shots&&v(`subj${o}_identity`)&&v(`s${i}_subj${o}_action`).includes("the other subject"))aimed++;t.value="(auto)"}}  // (counted where the prompt reads the target)
-  return[solo,joint,aimed]}
+  for(const a of range(NA)){const e=$(`audio${a}_voice_of`);if(!e||e.value!==String(j))continue;
+    if(ui.mode==="ref2va"&&has(L.au,a)&&has(VOICE_REF,v(`audio${a}_role`)))voices.push(`<Audio ${L.au[a]}>`);e.value=""}
+  return[solo,joint,aimed,voices]}
+/* the audio files bound to slot j's voice that Full reference shows, by label (Clear keeps them with the slot) */
+const voicesOf=j=>{const L=refLabels();return ui.mode!=="ref2va"?[]:range(NA).filter(a=>has(L.au,a)&&has(VOICE_REF,v(`audio${a}_role`))&&v(`audio${a}_voice_of`)===String(j)).map(a=>`<Audio ${L.au[a]}>`)};
 /* Add hands out the lowest slot with no card, clean: a slot with no card can still be named by a line in a shot out of sight. */
 function addPerson(){const cards=castSlots(),j=range(cfg.subjects.max_subjects).find(x=>!cards.includes(x));if(!j)return;
   commit();detachPerson(j);resetPerson(j);castOpen.add(j);ui.person=j;paintLocks();render();castFocus("castPick"+j)}
@@ -1176,14 +1181,16 @@ function addPerson(){const cards=castSlots(),j=range(cfg.subjects.max_subjects).
    the change, lostWords(was) after it. */
 const writtenWords=()=>groupWords().filter(([kind,x])=>x&&last&&last.stage&&!last.stage.notes[kind]);
 const lostWords=was=>was.filter(([kind])=>last.stage.notes[kind]).map(p=>` \u00b7 "${p[1]}" is no longer written`).join("");
-function clearPerson(j){commit();const n=linesOf(j).length,was=writtenWords();resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);const lost=lostWords(was);
-  toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:"")+lost,"reset",n||lost?4200:0)}
-function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j),was=writtenWords();
+function clearPerson(j){commit();const n=linesOf(j).length,was=writtenWords(),vo=voicesOf(j);resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);const lost=lostWords(was);
+  toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:"")
+    +(vo.length?` \u00b7 ${listing(vo)} ${vo.length===1?"waits":"wait"} here as their voice`:"")+lost,"reset",n||vo.length||lost?4200:0)}
+function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed,vo]=detachPerson(j),was=writtenWords();
   resetPerson(j);castOpen.delete(j);const left=castSlots();ui.person=left.filter(x=>x>j)[0]||left[left.length-1]||1;paintLocks();render();castFocus("castPick"+ui.person);
   const lost=lostWords(was);
   toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:"")
     +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:"")
-    +lost,"trash",solo||joint||aimed||lost?5200:0)}
+    +(vo.length?` \u00b7 ${listing(vo)} ${vo.length===1?"is":"are"} no longer their voice`:"")
+    +lost,"trash",solo||joint||aimed||vo.length||lost?5200:0)}
 /* ---------- saved characters ----------
    A character is a person's description under a name: {name, t, fields}, fields = CHAR_KEYS (the type is the first part of
    the identity). It holds nothing of a scene: no position, source, retention, shot field or spoken line. The library is not

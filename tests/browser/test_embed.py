@@ -3443,6 +3443,48 @@ def test_clear_resets_every_field(page, base):
     assert fr.evaluate("[...locks].sort()") == ["s1_weather", "s2_subj2_action", "subj2_attire", "subj2_identity"]
 
 
+def test_removed_persons_voice_is_not_handed_on(page, base):
+    """An audio file bound to someone's voice is unbound when that person is removed, so whoever takes the slot next does not
+    get it; the toast says so and one undo brings it back. Clear keeps it with the slot, as it keeps their lines."""
+    st = cast(mode="ref2va", audio1_role="reference", audio1_voice_of="2", audio2_role="weak_reference", audio2_voice_of="2",
+              audio3_role="reference", audio3_voice_of="1")
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    assert "<Audio 1> is the voice-timbre reference for <Subject 2>" in fr.evaluate("last.plain")
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#castRm2").click()
+    assert fr.evaluate("['audio1_voice_of','audio2_voice_of','audio3_voice_of'].map(v)") == ["", "", "1"]
+    warns = fr.evaluate("last.W.map(w=>w[1])")
+    assert not [w for w in warns if "set as the voice of" in w], warns
+    toast = fr.evaluate("$('toast').textContent")
+    assert "<Audio 1> and <Audio 2> are no longer their voice" in toast, toast
+    # whoever takes the slot next is nobody's voice
+    frame.locator("#castAdd").click()
+    cchip(frame, "subj2_identity", "child").click()
+    plain = fr.evaluate("last.plain")
+    assert "for <Subject 2>" not in plain and "voice reference for <Subject 2>" not in plain, plain
+    assert "<Audio 3> is the voice-timbre reference for <Subject 1>" in plain, plain
+    assert plain == node_run(dict(fr.evaluate("stateForSave()"), vary=[]))[0]
+    # the removal was one step: undo the child's pick, then one more brings the man back with both voices
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    fr.evaluate("undo()")
+    assert fr.evaluate("['subj2_identity','audio1_voice_of','audio2_voice_of','audio3_voice_of'].map(v)") == ["human · man", "2", "2", "1"]
+    # Clear keeps the voice with the slot, like the lines, and says so
+    page.wait_for_timeout(400)
+    frame.locator("#castPick2").click()
+    frame.locator("#castClr2").click()
+    assert fr.evaluate("['audio1_voice_of','audio2_voice_of'].map(v)") == ["2", "2"]
+    toast = fr.evaluate("$('toast').textContent")
+    assert "<Audio 1> and <Audio 2> wait here as their voice" in toast, toast
+    # outside Full reference the binding is still taken off, but the toast names no audio file the tab does not show
+    fr.evaluate("undo()")
+    page.wait_for_timeout(400)
+    fr.evaluate("setMode('i2va')")
+    frame.locator("#castRm2").click()
+    assert fr.evaluate("['audio1_voice_of','audio2_voice_of'].map(v)") == ["", ""]
+    assert "<Audio" not in fr.evaluate("$('toast').textContent")
+
+
 def test_dice_hidden_when_useless(page, base):
     """No dice where a draw could change nothing: no option for the type, nobody there, someone not in the shot."""
     st = cast(subj1_identity="object/vehicle \u00b7 vintage car", subj3_identity="", s1_subj2_here=False)
