@@ -358,13 +358,13 @@ def test_cancel_on_old_state_does_not_ask(page, base):
     assert dialogs == ["Discard your changes?"], dialogs
 
 
-def node_run(state, level=0):
+def node_run(state, level=0, **sock):
     import importlib
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from _load import load_core, load_package, PKG
     core = load_core(); load_package()
     UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
-    return UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[level])
+    return UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[level], **sock)
 
 
 TALK = {"v": 1, "wording": 2, "ui": {"mode": "fl2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
@@ -2743,6 +2743,227 @@ def test_zero_weight_option_is_not_in_a_look_pool(page, base):
     assert fr.evaluate("lookPool('s1_lighting')") == [GOLD, CANDLE] and fr.evaluate("$('lockInfo').textContent") == "2 vary per run"
     got = {dict(x.split(" = ") for x in node_with_cfg(cfg, state, seed)[3].split("\n"))["s1_lighting"] for seed in range(40)}
     assert got == {GOLD, CANDLE}, got
+
+
+# ---------- Task 10: the graph around the node, as the add-on hands it over ----------
+def gsrc(title, value=None, **more):
+    return {"id": 7, "title": title, "type": "PrimitiveInt", "output": "INT", "bypassed": False, "muted": False, "missing": False,
+            "value": value, "unit": None, "preview": None, **more}
+
+
+def graph_of(inputs=None, h3=None, outputs=None):
+    ins = {"length": None, "seconds": None, "width": None, "height": None, **(inputs or {})}
+    outs = {"prompt": [], "length_frames": [], "width": [], "height": [], "ref_image_size": [], **(outputs or {})}
+    return {"ok": True, "builder": {"id": 1, "inputs": ins, "outputs": outs}, "h3": h3 or []}
+
+
+def h3_ref(setting="match", **inputs):
+    return {"id": 2, "title": "MiniMax H3 Reference to Video", "type": "MiniMaxH3ReferenceToVideo", "mode": 0,
+            "inputs": {"prompt": None, "length": None, "width": None, "height": None, "ref_image_size": None, "ref_image_0": None, **inputs},
+            "widgets": {"width": 1344, "height": 768, "length": 124, "ref_image_size": setting}}
+
+
+STRIP = """(()=>{const e=$('srcStrip');return !e||e.hidden?'':[...e.querySelectorAll('.srcc')].filter(c=>!c.hidden)
+  .map(c=>c.children.length?[...c.children].map(x=>x.textContent).join(' '):c.textContent).join('\\n')})()"""
+REAL = "[last.frames,last.wh,ui.len]"
+RUNTIME = "its value is only known when the workflow runs, so the preview uses"
+
+
+def test_standalone_has_no_source_strip(page, base):
+    page.goto(base + "/docs/index.html")
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("[!!$('srcStrip'),GRAPH,last.frames===ui.len]") == [False, None, True]
+    assert page.evaluate("$('panels').textContent.includes('Reference pictures')") is False
+    # on its own the page takes no graph from anyone: a message like the add-on's changes nothing
+    page.evaluate("postMessage({type:'h3pb:init',state:{},graph:%s},'*')" % json.dumps(graph_of({"length": gsrc("Frames", 300)})))
+    page.wait_for_timeout(100)
+    assert page.evaluate("[GRAPH,last.frames===ui.len]") == [None, True]
+    # inside ComfyUI with an add-on that sends no graph (an older one): the strip is there but stays hidden
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
+    assert fr.evaluate("[!!$('srcStrip'),$('srcStrip').hidden,GRAPH]") == [True, True, None] and fr.evaluate(STRIP) == ""
+    # with a graph it is the first thing on the Clip tab, above the look card
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of()})
+    assert fr.evaluate("[$('srcStrip').hidden,$('srcStrip').nextElementSibling.id,$('srcStrip').getClientRects().length>0]") == [False, "lookCard", True]
+    text = fr.evaluate(STRIP)
+    assert "243 frames · 10.13 s from this node" in text and "1344×768 from this node" in text and "No MiniMax H3 node found in this workflow." in text, text
+
+
+def test_match_shrinks_note(page, base):
+    ref = dict(REF, wording=2)
+    frame, fr = open_embedded(page, base, {"state": ref, "embeddings": [], "graph": graph_of(h3=[h3_ref("match")])})
+    cell = lambda: fr.evaluate("[...$('srcRef').children].map(x=>x.textContent).join(' ')")  # noqa: E731
+    flagged = lambda: fr.evaluate("$('srcRef').classList.contains('warn')")  # noqa: E731
+    # 1344x768 is 1,032,192 pixels: a square of that area is about 1024 a side
+    assert "match: references are shrunk to the clip's pixel count (about 1024×1024 here), set on 'MiniMax H3 Reference to Video'." in cell(), cell()
+    assert not flagged() and "0 pictures plugged in." in cell()
+    # a draft size leaves little of a reference: flagged
+    fr.evaluate("$('tier').value='draft';render()")
+    assert fr.evaluate("last.wh") == [736, 416] and "(about 544×544 here)" in cell() and flagged(), cell()
+    assert "At a draft size that leaves little of each picture." in cell()
+    fr.evaluate("$('draft').value='0.4';render()")
+    assert "(about 640×640 here)" in cell() and flagged(), cell()
+    # the H3 node set to max: nothing to flag
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("max")])))
+    assert "max: references keep up to 2048 px on the short edge, which is slower, set on 'MiniMax H3 Reference to Video'." in cell() and not flagged(), cell()
+    # this node's own output plugged into the setting: then the editor's choice is what counts
+    mine = {"id": 1, "title": "Builder", "type": "H3PromptBuilderUI", "output": "ref_image_size", "value": None}
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("max", ref_image_size=mine)])))
+    assert "match: references are shrunk" in cell() and "set on this node." in cell() and flagged(), cell()
+    fr.evaluate("$('refsize').value='max';render()")
+    assert "max: references keep up to 2048 px" in cell() and "set on this node." in cell() and not flagged(), cell()
+    # another node decides: not known until the workflow runs
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("match", ref_image_size=gsrc("Chooser"))])))
+    assert "the setting comes from 'Chooser'; its value is only known when the workflow runs." in cell() and fr.evaluate("$('srcRefV').textContent") == "set elsewhere", cell()
+    # that node bypassed: the H3 node's own setting counts again
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("match", ref_image_size=gsrc("Chooser", bypassed=True))])))
+    assert "match: references are shrunk" in cell() and "set on 'MiniMax H3 Reference to Video'" in cell(), cell()
+    # pictures plugged in, one loader bypassed and one muted
+    pics = {"ref_image_0": gsrc("Load Image"), "ref_image_1": gsrc("Second", bypassed=True), "ref_image_2": None, "ref_image_10": gsrc("Eleventh", muted=True)}
+    fr.evaluate("$('tier').value='native';setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("max", **pics)])))
+    assert "1 picture plugged in. ref_image_1: 'Second' is bypassed, so no picture arrives there. ref_image_10: 'Eleventh' is muted, so no picture arrives there." in cell(), cell()
+    assert not flagged()  # reported, not judged: whether a picture is missing is the wiring card's business
+    # the Image to Video node has no such setting
+    i2v = {"id": 3, "title": "MiniMax H3 Image to Video", "type": "MiniMaxH3ImageToVideo", "mode": 0, "inputs": {}, "widgets": {}}
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[i2v])))
+    assert cell() == "Reference pictures not used 'MiniMax H3 Image to Video' takes a first and a last frame, not reference pictures. " and not flagged(), cell()
+
+
+def test_real_length_rules(page, base):
+    """The node's rules for its sockets, from facts alone: length beats seconds beats the editor's own; a source that hands
+    nothing on counts as not connected; an unknown value leaves the editor's own, and the strip says so."""
+    core = core_mod()
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of()})
+    cases = [  # (the four sockets, the same wiring for the node or None when a value is unknown, frames, size, words in the strip)
+        ({}, {}, 243, [1344, 768], ["243 frames · 10.13 s from this node", "1344×768 from this node"]),
+        ({"seconds": gsrc("Dur", 5)}, {"seconds": 5.0}, 124, [1344, 768], ["124 frames · 5.17 s from 'Dur', on the seconds input"]),
+        ({"seconds": gsrc("Dur", 5), "length": gsrc("Len", 300)}, {"seconds": 5.0, "length": 300}, 311, [1344, 768], ["311 frames · 12.96 s from 'Len', on the length input (the seconds input is ignored)"]),
+        ({"length": gsrc("Len", 4.9)}, {"length": 4.9}, 5, [1344, 768], ["5 frames"]),
+        ({"length": gsrc("Len", -7)}, {"length": -7}, 5, [1344, 768], ["5 frames"]),
+        ({"seconds": gsrc("Dur", 0)}, {"seconds": 0}, 243, [1344, 768], ["243 frames", "'Dur' gives 0 on the seconds input, which isn't a number above 0, so it is ignored."]),
+        ({"seconds": gsrc("Dur", -3.5), "length": gsrc("Len", 124, bypassed=True)}, {"seconds": -3.5}, 243, [1344, 768], ["243 frames · 10.13 s from this node", "'Dur' gives -3.5 on the seconds input, which isn't a number above 0"]),
+        ({"seconds": gsrc("Dur", 149.6875)}, {"seconds": 149.6875}, 3592, [1344, 768], ["3592 frames", "above the H3 node's limit of 3600 frames"]),
+        ({"seconds": gsrc("Dur", 5, bypassed=True)}, {}, 243, [1344, 768], ["243 frames · 10.13 s from this node", "'Dur' is bypassed, so the seconds input gets nothing and counts as not connected."]),
+        ({"length": gsrc("Len", 300, muted=True), "seconds": gsrc("Dur", 5)}, {"seconds": 5.0}, 124, [1344, 768], ["from 'Dur', on the seconds input", "'Len' is muted, so the length input gets nothing"]),
+        ({"length": gsrc("Len")}, None, 243, [1344, 768], [f"length comes from 'Len'; {RUNTIME} 243 frames"]),
+        ({"length": gsrc("Len"), "seconds": gsrc("Dur", 5)}, None, 243, [1344, 768], [f"length comes from 'Len'; {RUNTIME} 243 frames"]),  # length wins even unseen
+        ({"seconds": gsrc("Dur")}, None, 243, [1344, 768], [f"length comes from 'Dur'; {RUNTIME} 243 frames"]),
+        ({"length": gsrc("", missing=True, type="")}, None, 243, [1344, 768], [f"length comes from another node; {RUNTIME} 243 frames"]),
+        ({"length": gsrc("Len", 3e12)}, None, 243, [1344, 768], [f"length comes from 'Len'; {RUNTIME} 243 frames"]),
+        ({"width": gsrc("W", 1000), "height": gsrc("H", 500)}, {"width": 1000, "height": 500}, 243, [992, 512], ["992×512 width from 'W', height from 'H'"]),
+        ({"width": gsrc("WH", 1000), "height": gsrc("WH", 500)}, {"width": 1000, "height": 500}, 243, [992, 512], ["992×512 from 'WH', on the width and height inputs"]),
+        ({"height": gsrc("H", 2000)}, {"height": 2000}, 243, [1344, 2016], ["1344×2016 height from 'H'; width from this node"]),
+        ({"width": gsrc("W", 0), "height": gsrc("H", 99999)}, {"width": 0, "height": 99999}, 243, [32, 16384], ["32×16384"]),
+        ({"width": gsrc("W", 15.9), "height": gsrc("H", 48)}, {"width": 15.9, "height": 48}, 243, [32, 64], ["32×64"]),
+        ({"width": gsrc("Pick"), "height": gsrc("Pick")}, None, 243, [1344, 768], [f"size comes from 'Pick'; {RUNTIME} 1344×768"]),
+        ({"width": gsrc("W"), "height": gsrc("H")}, None, 243, [1344, 768], [f"size comes from 'W' and 'H'; {RUNTIME} 1344×768"]),
+        ({"width": gsrc("W")}, None, 243, [1344, 768], [f"width comes from 'W'; {RUNTIME} 1344 "]),
+        ({"width": gsrc("W", 640), "height": gsrc("H")}, None, 243, [640, 768], [f"size comes from 'H'; {RUNTIME} 640×768"]),
+        ({"width": gsrc("W", 640, bypassed=True)}, {}, 243, [1344, 768], ["1344×768 from this node", "'W' is bypassed, so the width input gets nothing"]),
+    ]
+    for k, (ins, sock, frames, wh, words) in enumerate(cases):
+        fr.evaluate("setGraph(%s)" % json.dumps(graph_of(ins)))
+        assert fr.evaluate(REAL) == [frames, wh, 243], (ins, fr.evaluate(REAL))
+        text = fr.evaluate(STRIP)
+        assert all(w in text for w in words), (ins, text)
+        assert f"{wh[0]}×{wh[1]} · {frames} frames" in fr.evaluate("$('words').textContent")
+        info = fr.evaluate("$('lenInfo').textContent")
+        bad = any("isn't a number above 0" in w for w in words)
+        assert ("so the node ignores it" in info) is bad, (ins, info)
+        assert ("so the clip length comes from there" in info) is (not bad and any(x and not x["bypassed"] and not x["muted"] for x in (ins.get("length"), ins.get("seconds")))), (ins, info)
+        state, _ = saved_run(page, frame, k + 1)
+        assert state["ui"]["len"] == 243 and "graph" not in state  # the graph is the workflow's; the saved settings are the editor's own
+        if sock is not None:  # every value known: the preview is the node's output for that wiring
+            out = node_run(state, **sock)
+            assert out[0] == fr.evaluate("last.plain") and out[1] == frames and [out[4], out[5]] == wh, (ins, out[1], out[4], out[5])
+            assert state["preview"] == out[0][:240]
+            assert state["summary"].split(" · ")[1] == fr.evaluate("(%d/24).toFixed(2)" % frames) + "s", state["summary"]
+    # only the sockets are known to be connected (no graph facts): said, and the editor's own length is previewed
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "wired": {"seconds": True, "width": True}})
+    assert fr.evaluate(REAL) == [243, [1344, 768], 243] and fr.evaluate(STRIP) == ""
+    assert "only known when the workflow runs, so the preview uses this node's 243 frames" in fr.evaluate("$('lenInfo').textContent")
+    # ... and the graph, when it is there, is believed over those flags
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of()))
+    assert "connected" not in fr.evaluate("$('lenInfo').textContent+$('sizeInfo').textContent")
+
+
+def test_real_length_reaches_strip_trim_and_drag(page, base):
+    core = core_mod()
+    ref = dict(REF, wording=2, ui=dict(REF["ui"], shots=2))
+    frame, fr = open_embedded(page, base, {"state": ref, "embeddings": [], "graph": graph_of({"seconds": gsrc("Dur", 10)})})
+    assert fr.evaluate(REAL) == [243, [1344, 768], 124]
+    assert "The preview uses that length: 243 frames, about 10.13 seconds." in fr.evaluate("$('lenInfo').textContent")
+    fr.evaluate("setRefCount('videos',1);render()")
+    assert fr.evaluate("$('vidTrim').textContent").startswith("ComfyUI uses only the first 10.13 s of each reference video")
+    assert fr.evaluate("[$('tlEnd').textContent,document.querySelector('#tl .hd span').textContent]") == ["10.13s", "5.1s"]
+    # dragging a cut places it in the real clip: the saved share prints the tenth under the pointer at 243 frames
+    page.wait_for_timeout(400)
+    drag_cut(page, frame, 0, 0.8)
+    tenth = fr.evaluate("cutTenths(243,[cutpOf(v('s2_cutp'),2,2)])[0]")
+    assert tenth in (80, 81, 82), tenth
+    assert fr.evaluate("v('s2_cutp')") == core.cutp_text(tenth / 10 / (243 / 24))
+    assert f"At {core.mmss(tenth / 10)}, the camera cuts to" in fr.evaluate("last.plain")
+    state, _ = saved_run(page, frame)
+    out = node_run(state, seconds=10)
+    assert out[0] == fr.evaluate("last.plain") and out[1] == 243
+    # new facts while the editor is open (the wiring changed): the preview follows, the settings do not
+    before = fr.evaluate("JSON.stringify(stateForSave())")
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"length": gsrc("Len", 362)})))
+    assert fr.evaluate(REAL) == [362, [1344, 768], 124] and fr.evaluate("JSON.stringify(stateForSave())") == before
+    assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # saved a moment ago: Cancel would not ask
+
+
+HOSTILE = "<img src=x onerror=window.pwned=1>"
+ODD_GRAPHS = [
+    "x", 5, True, [], [1, 2], {}, {"ok": True}, {"ok": "yes", "builder": {}}, {"ok": True, "builder": None, "h3": None},
+    {"ok": True, "builder": {"inputs": "no", "outputs": 7}, "h3": "no"},
+    {"ok": True, "builder": {"inputs": {"length": 7, "seconds": "ten", "width": [1], "height": {"value": "640"}}, "outputs": {"prompt": {"a": 1}}}, "h3": [None, 3, "x"]},
+    {"ok": True, "builder": {"id": {"a": 1}, "inputs": {"length": {"value": None, "title": {"toString": 1}, "bypassed": "yes"}}}, "h3": [{"inputs": {"__proto__x": 1, "ref_image_0": 4}, "widgets": []}]},
+    {"ok": True, "builder": {"inputs": {"length": {"value": 1e400, "title": 12}, "seconds": {"value": -1e400}}}, "h3": [{"type": "MiniMaxH3ReferenceToVideo", "inputs": None, "widgets": None}]},
+    {"ok": True, "builder": {"inputs": {"__proto__": {"length": {"value": 300}}, "constructor": {"value": 1}}}, "h3": [{"type": "MiniMaxH3ReferenceToVideo", "widgets": {"ref_image_size": {"x": 1}}}] * 50},
+    {"ok": False, "builder": {"inputs": {"length": {"value": 300}}}},
+]
+
+
+def test_odd_graph_in_init_is_harmless(page, base):
+    for g in ODD_GRAPHS:
+        frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": g})
+        assert fr.evaluate(REAL) == [243, [1344, 768], 243], (g, fr.evaluate(REAL))
+        ok = fr.evaluate("GRAPH.ok")
+        text = fr.evaluate(STRIP)
+        assert ("Couldn't read the workflow around this node" in text) is (not ok), (g, text)
+        if ok:
+            assert "243 frames" in text and "from this node" in text, (g, text)
+        state, out = saved_run(page, frame)
+        assert out[0] == fr.evaluate("last.plain"), g
+    # a nest far too deep to post is the add-on's business; one that arrives is only read where the shape fits
+    deep = {"ok": True, "builder": {"inputs": {}}, "h3": []}
+    node = deep["builder"]["inputs"]
+    for _ in range(200):
+        node["length"] = {"title": {}}
+        node = node["length"]["title"]
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": deep})
+    assert fr.evaluate(REAL) == [243, [1344, 768], 243]
+    # text from the graph is shown as text, however it arrives: every place a title or a name is printed
+    evil = lambda **kw: gsrc(HOSTILE, **dict({"type": HOSTILE, "output": HOSTILE}, **kw))  # noqa: E731
+    h3 = dict(h3_ref("match", ref_image_0=evil(bypassed=True), ref_image_1=evil(muted=True)), title=HOSTILE)
+    for ins, h in (({"length": evil(), "width": evil(), "height": evil()}, [h3]),
+                   ({"length": evil(value=200), "seconds": evil(value=3), "width": evil(value=640)}, [dict(h3, type="MiniMaxH3ImageToVideo")]),
+                   ({"seconds": evil(value=-1), "width": evil(bypassed=True), "height": evil(muted=True), "length": evil(muted=True)},
+                    [dict(h3_ref(HOSTILE, ref_image_size=evil()), title=HOSTILE)]),
+                   ({"seconds": evil(bypassed=True)}, [dict(h3_ref(HOSTILE), title=HOSTILE)])):
+        frame, fr = open_embedded(page, base, {"state": dict(REF, wording=2), "embeddings": [], "graph": graph_of(ins, h)})
+        text = fr.evaluate(STRIP)
+        assert text.count(HOSTILE) >= 2, text
+        assert fr.evaluate("document.querySelectorAll('img').length") == 0 and fr.evaluate("$('srcStrip').querySelectorAll('*').length") == 16
+        frame.locator("#tabs button[data-t=refs]").click()
+        frame.locator("#tabs button[data-t=clip]").click()
+        page.wait_for_timeout(50)
+        assert fr.evaluate("window.pwned") is None and page.evaluate("window.pwned") is None
+    # titles are cut to 120 characters on the way in, so a huge one cannot swamp the page
+    frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of({"length": gsrc("x" * 100000)})})
+    assert len(fr.evaluate("GRAPH.builder.inputs.length.title")) == 120 and len(fr.evaluate(STRIP)) < 1000
+
+
 
 
 if __name__ == "__main__":

@@ -182,6 +182,13 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .camrow .hint{margin-top:6px}
 .f.own .fl label::after,.camrow.own>label::after,.tg.own>span::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--lab);margin-left:6px;vertical-align:middle}
 /* look cards */
+.src{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:12px}
+.srcc{background:var(--panel);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;min-width:0;font-size:12.5px;line-height:1.45;color:var(--mut);overflow-wrap:anywhere}
+.srcc label{display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.srcc b{display:block;font:600 14px var(--mono);color:var(--fg);margin:3px 0 2px}
+.srcc span{display:block}
+.srcc.warn{border-color:var(--warn)}.srcc.warn .srcn{color:var(--warn)}
+.srce{grid-column:1/-1}
 .looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:8px}
 .lk{text-align:left;border:1px solid var(--bd);background:var(--panel);border-radius:12px;padding:9px 11px;cursor:pointer;min-width:0;transition:border-color .18s,box-shadow .18s,transform .1s}
 .lk:hover{border-color:var(--acc3)}.lk:active{transform:scale(.98)}
@@ -1130,6 +1137,57 @@ const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entrie
 const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
 const flat=g=>flatP(g).map(p=>p[0]);
 const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
+/* What the node's sockets may ask for, as h3_core: frames_from_seconds (24 fps, rounded half up, up to the 17k+5 grid, never above
+   MAX_SOCKET_FRAMES; null when it is not a number above 0) and socket_side (cut to MAX_RESOLUTION, multiples of 32, never below 32). */
+const MAX_SOCKET_FRAMES=3592,MAX_RESOLUTION=16384;
+const framesFromSeconds=s=>typeof s!=="number"||!(s>0&&s<Infinity)?null:s*24>=MAX_SOCKET_FRAMES+0.5?MAX_SOCKET_FRAMES:align(Math.floor(s*24+0.5));
+const socketSide=x=>typeof x!=="number"||!isFinite(x)?null:snap32(Math.max(Math.min(x,MAX_RESOLUTION),0));
+/* ---------- the graph around the node (inside ComfyUI only) ----------
+   GRAPH holds what the add-on read from the workflow (js/h3_builder.js readGraph), as plain data: null when there is none (this
+   page on its own, or an older add-on), {ok:false} when it could not be read. cleanGraph() copies only what is used, in the
+   expected shapes, so nothing odd in the message can break the page. Titles and names in it are other people's text: they are
+   shown with textContent only. */
+let GRAPH=null;
+const H3_IN=/^(?:prompt|length|width|height|ref_image_size|first_frame|last_frame|ref_image_\d{1,2}|ref_video_\d{1,2}|ref_video_audio_\d{1,2}|ref_audio_\d{1,2})$/;
+function cleanGraph(g){
+  if(g==null)return null;
+  try{
+    if(!isObj(g)||g.ok!==true||!isObj(g.builder))return{ok:false};
+    const str=x=>typeof x==="string"?x.slice(0,120):"",num=x=>typeof x==="number"&&isFinite(x)?x:null,id=x=>num(x)!=null||(typeof x==="string"&&x.length<=64)?x:null;
+    const src=x=>!isObj(x)?null:{id:id(x.id),title:str(x.title),type:str(x.type),output:str(x.output),bypassed:x.bypassed===true,muted:x.muted===true,missing:x.missing===true,
+      value:num(x.value),unit:x.unit==="seconds"||x.unit==="frames"?x.unit:null,preview:typeof x.preview==="string"&&x.preview.length<=2048?x.preview:null};
+    const own=(o,k)=>isObj(o)&&Object.prototype.hasOwnProperty.call(o,k)?o[k]:null;
+    const bi=own(g.builder,"inputs"),bo=own(g.builder,"outputs"),inputs={},outputs={};
+    for(const k of["length","seconds","width","height"])inputs[k]=src(own(bi,k));
+    for(const k of["prompt","length_frames","width","height","ref_image_size"]){const a=own(bo,k);outputs[k]=(Array.isArray(a)?a:[]).slice(0,32).filter(isObj).map(t=>({node:id(t.node),input:str(t.input)}))}
+    const h3=(Array.isArray(g.h3)?g.h3:[]).slice(0,4).filter(isObj).map(n=>{const ins={},ws={},ni=own(n,"inputs"),nw=own(n,"widgets");
+      if(isObj(ni))for(const k of Object.keys(ni).slice(0,64))if(H3_IN.test(k))ins[k]=src(ni[k]);
+      for(const k of["width","height","length"])ws[k]=num(own(nw,k));
+      ws.ref_image_size=str(own(nw,"ref_image_size"));
+      return{id:id(n.id),title:str(n.title),type:str(n.type),mode:num(n.mode)||0,inputs:ins,widgets:ws}});
+    return{ok:true,builder:{id:id(g.builder.id),inputs,outputs},h3};
+  }catch(e){return{ok:false}}
+}
+/* New facts from the add-on (when the editor opens, and after the wiring changed): the preview follows them. */
+function setGraph(g){GRAPH=cleanGraph(g);render()}
+const srcName=s=>s&&(s.title||s.type)?`'${s.title||s.type}'`:"another node";
+const offWord=s=>s.muted?"muted":"bypassed";
+/* What the node will really use, by its own rules (h3_core.build): the length socket, else the seconds socket, else this editor's
+   length; a wired width or height replaces that side of the size. Each socket is one of
+     null                 not connected;
+     {off:true, src}      its source is bypassed or muted, so nothing arrives when the workflow is queued: as not connected;
+     {src, value}         connected; value is the number the graph shows (a constant), or null when it is only known at run time.
+   With an unknown value the preview keeps the editor's own. -> {frames, from:"own"|"length"|"seconds", known, sock, sides:[w|null,h|null]} */
+function real(){
+  const B=GRAPH&&GRAPH.ok?GRAPH.builder.inputs:null;
+  const sock={};for(const k in WIRED){const s=B?B[k]:null;sock[k]=B?(s?(s.bypassed||s.muted?{off:true,src:s}:{src:s,value:s.missing?null:s.value}):null):WIRED[k]?{src:null,value:null}:null}
+  const on=k=>sock[k]&&!sock[k].off?sock[k]:null,L=on("length"),S=on("seconds");
+  let frames=ui.len,from="own",known=true,badSeconds=false;
+  if(L){from="length";if(L.value!=null&&Math.abs(L.value)<=2147483647)frames=align(L.value);else known=false}
+  else if(S){if(S.value==null){from="seconds";known=false}else{const f=framesFromSeconds(S.value);if(f==null)badSeconds=true;else{from="seconds";frames=f}}}
+  const sides=["width","height"].map(k=>{const x=on(k);return x&&x.value!=null?socketSide(x.value):null});
+  return{frames,from,known,badSeconds,sock,on,sides};
+}
 /* The editor's own sizes: h3_core.SHAPES, SIZES, PIXEL_BUDGET and size_of. Native, then draft sizes of about 0.4 and 0.3 megapixels. */
 const SHAPES=["16:9","9:16","1:1","4:3","3:4","21:9","custom"],PIXEL_BUDGET=1344*768,
   SIZES={"16:9":{native:[1344,768],"0.4":[832,480],"0.3":[736,416]},"9:16":{native:[768,1344],"0.4":[480,832],"0.3":[416,736]},"1:1":{native:[768,768],"0.4":[640,640],"0.3":[576,576]},
@@ -1259,7 +1317,11 @@ function build(){
       h("div",{class:"hint",id:"lookInfo"}),
       h("div",{id:"lookDiceRow",style:"margin-top:12px",hidden:true},lookDice,h("div",{class:"hint",id:"lookDiceInfo",style:"margin-top:6px"}))),
     cfg.fields.style?h("div",{class:"grid",style:"margin-top:12px"},fsel(1,"style","style")):null);lookCard.id="lookCard";
-  mkp("clip").append(note("modeNote"),lookCard,
+  /* Where the length, the frame size and the reference-picture setting come from (inside ComfyUI, once the graph is known). */
+  const srcCell=(id,label)=>h("div",{class:"srcc",id},h("label",{},label),h("b",{id:id+"V"}),h("span",{id:id+"From"}),h("span",{class:"srcn",id:id+"Note"}));
+  const srcStrip=EMBED?h("div",{class:"src",id:"srcStrip",hidden:true},srcCell("srcLen","Length"),srcCell("srcSize","Frame size"),srcCell("srcRef","Reference pictures"),
+    h("div",{class:"srcc srce",id:"srcErr",hidden:true},"Couldn't read the workflow around this node, so the preview uses this node's own length and size.")):null;
+  mkp("clip").append(note("modeNote"),srcStrip,lookCard,
     card("Length",[],h("div",{class:"lenrow",id:"lenSeg"}),
       h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom")ui.len=snapLen(+v("customLen")||124);render()}})),
       h("div",{class:"hint",id:"lenInfo"}),
@@ -1456,12 +1518,12 @@ function removeShot(i){const n=ui.shots,max=maxShots();if(n<2||i<1||i>n)return;c
 let tlKey="",tlEls={sg:[],hd:[]};
 const cutps=()=>range(ui.shots).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,ui.shots));
 /* the cuts in whole tenths of a second, at the length the preview uses */
-const cutsNow=()=>cutTenths(ui.len,cutps());
+const cutsNow=()=>cutTenths(real().frames,cutps());
 /* After the number of shots changed: cuts that are not in rising order go back to even spacing. */
 function fixCuts(){const p=cutps();if(p.every((x,k)=>x>(k?p[k-1]:0)))return;for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value=""}
 function autoSpace(){commit();customTempo();for(let i=2;i<=ui.shots;i++)$(`s${i}_cutp`).value="";render();toast("Cuts spaced evenly")}
 function drawTimeline(){
-  const tl=$("tl");if(!tl)return;const n=ui.shots,dur=ui.len/24,c=[0].concat(cutsNow().map(x=>x/10));
+  const tl=$("tl");if(!tl)return;const n=ui.shots,dur=real().frames/24,c=[0].concat(cutsNow().map(x=>x/10));
   while(c.length<n)c.push(dur);  // only a length below the editor's shortest could leave a shot without a cut
   if(tlKey!==String(n)||!tl.firstChild){tlKey=String(n);tl.replaceChildren();tlEls={sg:[],hd:[]};
     for(const i of range(n)){const sg=h("div",{class:"sg",title:`Go to Shot ${i}`,onclick:()=>{ui.shotTab=i;showShot();setTab("shots");paintShotTabs();drawTimeline()}},h("b",{},"Shot "+i),h("span"));tl.append(sg);tlEls.sg.push(sg)}
@@ -1474,7 +1536,7 @@ function drawTimeline(){
 }
 /* Drag the cut that starts shot i: whole tenths of a second, at least a tenth from its neighbours and from the ends. What is
    saved is the proportion of the clip, which prints the same tenth at this length. */
-function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),frames=ui.len,dur=frames/24;
+function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd.classList.add("drag");const rect=$("tl").getBoundingClientRect(),frames=real().frames,dur=frames/24;
   const mv=ev=>{const c=cutsNow(),lo=(i>2?c[i-3]:0)+1,hi=(i<ui.shots?c[i-1]:Math.floor((frames*10-1)/24)+1)-1;
     const x=Math.min(Math.max(Math.round((ev.clientX-rect.left)/rect.width*dur*10),lo),hi);$(`s${i}_cutp`).value=cutpText(x/10/dur);customTempo();render()};
   const up=()=>{hd.classList.remove("drag");hd.removeEventListener("pointermove",mv);hd.removeEventListener("pointerup",up);hd.removeEventListener("pointercancel",up)};
@@ -1482,17 +1544,19 @@ function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd
 
 /* ---------- prompt assembly (same rules as the node) ---------- */
 function cam(m,a,s){const vb=MOTIONS[m];if(!vb)return"";return`The camera${{slow:" slowly",fast:" quickly"}[s]||""} ${vb}${{small:" by a small amount",large:" by a large amount"}[a]||""}.`}
-/* `frames` is the clip length the prompt is written for: the editor's own, unless the caller knows the real one. */
-function compose(frames=ui.len){
-  const W=[],asked=ui.shots,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
+/* `frames` is the clip length the prompt is written for: the one the node will really use when the graph shows it (real()),
+   otherwise the editor's own. A wired width or height replaces that side of the size, as in the node. */
+function compose(frames=real().frames){
+  const R=real(),W=[],asked=ui.shots,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
   /* cut times follow the length; a shot that has no tenth of a second left is not written, here or in any note */
   const cutx=cutTenths(frames,range(asked).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,asked))),n=cutx.length+1;
   for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
-  if(ui.lenMode==="custom"&&+v("customLen")!==ui.len)W.push(["clip",`Custom length ${v("customLen")} snapped to ${ui.len} frames (lengths must be 17k+5).`,"fix"]);
+  if(ui.lenMode==="custom"&&+v("customLen")!==ui.len&&R.from==="own")W.push(["clip",`Custom length ${v("customLen")} snapped to ${ui.len} frames (lengths must be 17k+5).`,"fix"]);
   if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
   let wh=sizeOf(v("shape"),v("tier"),v("draft"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
+  wh=[R.sides[0]||wh[0],R.sides[1]||wh[1]];
   /* the old square preset arrives as a custom 1024x1024 (migrate): the note then offers the new square in one click */
-  if(wh[0]*wh[1]>PIXEL_BUDGET)W.push(["clip",`${wh[0]}\u00d7${wh[1]} is above H3's pixel budget (1344\u00d7768 = 1,032,192 pixels).`,"",wh[0]===1024&&wh[1]===1024?{id:"use768",label:"Use 768\u00d7768",run:use768}:null]);
+  if(wh[0]*wh[1]>PIXEL_BUDGET)W.push(["clip",`${wh[0]}\u00d7${wh[1]} is above H3's pixel budget (1344\u00d7768 = 1,032,192 pixels).`,"",wh[0]===1024&&wh[1]===1024&&!R.sides[0]&&!R.sides[1]?{id:"use768",label:"Use 768\u00d7768",run:use768}:null]);
   if(n<asked)W.push(["clip",`The clip is too short for ${asked} shots; only ${n} are written.`]);
   for(const i of range(n))if((i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0)<240)W.push(["clip",`Shot ${i} lasts under 1 second.`]);  // in 240ths of a second
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
@@ -1603,7 +1667,7 @@ function paintOutput(r){
   else ob.replaceChildren(...r.blocks.map(b=>h("div",{class:"os"},h("div",{class:"ok"},b.k),h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+": "+b.t,"Section copied")},svg("copy")),h("div",{class:"ot",html:hl(b.t,b.k)}))));
 }
 function render(){
-  const mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects,dur=ui.len/24;
+  const mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects,dur=ui.len/24,R=real(),rdur=R.frames/24;
   for(const j of range(ms)){const id=strip(v(`subj${j}_identity`));$("prev"+j).textContent=id?cap(full(j))+".":"Not set yet. Pick an identity to add this subject.";$("av"+j).replaceChildren(svg(TYPEI[subjType(j)]||"plus"));$("sc"+j).classList.toggle("off",!id);$(`f_subj${j}_source`).classList.toggle("dim",!ref&&!FRAME_PICS[mode]);$(`f_subj${j}_retention`).classList.toggle("dim",!ref)}
   document.querySelectorAll(".sn").forEach(e=>{const j=+e.dataset.j,id=strip(v(`subj${j}_identity`));e.textContent=id?cap(id):`Subject ${j} (not set)`;e.closest(".sis").classList.toggle("dim",!id)});
   const who1=j=>{const id=strip(v(`subj${j}_identity`));return id?cap(id):`Subject ${j} (not set)`};
@@ -1613,7 +1677,8 @@ function render(){
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
-  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(WIRED.length?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(WIRED.seconds?" The seconds input is ignored.":""):WIRED.seconds?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"");
+  $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(R.on("length")?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(R.on("seconds")?" The seconds input is ignored.":""):R.badSeconds?" This node's seconds input is connected, but what it gives isn't a number above 0, so the node ignores it.":R.on("seconds")?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"")
+    +(R.from==="own"?"":R.known?` The preview uses that length: ${R.frames} frames, about ${rdur.toFixed(2)} seconds.`:` Its value is only known when the workflow runs, so the preview uses this node's ${ui.len} frames.`);
   $("customLenRow").hidden=ui.lenMode!=="custom";paintSize();syncOwn();paintCam();paintLockInfo();
   /* References tab. Full reference: the pictures plugged in, with roles, then videos, audio and the task. A picture mode: only its
      frame pictures, each with the people tied to it. Text only: the note alone. What a mode does not use is hidden, not dimmed. */
@@ -1626,7 +1691,7 @@ function render(){
     $("vidSock"+k).textContent=`ref_video_${k-1} \u00b7 `+(!inUse(`video${k}_role`)?"unused":L.st[k]?`ref_video_audio_${k-1} \u2192 <Audio ${L.st[k]}>`:st==="(none)"?`leave ref_video_audio_${k-1} empty`:"")}
   for(const a of range(NA)){$("audRow"+a).hidden=a>refs.audios;$("audLab"+a).textContent=`<Audio ${L.au[a]||L.next(a)}>`}
   $("vidNone").hidden=refs.videos>0;$("audNone").hidden=refs.audios>0;
-  $("vidTrim").hidden=refs.videos<1;$("vidTrim").textContent=`ComfyUI uses only the first ${dur.toFixed(2)} s of each reference video (the clip length), cut down to 17k+5 frames.`;
+  $("vidTrim").hidden=refs.videos<1;$("vidTrim").textContent=`ComfyUI uses only the first ${rdur.toFixed(2)} s of each reference video (the clip length), cut down to 17k+5 frames.`;
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Subjects tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
@@ -1637,13 +1702,48 @@ function render(){
   $("warns").replaceChildren(...r.W.flatMap(([tab,m,kind,act])=>[h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m)),
     act?h("button",{type:"button",class:"chip",id:act.id,style:"margin-top:6px",onclick:act.run},act.label):null]).filter(Boolean));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
-  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(WIRED.width||WIRED.height?" This node's width/height input is connected, so that side of the size comes from there.":"");
+  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(R.on("width")||R.on("height")?" This node's width/height input is connected, so that side of the size comes from there.":"");
+  paintSrc(r,R);
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
-  $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${ui.len} frames`;
+  $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${r.frames} frames`;
   paintShotTabs();drawTimeline();snapshot();
 }
 
 /* ---------- state, undo, shuffle ---------- */
+/* The source strip at the top of Clip: what the node will really use, and the node each value comes from. Text nodes only. */
+function paintSrc(r,R){
+  const box=$("srcStrip");if(!box)return;
+  box.hidden=!GRAPH;if(!GRAPH)return;
+  const bad=!GRAPH.ok;$("srcErr").hidden=!bad;for(const id of["srcLen","srcSize","srcRef"])$(id).hidden=bad;if(bad)return;
+  const put=(id,val,from,note2,warn)=>{$(id+"V").textContent=val;$(id+"From").textContent=from;$(id+"Note").textContent=note2||"";$(id).classList.toggle("warn",!!warn)};
+  const off=k=>R.sock[k]&&R.sock[k].off?`${srcName(R.sock[k].src)} is ${offWord(R.sock[k].src)}, so the ${k} input gets nothing and counts as not connected.`:"";
+  /* length */
+  const L=R.on("length"),S=R.on("seconds"),by=L||S,notes=[off("length"),off("seconds")].filter(Boolean);
+  if(R.badSeconds)notes.push(`${srcName(S.src)} gives ${S.value} on the seconds input, which isn't a number above 0, so it is ignored.`);
+  if(S&&S.value!=null&&S.value*24>=MAX_SOCKET_FRAMES+0.5&&!L)notes.push("That is above the H3 node's limit of 3600 frames.");
+  put("srcLen",`${R.frames} frames \u00b7 ${(R.frames/24).toFixed(2)} s`,
+    R.from==="own"?"from this node":R.known?`from ${srcName(by.src)}, on the ${R.from} input`+(L&&S?" (the seconds input is ignored)":"")
+      :`length comes from ${srcName(by.src)}; its value is only known when the workflow runs, so the preview uses ${R.frames} frames`,notes.join(" "),!R.known);
+  /* frame size: each side is the editor's own, a number from a constant, or only known at run time */
+  const side=["width","height"].map((k,i)=>{const x=R.on(k);return{k,x,own:!x,known:!!x&&R.sides[i]!=null,name:x?srcName(x.src):""}}),[sw,sh]=side;
+  const wired=side.filter(x=>!x.own),dark=wired.filter(x=>!x.known),same=wired.length===2&&sw.name===sh.name,sn=[off("width"),off("height")].filter(Boolean);
+  put("srcSize",`${r.wh[0]}\u00d7${r.wh[1]}`,
+    !wired.length?"from this node":dark.length?`${wired.length===2?"size":dark[0].k} comes from ${dark.length===2&&!same?`${sw.name} and ${sh.name}`:dark[0].name}; its value is only known when the workflow runs, so the preview uses ${dark.length===2||wired.length===2?`${r.wh[0]}\u00d7${r.wh[1]}`:r.wh[dark[0].k==="width"?0:1]}`
+      :same?`from ${sw.name}, on the width and height inputs`:wired.map(x=>`${x.k} from ${x.name}`).join(", ")+(wired.length<2?`; ${sw.own?"width":"height"} from this node`:""),sn.join(" "),dark.length>0);
+  /* reference pictures: the H3 reference node's setting, and what is plugged into it */
+  const H=GRAPH.h3[0],isRef=H&&H.type==="MiniMaxH3ReferenceToVideo";
+  if(!H)put("srcRef","\u2014","No MiniMax H3 node found in this workflow.");
+  else if(!isRef)put("srcRef","not used",`${srcName(H)} takes a first and a last frame, not reference pictures.`);
+  else{const x=H.inputs.ref_image_size,mine=x&&!x.bypassed&&!x.muted&&x.id!=null&&x.id===GRAPH.builder.id&&x.output==="ref_image_size",other=x&&!x.bypassed&&!x.muted&&!mine;
+    const w=H.widgets.ref_image_size,set=mine?(v("refsize")==="max"?"max":"match"):other?null:w==="match"||w==="max"?w:null,s=snap32(Math.sqrt(r.wh[0]*r.wh[1])),draft=set==="match"&&shapeNow()!=="custom"&&v("tier")==="draft";
+    const pics=Object.keys(H.inputs).filter(k=>/^ref_image_\d+$/.test(k)).sort((a,b)=>a.slice(10)-b.slice(10)),live=pics.filter(k=>H.inputs[k]&&!H.inputs[k].bypassed&&!H.inputs[k].muted);
+    const dead=pics.filter(k=>H.inputs[k]&&(H.inputs[k].bypassed||H.inputs[k].muted)).map(k=>`${k}: ${srcName(H.inputs[k])} is ${offWord(H.inputs[k])}, so no picture arrives there.`);
+    put("srcRef",set||(other?"set elsewhere":"not known"),
+      (set==="match"?`match: references are shrunk to the clip's pixel count (about ${s}\u00d7${s} here)`:set==="max"?"max: references keep up to 2048 px on the short edge, which is slower"
+        :other?`the setting comes from ${srcName(x)}; its value is only known when the workflow runs`:`the setting on ${srcName(H)} could not be read`)
+        +(mine?", set on this node":set?`, set on ${srcName(H)}`:"")+".",
+      [draft?"At a draft size that leaves little of each picture.":"",`${plural(live.length,"picture")} plugged in.`,...dead].filter(Boolean).join(" "),draft)}
+}
 function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{})}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
@@ -1852,7 +1952,7 @@ function start(state){
 function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{})}}
 function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(OLD&&e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"))}
 function saveToNode(){
-  const st=stateForSave(),dur=(ui.len/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
+  const R=real(),st=stateForSave(),dur=((R.known?R.frames:ui.len)/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
   st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
   LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();parent.postMessage({type:"h3pb:save",state:st},"*");
@@ -1870,7 +1970,7 @@ if(EMBED){
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||!e.data||typeof e.data!=="object")return;const m=e.data;
     if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
-      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);start(m.state);setEmbeddings(m.embeddings)}
+      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings)}
     else if(m.type==="h3pb:requestClose")requestClose()});
   parent.postMessage({type:"h3pb:ready"},"*");
 }else start(null);

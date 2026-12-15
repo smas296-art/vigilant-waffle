@@ -164,10 +164,46 @@ def setup_js(t):
       render(); }})()"""
 
 
+# lengths a constant node might hold, for the cases whose graph the editor has been told about
+GRAPH_LEN = [{"seconds": 10.0}, {"length": 300}, {"seconds": 7.5}, {"length": 150}, {"seconds": 12.34}]
+
+
+def graph_facts(sock):
+    """What js/h3_builder.js readGraph reports when a constant node feeds each of these sockets of the builder."""
+    src = lambda k, x: {"id": 10 + len(k), "title": k.title(), "type": "PrimitiveFloat" if k == "seconds" else "PrimitiveInt",  # noqa: E731
+                        "output": "FLOAT" if k == "seconds" else "INT", "bypassed": False, "muted": False, "missing": False,
+                        "value": x, "unit": None, "preview": None}
+    return {"ok": True, "builder": {"id": 1, "inputs": {k: src(k, sock[k]) if k in sock else None for k in ("length", "seconds", "width", "height")},
+                                    "outputs": {}}, "h3": []}
+
+
+def test_socket_maths_match_the_node(page, base):
+    """framesFromSeconds / align / socketSide in the editor are h3_core's frames_from_seconds / align_frames / socket_side."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    secs = [0.01, 0.2, 0.2083, 0.21, 1, 2.0, 3.21, 5, 7, 7.5, 7.99, 10, 12.34, 12.5, 19.99, 149.0, 149.6, 149.68, 149.6875, 149.7, 150, 1e9, 1e300,
+            0, -1, -0.0, 5 / 24, 22 / 24, 21.5 / 24, 22.5 / 24] + [k / 48 for k in range(1, 400, 7)] + [k * 0.1 for k in range(1, 200, 3)]
+    got = fr.evaluate("xs=>xs.map(framesFromSeconds)", secs)
+    want = [core.frames_from_seconds(x) for x in secs]
+    assert got == want, [(x, a, b) for x, a, b in zip(secs, got, want) if a != b][:5]
+    assert None in want and core.MAX_SOCKET_FRAMES in want and 124 in want and 243 in want and len(set(want)) > 15
+    assert fr.evaluate("[framesFromSeconds('5'),framesFromSeconds(null),framesFromSeconds(NaN),framesFromSeconds(Infinity),framesFromSeconds(true)]") == [None] * 5
+    assert [core.frames_from_seconds(x) for x in ("5", None, float("nan"), float("inf"), True)] == [None] * 5
+    lens = [-5, 0, 1, 4.9, 5, 6, 21, 22, 23, 39, 100, 123, 124, 125, 200, 200.7, 243, 481, 700, 3592, 3600, 10 ** 6, 2 ** 31 - 1]
+    assert fr.evaluate("xs=>xs.map(align)", lens) == [core.align_frames(x) for x in lens]
+    sides = [-99999, -1, 0, 1, 15.9, 16, 31, 32, 47, 48, 49, 100, 500, 767, 768, 784, 1000, 1344, 1350, 16383, 16384, 16385, 99999, 1e12, 640.5]
+    got = fr.evaluate("xs=>xs.map(socketSide)", sides)
+    want = [core.socket_side(x, "width", []) for x in sides]
+    assert got == want, [(x, a, b) for x, a, b in zip(sides, got, want) if a != b][:5]
+    assert fr.evaluate("[socketSide('640'),socketSide(null),socketSide(NaN),socketSide(Infinity)]") == [None] * 4
+    assert [core.socket_side(x, "width", []) for x in (None, float("nan"), float("inf"))] == [None] * 3
+    assert fr.evaluate("[MAX_SOCKET_FRAMES,MAX_RESOLUTION]") == [core.MAX_SOCKET_FRAMES, core.MAX_RESOLUTION]
+
+
 def test_preview_equals_queued_prompt(page, base):
     frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
-    bad, seen = 0, {}
+    bad, seen, graphed = 0, {}, 0
     for t in range(N):
+        fr.evaluate("setGraph(null)")  # the case before may have left its graph
         fr.evaluate(setup_js(t))
         preview, wh, frames = fr.evaluate("last.plain"), fr.evaluate("last.wh"), fr.evaluate("ui.len")
         frame.locator("#bSave").click()
@@ -192,7 +228,21 @@ def test_preview_equals_queued_prompt(page, base):
             sock["seconds"] = (frames - 3) / 24
         if t % 9 == 7:
             sock.update(width=wh[0] + 10, height=wh[1] - 6)
-        if frames != own:
+        if t % 5 == 0:
+            # Every fifth case the add-on has read the graph: constants feed the sockets, so the editor's own preview (text,
+            # cut times, size, length) is already for what the node will be given. Cases with no socket yet get one here.
+            if not {"length", "seconds"} & set(sock):
+                sock.update(GRAPH_LEN[t // 5 % len(GRAPH_LEN)])
+            if t % 10 == 0 and "width" not in sock:
+                sock.update(width=1000 + t, height=500 - t)
+            frames = core.align_frames(sock["length"]) if "length" in sock else core.frames_from_seconds(sock["seconds"])
+            wh = [core.socket_side(sock.get(k), k, []) or wh[i] for i, k in enumerate(("width", "height"))]
+            fr.evaluate(f"setGraph({json.dumps(graph_facts(sock))})")
+            preview, wh2, frames2 = fr.evaluate("[last.plain,last.wh,last.frames]")
+            assert wh2 == wh and frames2 == frames and fr.evaluate("ui.len") == own == state["ui"]["len"], (t, sock, wh2, frames2)
+            assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # facts about the graph are not settings
+            graphed += 1
+        elif frames != own:
             preview, wh2 = fr.evaluate(f"(()=>{{const r=compose({frames});last=r;return [r.plain,r.wh]}})()")
             assert wh2 == wh and fr.evaluate("ui.len") == own == state["ui"]["len"]
         warns = fr.evaluate("last.W.map(w=>w[1])")
@@ -342,7 +392,8 @@ def test_preview_equals_queued_prompt(page, base):
         if out[0] != preview:
             bad += 1
             print(f"MISMATCH in the cut-on-the-end case {own} {sock}")
-    print(f"parity: {N - bad}/{N} identical")
+    assert graphed == N // 5, graphed
+    print(f"parity: {N - bad}/{N} identical ({graphed} with the length and size read from the graph)")
     print("covered:", ", ".join(f"{k} {n}" for k, n in seen.items()))
     assert bad == 0
     # the setups really hold conversations: each of these occurs in at least three of the sixty

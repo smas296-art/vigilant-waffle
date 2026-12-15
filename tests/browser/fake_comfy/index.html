@@ -18,12 +18,18 @@ class FakeWidget {
     this.callback?.(this.value, canvas, node, pos);
   }
 }
-// LGraphNode stand-in: the constructor adds the Python-declared widgets, then LiteGraph.createNode calls onNodeCreated.
+// LGraphNode stand-in. `builder: true` gives the builder's Python-declared widgets and a box on the page; then
+// LiteGraph.createNode calls onNodeCreated. Every node joins app.graph, which gives it its id.
 class FakeNode {
-  constructor() {
+  constructor(builder = true) {
     this.widgets = [];
+    this.inputs = [];
+    this.outputs = [];
+    this.mode = 0; // LGraphEventMode: 0 always, 2 never (muted), 4 bypass
     this.size = [200, 120];
     this.dirty = 0;
+    app.graph.add(this);
+    if (!builder) return;
     this.box = document.createElement("div");
     this.box.className = "node";
     this.box.style.cssText = "border:1px solid #888;padding:8px;width:360px";
@@ -50,14 +56,84 @@ class FakeNode {
   }
   widget(name) { return this.widgets.find(w => w.name === name); }
 }
+const slots = list => list.map(([name, type, extra]) => ({ name, type, link: null, ...(extra || {}) }));
+const outs = list => list.map(([name, type]) => ({ name, type, links: null }));
 // The builder node's optional forceInput inputs are slots with no widget, in the order h3_ui.INPUT_TYPES lists them;
-// LiteGraph keeps the link id in input.link.
+// LiteGraph keeps the link id in input.link. Outputs are h3_ui.RETURN_NAMES.
 class H3Node extends FakeNode {
   constructor() {
     super();
-    this.inputs = [["length", "INT"], ["seconds", "FLOAT"], ["width", "INT"], ["height", "INT"]].map(([name, type]) => ({ name, type, link: null }));
+    this.type = this.comfyClass = "H3PromptBuilderUI";
+    this.title = "MiniMax H3 Prompt Builder";
+    this.inputs = slots([["length", "INT"], ["seconds", "FLOAT"], ["width", "INT"], ["height", "INT"]]);
+    this.outputs = outs([["prompt", "STRING"], ["length_frames", "INT"], ["duration_s", "FLOAT"], ["random_picks", "STRING"],
+                         ["width", "INT"], ["height", "INT"], ["warnings", "STRING"], ["ref_image_size", "COMBO"]]);
   }
 }
+// The nodes around the builder in a MiniMax H3 workflow, with the names ComfyUI gives them (comfy_extras/nodes_minimax_h3.py,
+// nodes_primitive.py, nodes.py; a widget that can take a link is also an input slot with `widget`). Plain data, no behaviour.
+function plain(type, title, inputs, outputs, widgets) {
+  const n = new FakeNode(false);
+  Object.assign(n, { type, comfyClass: type, title, inputs: slots(inputs), outputs: outs(outputs) });
+  for (const [name, value, kind] of widgets) n.widgets.push(new FakeWidget(kind || (typeof value === "number" ? "number" : "combo"), name, value, null, {}));
+  return n;
+}
+const W = name => ({ widget: { name } });
+window.make = {
+  h3Ref: () => plain("MiniMaxH3ReferenceToVideo", "MiniMax H3 Reference to Video",
+    [["clip", "CLIP"], ["vae", "VAE"], ["audio_vae", "VAE"],
+     ["ref_images.ref_image_0", "IMAGE"], ["ref_images.ref_image_1", "IMAGE"], ["ref_images.ref_image_2", "IMAGE"],
+     ["ref_videos.ref_video_0", "IMAGE"], ["ref_video_audios.ref_video_audio_0", "AUDIO"], ["ref_audios.ref_audio_0", "AUDIO"],
+     ["prompt", "STRING", W("prompt")], ["width", "INT", W("width")], ["height", "INT", W("height")], ["length", "INT", W("length")],
+     ["ref_image_size", "COMBO", W("ref_image_size")]],
+    [["positive", "CONDITIONING"], ["LATENT", "LATENT"]],
+    [["prompt", "", "text"], ["width", 1344], ["height", 768], ["length", 124], ["ref_image_size", "match"]]),
+  h3Image: () => plain("MiniMaxH3ImageToVideo", "MiniMax H3 Image to Video",
+    [["clip", "CLIP"], ["vae", "VAE"], ["prompt", "STRING", W("prompt")], ["width", "INT", W("width")], ["height", "INT", W("height")],
+     ["length", "INT", W("length")], ["first_frame", "IMAGE"], ["last_frame", "IMAGE"]],
+    [["positive", "CONDITIONING"], ["LATENT", "LATENT"]],
+    [["prompt", "", "text"], ["width", 1344], ["height", 768], ["length", 124]]),
+  loadImage: (file = "picture.png") => plain("LoadImage", "Load Image", [], [["IMAGE", "IMAGE"], ["MASK", "MASK"]], [["image", file], ["upload", "image", "button"]]),
+  intConst: (v, title = "Int") => plain("PrimitiveInt", title, [], [["INT", "INT"]], [["value", v], ["control_after_generate", "fixed"]]),
+  floatConst: (v, title = "Float") => plain("PrimitiveFloat", title, [], [["FLOAT", "FLOAT"]], [["value", v]]),
+  reroute: () => plain("Reroute", "Reroute", [["", "*"]], [["", "*"]], []),
+  // computed when the workflow runs: nothing here can be read as a constant
+  mathExpr: (expression = "a * 24") => plain("ComfyMathExpression", "Math Expression", [["values.a", "FLOAT,INT,BOOLEAN"], ["values.b", "FLOAT,INT,BOOLEAN"]],
+    [["FLOAT", "FLOAT"], ["INT", "INT"], ["BOOL", "BOOLEAN"]], [["expression", expression, "text"]]),
+  resolution: (title = "Resolution Selector (Size)") => plain("ResolutionSelector", title, [], [["width", "INT"], ["height", "INT"]],
+    [["aspect_ratio", "1:1 (Square)"], ["megapixels", 0.3], ["multiple", 32]]),
+  lora: () => plain("LoraLoaderModelOnly", "Load LoRA", [["model", "MODEL"]], [["MODEL", "MODEL"]], [["lora_name", "h3_8step.safetensors"], ["strength_model", 1]]),
+  model: () => plain("UNETLoader", "Load Diffusion Model", [], [["MODEL", "MODEL"]], [["unet_name", "h3.safetensors"], ["weight_dtype", "default"]]),
+};
+// LGraphNode.connect, as data only: slots by name (or index); the link goes into graph.links and both nodes hear of it.
+const slotOf = (list, k) => typeof k === "number" ? k : list.findIndex(s => s.name === k || s.name.endsWith("." + k));
+window.link = (a, out, b, inp) => {
+  const g = app.graph, o = slotOf(a.outputs, out), i = slotOf(b.inputs, inp);
+  if (o < 0 || i < 0) throw new Error(`no slot ${out} -> ${inp}`);
+  const l = { id: ++g.lastLinkId, origin_id: a.id, origin_slot: o, target_id: b.id, target_slot: i, type: a.outputs[o].type };
+  g.links.set(l.id, l);
+  (a.outputs[o].links ??= []).push(l.id);
+  b.inputs[i].link = l.id;
+  a.onConnectionsChange?.(2, o, true, l, a.outputs[o]);
+  b.onConnectionsChange?.(1, i, true, l, b.inputs[i]);
+  return l;
+};
+// A trimmed stand-in for a real MiniMax H3 reference workflow, with the builder dropped in: a duration in seconds that a
+// maths node turns into frames for the H3 node, a size picker, an 8-step LoRA behind a bypassed one, and two Load Image
+// nodes, the second bypassed. Nothing feeds the builder's own sockets yet; each test wires what it is about.
+window.h3Workflow = () => {
+  const m = window.make, w = {
+    builder: window.createNode(), h3: m.h3Ref(), seconds: m.floatConst(5, "Float (Duration)"), frames: m.mathExpr("max(5, round(a * 24)) + (5 - (max(5, round(a * 24)) % 17)) % 17"),
+    size: m.resolution(), pic1: m.loadImage("one.png"), pic2: m.loadImage("two.png"), model: m.model(), lora1: m.lora(), lora8: m.lora(),
+  };
+  w.pic2.mode = 4; w.lora1.mode = 4;
+  window.link(w.seconds, "FLOAT", w.frames, "values.a"); window.link(w.frames, "INT", w.h3, "length");
+  window.link(w.size, "width", w.h3, "width"); window.link(w.size, "height", w.h3, "height");
+  window.link(w.pic1, "IMAGE", w.h3, "ref_image_0"); window.link(w.pic2, "IMAGE", w.h3, "ref_image_1");
+  window.link(w.model, "MODEL", w.lora1, "model"); window.link(w.lora1, "MODEL", w.lora8, "model");
+  window.link(w.builder, "prompt", w.h3, "prompt");
+  return w;
+};
 for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(H3Node, { name: "H3PromptBuilderUI" }, app);
 class OtherNode extends FakeNode {}
 for (const ext of app.extensions) await ext.beforeRegisterNodeDef?.(OtherNode, { name: "KSampler" }, app);
