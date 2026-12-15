@@ -2290,8 +2290,8 @@ def test_vary_count_only_counts_real_draws(page, base):
     # Vary all says how many really vary
     frame.locator("#f_lookDice").click()
     frame.locator("#varyAll").click()
-    n = fr.evaluate("[...locks].filter(id=>!(lookPool(id)||[0,0]).length||(lookPool(id)||[0,0]).length>1).length")
-    assert fr.evaluate("locks.size") > n > 20 and fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run"
+    n = len([x for x in node_run(fr.evaluate("stateForSave()"))[3].split("\n") if " = " in x])  # the node's picks: no field of a shot or a subject that is not in use
+    assert fr.evaluate("locks.size") > n > 10 and fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run", (n, fr.evaluate("$('lockInfo').textContent"))
     assert fr.evaluate("$('toast').textContent") == f"{n} fields vary per run"
 
 
@@ -3351,6 +3351,8 @@ def test_cast_strip_add_remove(page, base):
     assert "the man" not in plain.lower() and plain == node_run(fr.evaluate("stateForSave()"))[0]
     toast = fr.evaluate("$('toast').textContent")
     assert "removed" in toast and "2 of their lines" in toast and "no speaker" in toast, toast
+    # the woman's action was aimed at him: it is now aimed at "(auto)", and the toast says so
+    assert '1 action aimed at them now points at "(auto)"' in toast, toast
     # the slot is free again: whoever takes it gets none of the removed person's lines, actions or dice
     frame.locator("#castAdd").click()
     assert fr.evaluate(pressed) == ["castPick2"]
@@ -3360,14 +3362,19 @@ def test_cast_strip_add_remove(page, base):
     assert "waits patiently" not in plain and fr.evaluate("[...locks].sort()") == ["subj1_attire"]
     assert plain == node_run(fr.evaluate("stateForSave()"))[0]
     # the removal was one step: undo the new person's steps, then one more brings the man and his lines back
+    # the removal was one step: one undo takes the dancer's pick back, and exactly one more brings back the man, his
+    # lines, the action aimed at him and his dice, all together
     page.wait_for_timeout(400)
-    for _ in range(8):
-        if fr.evaluate("v('subj2_identity')") == "human \u00b7 man":
-            break
-        fr.evaluate("undo()")
-    assert fr.evaluate("['subj2_identity','s1_l1_who','s1_l2_who','s1_subj1_target','subj2_voice'].map(v)") == [
-        "human \u00b7 man", "2", "1,2", "Subject 2", "deep, steady"]
+    back = lambda: fr.evaluate("['subj2_identity','s1_l1_who','s1_l2_who','s1_subj1_target','subj2_voice','s2_subj2_action'].map(v)")  # noqa: E731
+    gone = ["", "", "1", "(auto)", "(none)", ""]
+    fr.evaluate("undo()")
+    assert back() == gone, back()  # the dancer is unpicked: the state right after Remove (Add itself changes no field)
+    fr.evaluate("undo()")
+    assert back() == ["human \u00b7 man", "2", "1,2", "Subject 2", "deep, steady", "stillness \u00b7 waits patiently"], back()
     assert fr.evaluate("[...locks].sort()") == ["s2_subj2_action", "subj1_attire", "subj2_attire"]
+    fr.evaluate("redo()")
+    assert back() == gone and fr.evaluate("[...locks].sort()") == ["subj1_attire"]
+    fr.evaluate("undo()")
     # the keyboard reaches a card and a chip like any button
     frame.locator("#castPick1").focus()
     page.keyboard.press("Enter")
@@ -3419,6 +3426,7 @@ def test_clear_resets_every_field(page, base):
     # the card stays while lines still name the slot, with no form but "who is this"
     assert shown(fr, CARDS) == CARDS and shown(fr, ["sc2", "f_subj2_identity", "f_subj2_attire"]) == ["sc2", "f_subj2_identity"]
     assert "3 lines" in frame.locator("#castCard2").inner_text()
+    assert fr.evaluate("$('castCard2').querySelector('.cct>span').textContent") == "Subject 2 \u00b7 3 lines waiting"
     # one undo brings everything back
     page.wait_for_timeout(400)
     fr.evaluate("undo()")
@@ -3530,6 +3538,79 @@ def test_chips_drive_the_same_state(page, base):
     assert fr.evaluate("stateForSave().vals.subj1_attire") == "human \u00b7 in a silver cape"
 
 
+def test_look_and_age_names_match_the_node(page, base):
+    """Look and age both print as "the {x} woman": two who would read the same get a note, here as in the node."""
+    two = {"subj2_identity": "human \u00b7 woman", "subj2_position": "(none)", "subj2_attire": "", "subj1_position": "(none)", "subj3_identity": ""}
+    for vals, names in ((dict(subj1_appearance="human \u00b7 elderly", subj2_age="elderly"), ["the woman", "the woman"]),
+                        (dict(subj1_appearance="human \u00b7 elderly", subj1_age="teenage", subj2_age="elderly"), ["the teenage woman", "the woman"]),
+                        (dict(subj1_appearance="human \u00b7 elderly", subj2_age="elderly", subj2_hair="grey hair"), ["the woman", "the woman with grey hair"])):
+        frame, fr = open_embedded(page, base, {"state": cast("t2va", **dict(two, **vals)), "embeddings": []})
+        assert fr.evaluate("[1,2].map(j=>short2(j,[1,2]))") == names, (vals, fr.evaluate("[1,2].map(j=>short2(j,[1,2]))"))
+        out = node_run(fr.evaluate("stateForSave()"))
+        assert fr.evaluate("last.plain") == out[0]
+        mine = fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('would both read')||m.includes(' too. Give Subject'))")
+        assert mine == [n[2:] for n in out[6].split("\n") if "would both read" in n or " too. Give Subject" in n] and len(mine) == 1, (vals, mine, out[6])
+    assert 'Subject 1 and Subject 2 would both read "the woman".' in mine[0] or "reads" in mine[0]
+
+
+def test_voice_article_matches_the_node(page, base):
+    for mode, text in (("i2va", "The man with an elderly, gravelly voice (S1) says: "), ("ref2va", "<Subject 2> (S1) says in an elderly, gravelly voice, ")):
+        frame, fr = open_embedded(page, base, {"state": cast(mode, subj2_voice="elderly, gravelly"), "embeddings": []})
+        plain = fr.evaluate("last.plain")
+        assert text in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    assert fr.evaluate("[voicePhrase('excited, high-pitched','Indian'),voicePhrase('raspy','',true)]") == [
+        "with an excited, high-pitched voice and an Indian accent", "in a raspy voice"]
+
+
+def test_extras_of_the_last_frame_picture(page, base):
+    """Last frame: the other people of <Picture 1> are named in the last shot, the shot the picture belongs to."""
+    frame, fr = open_embedded(page, base, {"state": cast("l2va", extras_pic=True, extras_doing="hurry past"), "embeddings": []})
+    plain = fr.evaluate("last.plain")
+    a, b = next(x for x in plain.split("\n") if "description: " in x).split("[Shot 2]")
+    assert "In the background" not in a and "In the background, the other people shown in <Picture 1> hurry past." in b, plain
+    assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#extrasCard summary").click()
+    assert "the last shot" in frame.locator("#extrasHint").inner_text()
+    fr.evaluate("setMode('i2va')")
+    plain = fr.evaluate("last.plain")
+    assert "In the background, the other people shown in <Picture 1> hurry past." in next(x for x in plain.split("\n") if "description: " in x).split("[Shot 2]")[0], plain
+    assert "the last shot" not in frame.locator("#extrasHint").inner_text() and plain == node_run(fr.evaluate("stateForSave()"))[0]
+    # the list's own entries all take a plural verb
+    assert fr.evaluate("castOpts('extras')") == ["", "a few passers-by", "a handful of people", "dozens of people", "other customers", "commuters", "spectators"]
+
+
+def test_vary_count_equals_the_nodes_picks(page, base):
+    """"N vary per run" is the number of picks the node reports: a mark that draws nothing is not counted, and a mark on a
+    field that has no dice is not kept."""
+    cases = [(dict(vary=["s1_subj2_action", "s1_weather"], s1_subj2_here=False), 1),
+             (dict(vary=["subj1_age", "extras_who", "subj2_voice", "s1_weather", "nothing_here"]), 1),
+             (dict(vary=["s3_weather", "s2_weather", "subj3_attire", "s1_subj3_action"], subj3_identity=""), 1),
+             (dict(vary=["subj3_attire", "subj3_identity", "s1_subj3_action"], subj3_identity=""), 3),
+             (dict(vary=["subj1_prop", "subj1_attire"], subj1_identity="object/vehicle \u00b7 vintage car"), 2),
+             (dict(vary=["s1_subj1_action", "s2_subj2_action", "subj2_state"]), 3)]
+    for kw, n in cases:
+        st = cast("i2va", **kw)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        picks = [x for x in node_run(st)[3].split("\n") if " = " in x]
+        assert len(picks) == n, (kw, picks)
+        assert fr.evaluate("$('lockInfo').textContent") == f"{n} vary per run", (kw, fr.evaluate("$('lockInfo').textContent"), picks)
+        saved = fr.evaluate("stateForSave().vary")
+        assert all(fr.evaluate("id=>!!$(id)&&!!$(id).dataset.shuf", x) for x in saved), saved
+        assert len([x for x in node_run(dict(st, vary=saved))[3].split("\n") if " = " in x]) == n, saved
+    assert "subj1_age" not in saved and fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+
+
+def test_position_that_is_not_text_matches_the_node(page, base):
+    for bad in (5, None, True):
+        st = cast("t2va", subj1_identity="human \u00b7 elderly fisherman", subj2_identity="human \u00b7 elderly fisherman", subj2_position=bad)
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        plain, out = fr.evaluate("last.plain"), node_run(st)
+        assert plain == out[0], (bad, plain, out[0])
+        assert "fisherman 5" not in plain and fr.evaluate("v('subj2_position')") == "(none)"
+        assert plain == node_run(fr.evaluate("stateForSave()"))[0]
+
+
 def test_cast_tab_is_compact(page, base):
     """Three people: no dropdown left on the tab, and a much shorter page than three forms of nine dropdowns (1360 px)."""
     for mode in ("t2va", "i2va", "fl2va", "l2va", "ref2va"):
@@ -3596,15 +3677,38 @@ def test_more_details_chips(page, base):
     cchip(frame, "subj1_mood", "irritated").click()
     assert fr.evaluate("v('subj1_mood')") == "" and "mood" not in fr.evaluate("last.plain")
     # someone who is not a person: the rows are not offered, and what the fields still hold is not written
-    cchip(frame, "subj1_identity", "woman")  # (the type switch shows people)
+    # (a state can still bring such fields: loading changes nothing)
     fr.evaluate("$('subj1_identity').value='animal · stray dog';filterSubj(1);render()")
     assert shown(rows) == [] and fr.evaluate("v('subj1_age')") == "middle-aged"
     plain = fr.evaluate("last.plain")
     assert "middle-aged" not in plain and "accent" not in plain and "glasses" not in plain and "a stray dog, on the left of the frame" in plain, plain
     assert plain == node_run(fr.evaluate("stateForSave()"))[0]
     assert "accent" not in fr.evaluate("$('moreSum1').textContent")
-    # Clear takes them with everything else
     fr.evaluate("$('subj1_identity').value='human · woman';filterSubj(1);render()")
+    # switching the type by hand takes the fields that are a person's off, so they do not come back with the next person:
+    # one undo step together with the switch
+    held = [x for a, x in picks if a != "mood"]
+    left = lambda: fr.evaluate("%s.map(a=>v('subj1_'+a)).filter(Boolean)" % json.dumps([a for a, _ in picks]))  # noqa: E731
+    assert left() == held
+    page.wait_for_timeout(400)
+    frame.locator("#castType1 button", has_text="animal").click()
+    cchip(frame, "subj1_identity", "stray dog").click()
+    assert fr.evaluate("v('subj1_identity')") == "animal · stray dog" and left() == []
+    page.wait_for_timeout(400)
+    frame.locator("#castType1 button", has_text="human").click()
+    cchip(frame, "subj1_identity", "man").click()
+    plain = fr.evaluate("last.plain")
+    assert left() == [] and fr.evaluate("$('moreSum1').textContent") == "", fr.evaluate("$('moreSum1').textContent")
+    assert "a man, on the left of the frame" in plain and "middle-aged" not in plain and "accent" not in plain, plain
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("v('subj1_identity')") == "animal · stray dog" and left() == []
+    fr.evaluate("undo()")
+    assert fr.evaluate("v('subj1_identity')") == "human · woman" and left() == held  # one step back: the woman and all of hers
+    # a switch between two kinds of people keeps them
+    cchip(frame, "subj1_identity", "chef").click()
+    assert left() == held
+    # Clear takes them with everything else
     frame.locator("#castClr1").click()
     assert fr.evaluate("%s.map(a=>v('subj1_'+a))" % json.dumps(CAST_ROWS)) == [""] * 7
     # an options file without the lists: the built-in ones; an empty list: no row
@@ -3635,7 +3739,7 @@ def test_cast_wording_matches_the_node(page, base):
                      {"subj3_identity": "animal · stray dog", "subj3_age": "elderly", "subj1_mood": "tired", "subj1_state": "human · smiling faintly"},
                      {"subj2_source": "(none)", "subj3_source": "(none)", "subj2_hair": "a short beard", "subj3_marks": "freckles", "subj2_accent": "Scottish"},
                      {"subj1_identity": "human · man", "subj1_position": "in the center", "subj1_attire": "human · in a yellow raincoat", "subj1_age": "elderly"},
-                     {"s1_subj2_here": False, "s1_subj3_here": False, "extras_who": "a small crowd"}):
+                     {"s1_subj2_here": False, "s1_subj3_here": False, "extras_who": "dozens of people"}):
             frame, fr = open_embedded(page, base, {"state": cast(mode, **vals), "embeddings": []})
             out = node_run(fr.evaluate("stateForSave()"))
             plain = fr.evaluate("last.plain")
@@ -3657,15 +3761,15 @@ def test_extras_controls(page, base):
     frame.locator("#extrasCard summary").click()
     assert shown(fr, ["extrasCard", "f_extras_pic", "f_extras_who", "f_extras_doing"]) == ["extrasCard", "f_extras_pic", "f_extras_who"]
     assert "In the background" not in fr.evaluate("last.plain")
-    cchip(frame, "extras_who", "a small crowd").click()
+    cchip(frame, "extras_who", "dozens of people").click()
     assert shown(fr, ["f_extras_doing"]) == ["f_extras_doing"]
     plain = fr.evaluate("last.plain")
-    assert "The child walks slowly forward. In the background, a small crowd go about their business. " in plain or \
-        "In the background, a small crowd go about their business. " in plain.split("[Shot 2]")[0], plain
+    assert "The child walks slowly forward. In the background, dozens of people go about their business. " in plain or \
+        "In the background, dozens of people go about their business. " in plain.split("[Shot 2]")[0], plain
     assert "In the background" not in plain.split("[Shot 2]")[1]
     cchip(frame, "extras_doing", "watch quietly").click()
-    assert "In the background, a small crowd watch quietly." in fr.evaluate("last.plain")
-    assert fr.evaluate("$('extrasSum').textContent") == "\u00b7 a small crowd watch quietly"
+    assert "In the background, dozens of people watch quietly." in fr.evaluate("last.plain")
+    assert fr.evaluate("$('extrasSum').textContent") == "\u00b7 dozens of people watch quietly"
     cchip(frame, "extras_doing", "watch quietly").click()  # there is always something they do
     assert fr.evaluate("v('extras_doing')") == "watch quietly"
     assert fr.evaluate("last.plain") == node_run(fr.evaluate("stateForSave()"))[0]
@@ -3673,9 +3777,9 @@ def test_extras_controls(page, base):
     frame.locator("#f_extras_pic").click()
     assert fr.evaluate("v('extras_pic')") is True and shown(fr, ["f_extras_who", "f_extras_doing"]) == ["f_extras_doing"]
     plain = fr.evaluate("last.plain")
-    assert "In the background, the other people shown in <Picture 1> watch quietly." in plain and "a small crowd" not in plain, plain
+    assert "In the background, the other people shown in <Picture 1> watch quietly." in plain and "dozens of people" not in plain, plain
     state = fr.evaluate("stateForSave()")
-    assert [state["vals"][k] for k in ("extras_who", "extras_doing", "extras_pic")] == ["a small crowd", "watch quietly", True]
+    assert [state["vals"][k] for k in ("extras_who", "extras_doing", "extras_pic")] == ["dozens of people", "watch quietly", True]
     assert plain == node_run(state)[0]
     # extras have no colour, no card, no speaker number
     assert fr.evaluate("[...document.querySelectorAll('#ob span.p')].some(e=>/background|other people/.test(e.textContent))") is False
@@ -3684,11 +3788,11 @@ def test_extras_controls(page, base):
     fr.evaluate("setMode('t2va')")
     assert shown(fr, ["f_extras_pic", "f_extras_who"]) == ["f_extras_who"]
     plain = fr.evaluate("last.plain")
-    assert "In the background, a small crowd watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    assert "In the background, dozens of people watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
     fr.evaluate("setMode('ref2va')")
     plain = fr.evaluate("last.plain")
-    assert "In the background, a small crowd watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
-    cchip(frame, "extras_who", "a small crowd").click()
+    assert "In the background, dozens of people watch quietly." in plain and plain == node_run(fr.evaluate("stateForSave()"))[0], plain
+    cchip(frame, "extras_who", "dozens of people").click()
     assert fr.evaluate("v('extras_who')") == "" and "In the background" not in fr.evaluate("last.plain")
     assert shown(fr, ["f_extras_doing"]) == []
     # a hand-edited state: values that are not text take the defaults, here as in the node

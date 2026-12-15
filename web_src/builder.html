@@ -583,7 +583,7 @@ function resetCam(){commit();const m=mountNow(),c=coverNow();
   applyPresets();render();toast("Camera and framing follow the chips again","reset")}
 const plural=(n,w)=>`${n} ${w}${n===1?"":"s"}`;
 /* how many of the fields marked to vary a run really draws: one that the look holds to a single value is not drawn */
-const varyCount=ids=>ids.filter(id=>!lookFixed(id)).length;
+const varyCount=ids=>ids.filter(id=>drawn(id)&&!lookFixed(id)).length;
 /* The look card: which look is on, a dot on every field and chip of the look that the user set instead, and what the dice will do. */
 function paintLook(camDots){const L=lookObj(),name=lookNow(),n=ui.shots,kept=[];let dots=camDots;
   for(const b of $("lookSeg").children){const on=b.dataset.look===name;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))}
@@ -650,9 +650,9 @@ function shotLines(i,slots,W=[]){const out=[];
 function speakerNumbers(shots,slots){const nums={};let n=0;for(const i of range(shots))for(const l of shotLines(i,slots))for(const j of l.ids)if(!nums[j])nums[j]=++n;return nums}
 /* h3_core.line_sentence: one spoken line in the guide's format; names and nums ascend by speaker number */
 /* h3_core.voice_phrase: how a speaker sounds, on their first line; either part may be missing */
-const voicePhrase=(voice,accent,ref)=>{const acc=accent?art(accent+" accent"):"";
-  if(ref)return[voice?`in a ${voice} voice`:"",acc?`with ${acc}`:""].filter(Boolean).join(" ");
-  return voice?`with a ${voice} voice`+(acc?` and ${acc}`:""):acc?`with ${acc}`:""};
+const voicePhrase=(voice,accent,ref)=>{const acc=accent?art(accent+" accent"):"",vc=voice?art(voice+" voice"):"";  // "an elderly, gravelly voice"
+  if(ref)return[vc?`in ${vc}`:"",acc?`with ${acc}`:""].filter(Boolean).join(" ");
+  return vc?`with ${vc}`+(acc?` and ${acc}`:""):acc?`with ${acc}`:""};
 function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
   if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"}, ${tag}`;
     if(off&&lips)t+=" while their lips remain completely closed.";return cap(t)}
@@ -794,6 +794,13 @@ function diceUseful(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m&&(!v(`subj${m[2]}_identity`)||!v(`s${m[1]}_subj${m[2]}_here`)))return false;
   m=id.match(/^subj(\d+)_/);if(m&&!v(`subj${m[1]}_identity`))return false;
   return drawable(s).length>1}
+/* Does a run of the node draw this field when it is marked to vary (h3_core resolve: one pick each)? A field with dice, of a shot in
+   use; an action only of someone who is in that shot; anything of a subject only when they have an identity or that varies too. */
+function drawn(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
+  let m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)return false;
+  const who=j=>!!v(`subj${j}_identity`)||locks.has(`subj${j}_identity`);
+  m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m)return who(m[2])&&!!v(`s${m[1]}_subj${m[2]}_here`);
+  m=id.match(/^subj(\d+)_(?!identity$)/);return!m||who(m[1])}
 function paintDice(){document.querySelectorAll(".f>.fl>.lock").forEach(b=>{const id=b.closest(".f").id.slice(2);b.hidden=!locks.has(id)&&!diceUseful(id)})}
 /* embedded: how many fields a run really draws (render() repaints it, since a look or its switch changes the answer) */
 function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):""}
@@ -824,7 +831,11 @@ function gapNotes(){const out=[];
       out.push(`${what.replace("{}",gap)} is unused but a later one is set. The node numbers connected inputs in order, so leave no gaps: connect them to ${sock}0, ${sock}1, \u2026 in order.`)}}
   return out}
 function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.split(SEP)[0]:""}
-function filterSubj(j){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}}
+/* `picked`: the identity was just picked by hand. Someone who is no longer a person then loses the fields that only a person has
+   (age, hair, accent ...): the prompt ignores them anyway, and they would come back with the next person picked for the slot. It is
+   part of the same undo step. A loaded state is left as it is. */
+function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}
+  if(picked&&t&&t!=="human")for(const a of CAST_FIELDS){const id=`subj${j}_${a}`,e=$(id);if(e){e.value=FRESH[id];locks.delete(id);stale.delete(id)}}}
 /* ---------- the cast's wording (h3_core has a function of the same name for each of these) ----------
    CAST: what prompt_options.json "cast" holds when the file has no such key (an older file), list by list. */
 const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged","sixty-something","elderly"],
@@ -834,7 +845,7 @@ const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged
   palette:["","dark tones","bright colours","earth tones","pastel colours","black and white"],
   marks:["","round glasses","a scar on the left cheek","freckles","a tattoo on the forearm","a silver necklace"],
   accent:["","British","American Southern","French","Indian","Australian","Scottish"],
-  extras:["","a few passers-by","a small crowd","a large crowd","other customers","commuters","an audience"],
+  extras:["","a few passers-by","a handful of people","dozens of people","other customers","commuters","spectators"],
   extras_doing:["go about their business","watch quietly","talk among themselves","hurry past"]};
 const CAST_FIELDS=["age","build","hair","mood","palette","marks","accent"],HUMAN="human";  // subj{j}_*: people only
 const SHORT_ORDER=["position","attire","hair","appearance","age"];  // what may tell two of the same kind apart, in this order
@@ -861,25 +872,31 @@ function full2(j){const g=a=>castVal(j,a),look=strip(v(`subj${j}_appearance`)),h
 /* one of the SHORT_ORDER details of subject j, "" when not set */
 const detailOf=(j,a)=>{if(a==="position"){const p=v(`subj${j}_position`);return p&&p!=="(none)"?p:""}
   return a==="attire"||a==="appearance"?strip(v(`subj${j}_${a}`)):castVal(j,a)};
+/* the short name that carries detail `a` with the value x: look and age go before the identity, the rest after */
+const detailName=(id,a,x)=>a==="appearance"||a==="age"?`the ${x} ${id}`:a==="hair"?`the ${id} with ${x}`:`the ${id} ${x}`;
 /* -> [the short name, which detail it carries or ""]. "the woman" when nobody else in `slots` (the subjects with an identity) is
-   a woman. Otherwise the first detail in SHORT_ORDER that this one has and none of the other women shares:
+   a woman. Otherwise the first detail in SHORT_ORDER that this one has and whose name none of the other women could be given by
+   any detail of theirs (look and age print alike: "the elderly woman"):
    the woman on the left / in a long red wool coat / with short black hair; the tall / middle-aged woman. */
 function shortKind(j,slots){const id=strip(v(`subj${j}_identity`)),same=slots.filter(o=>o!==j&&strip(v(`subj${o}_identity`))===id);
-  if(same.length)for(const a of SHORT_ORDER){const x=detailOf(j,a);
-    if(x&&same.every(o=>detailOf(o,a)!==x))return[a==="appearance"||a==="age"?`the ${x} ${id}`:a==="hair"?`the ${id} with ${x}`:`the ${id} ${x}`,a]}
+  if(same.length){const taken=new Set(same.flatMap(o=>SHORT_ORDER.filter(b=>detailOf(o,b)).map(b=>detailName(id,b,detailOf(o,b)))));
+    for(const a of SHORT_ORDER){const x=detailOf(j,a);if(x&&!taken.has(detailName(id,a,x)))return[detailName(id,a,x),a]}}
   return[`the ${id}`,""]}
 const short2=(j,slots)=>shortKind(j,slots)[0];
 /* -> [how someone who is in an input picture is named there, whether that ends in their position]: the short name, with the
    position where the name does not carry it already. the woman on the left; the tall woman on the left */
 function picItem(j,slots){const[nm,kind]=shortKind(j,slots),pos=detailOf(j,"position");return[pos&&kind!=="position"?`${nm} ${pos}`:nm,!!pos]}
-/* the checker's sentences about subjects of one kind that the short names do not tell apart */
-function sameNameNotes(slots){const out=[],done=[];
-  for(const a of slots){const id=strip(v(`subj${a}_identity`));if(done.includes(id))continue;done.push(id);
-    const group=slots.filter(j=>strip(v(`subj${j}_identity`))===id),bare=group.filter(j=>!shortKind(j,slots)[1]);
+/* the checker's sentences about subjects that the short names do not tell apart: any two whose names come out the same, and one of
+   a kind left with the bare name while another of that kind has a detail */
+function sameNameNotes(slots){const out=[],done=[],kinds={},ids={},fix="Give one of them a position or a different wardrobe.";
+  for(const j of slots){kinds[j]=shortKind(j,slots);ids[j]=strip(v(`subj${j}_identity`))}
+  for(const a of slots){const id=ids[a];if(done.includes(id))continue;done.push(id);
+    const group=slots.filter(j=>ids[j]===id),bare=group.filter(j=>!kinds[j][1]);
     if(group.length<2)continue;
-    bare.forEach((p,n)=>{for(const q of bare.slice(n+1))out.push(`Subject ${p} and Subject ${q} would both read "the ${id}". Give one of them a position or a different wardrobe.`)});
+    group.forEach((p,n)=>{for(const q of group.slice(n+1))if(kinds[p][0]===kinds[q][0])out.push(`Subject ${p} and Subject ${q} would both read "${kinds[p][0]}". ${fix}`)});
     if(bare.length===1){const other=group.filter(j=>j!==bare[0])[0];
       out.push(`Subject ${bare[0]} reads "the ${id}", and Subject ${other} is ${art(id)} too. Give Subject ${bare[0]} a position or a different wardrobe.`)}}
+  slots.forEach((p,n)=>{for(const q of slots.slice(n+1))if(ids[p]!==ids[q]&&kinds[p][0]===kinds[q][0])out.push(`Subject ${p} and Subject ${q} would both read "${kinds[p][0]}". ${fix}`)});  // two of different kinds
   return out}
 /* A and B; A, B and C; with a comma inside any item: A; B; and C. */
 function listing(items){if(items.length<2)return items.join("");
@@ -904,11 +921,13 @@ function groupSentence(k,items,humans,relation="",formation=""){
   if(items.some(x=>x.includes(", ")))return`${cap(count)} ${noun} appear together${tail}: ${listing(items)}.`;
   return`${cap(listing(items))} appear together${tail}.`}
 const extrasDoingDefault=()=>castOpts("extras_doing").find(o=>trim(o))||CAST.extras_doing[0];
-/* Background people, who get no label and no speaker number. pic: the mode's first input picture or 0; others: someone of the
-   cast is in that picture. "" when there are none. */
-function extrasSentence(pic,others){const who=trim(v("extras_who")),doing=trim(v("extras_doing"))||trim(extrasDoingDefault());
-  if(v("extras_pic")===true&&pic)return`In the background, the ${others?"other ":""}people shown in <Picture ${pic}> ${doing}.`;
-  return who?`In the background, ${who} ${doing}.`:""}
+/* Background people, who get no label and no speaker number: the sentence for shot `shot`, "" when it has none. pic: the mode's
+   first input picture or 0; others: someone of the cast is in that picture; picShot: the shot that picture belongs to (1, or the
+   last shot where it is the last frame). The other people of the picture are named in that shot; the people the list names are
+   in Shot 1. */
+function extrasSentence(pic,others,shot=1,picShot=1){const who=trim(v("extras_who")),doing=trim(v("extras_doing"))||trim(extrasDoingDefault());
+  if(v("extras_pic")===true&&pic)return shot===picShot?`In the background, the ${others?"other ":""}people shown in <Picture ${pic}> ${doing}.`:"";
+  return who&&shot===1?`In the background, ${who} ${doing}.`:""}
 
 /* ---------- cast: the strip of cards and the editor of the selected one ----------
    A subject keeps their slot for good: removing one from the middle moves nobody, so the others keep their colour, their
@@ -932,21 +951,24 @@ function resetPerson(j){for(const id of personIds(j)){const e=$(id);if(e.type===
 const castFocus=id=>{const e=$(id);if(e)e.focus()};
 function pickPerson(j){ui.person=j;render();castFocus("castPick"+j)}
 /* Take slot j out of every line and every "toward", in every shot, used or not: [lines of their own that now have no speaker,
-   lines said together that go on without them] (counting lines with text). */
-function detachPerson(j){const all=range(cfg.subjects.max_subjects);let solo=0,joint=0;
+   lines said together that go on without them (counting lines with text), actions in the shots in use that were aimed at them
+   and are now aimed at "(auto)"]. */
+function detachPerson(j){const all=range(cfg.subjects.max_subjects);let solo=0,joint=0,aimed=0;
   for(const i of range(maxShots())){
     for(const k of range(MAX_LINES)){const e=$(`s${i}_l${k}_who`);if(!e)continue;const ids=parseWho(e.value,all);if(!ids.includes(j))continue;
       const rest=ids.filter(x=>x!==j).join(",");if(trim(v(`s${i}_l${k}_text`)))rest?joint++:solo++;e.value=rest}
-    for(const o of all){const t=$(`s${i}_subj${o}_target`);if(t&&o!==j&&t.value===`Subject ${j}`)t.value="(auto)"}}
-  return[solo,joint]}
+    for(const o of all){const t=$(`s${i}_subj${o}_target`);if(!t||o===j||t.value!==`Subject ${j}`)continue;
+      if(i<=ui.shots&&v(`subj${o}_identity`)&&v(`s${i}_subj${o}_action`).includes("the other subject"))aimed++;t.value="(auto)"}}  // (counted where the prompt reads the target)
+  return[solo,joint,aimed]}
 /* Add hands out the lowest slot with no card, clean: a slot with no card can still be named by a line in a shot out of sight. */
 function addPerson(){const cards=castSlots(),j=range(cfg.subjects.max_subjects).find(x=>!cards.includes(x));if(!j)return;
   commit();detachPerson(j);resetPerson(j);castOpen.add(j);ui.person=j;paintLocks();render();castFocus("castPick"+j)}
 function clearPerson(j){commit();const n=linesOf(j).length;resetPerson(j);castOpen.add(j);paintLocks();render();castFocus("castPick"+j);
   toast(`Subject ${j} cleared`+(n?` \u00b7 their ${plural(n,"spoken line")} ${n===1?"waits":"wait"} here, left out until you pick who this is`:""),"reset",n?4200:0)}
-function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint]=detachPerson(j);
+function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,joint,aimed]=detachPerson(j);
   resetPerson(j);castOpen.delete(j);const left=castSlots();ui.person=left.filter(x=>x>j)[0]||left[left.length-1]||1;paintLocks();render();castFocus("castPick"+ui.person);
-  toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:""),"trash",solo||joint?4200:0)}
+  toast(`${id?cap(id):"Subject "+j} removed`+(solo?` \u00b7 ${solo} of their lines now ${solo===1?"has":"have"} no speaker and ${solo===1?"is":"are"} left out`:"")+(joint?` \u00b7 ${plural(joint,"line")} said together ${joint===1?"goes":"go"} on without them`:"")
+    +(aimed?` \u00b7 ${plural(aimed,"action")} aimed at them now ${aimed===1?"points":"point"} at "(auto)": pick who ${aimed===1?"it is":"they are"} toward on the Shots tab`:""),"trash",solo||joint||aimed?5200:0)}
 /* A select as a row of chips: one button per option on offer; the pressed one is the value. Pressing it again takes the value off
    where the field has a "none". The click goes through the select's own change handler, like a pick in the dropdown did. */
 function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(new Event("change"));
@@ -1004,6 +1026,7 @@ function paintExtras(){const fp=FRAME_PICS[ui.mode]||[],pic=fp.length>0&&v("extr
   const n=paintChips("extras_who");$("f_extras_who").hidden=pic||!n;
   paintChips("extras_doing",{toggle:false});$("f_extras_doing").hidden=!(pic||trim(v("extras_who")));
   $("extrasCard").hidden=!fp.length&&!n;
+  $("extrasHint").textContent=`People behind the cast: one sentence in ${pic&&ui.mode==="l2va"?"the last shot, where <Picture 1> is the final frame":"Shot 1"}. They get no card, no label and no speaker number.`;
   const who=pic?"the other people in the picture":trim(v("extras_who"));$("extrasSum").textContent=who?`\u00b7 ${who} ${trim(v("extras_doing"))}`:""}
 /* The strip and the editor, after compose(): r.nums is the (S n) the prompt prints for each speaker, r.inPic who is in which picture. */
 function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subjects.max_subjects;
@@ -1017,7 +1040,7 @@ function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subje
           h("span",{class:"av"},svg(TYPEI[t]||"plus")),
           h("span",{class:"cct"},h("b",{},name),h("span",{},`Subject ${j}`,
             n?h("span",{class:"pill",id:"castS"+j,title:`Speaks as (S${n}) in the prompt: speakers are numbered by who speaks first`},"S"+n):null,
-            !id&&ln?`\u00b7 ${plural(ln,"line")} waiting`:null))),
+            !id&&ln?` \u00b7 ${plural(ln,"line")} waiting`:null))),
         h("button",{type:"button",class:"mini ccx",id:"castRm"+j,title:"Remove from the cast. Nobody else moves; their lines lose their speaker.","aria-label":`Remove ${name}, Subject ${j}`,onclick:()=>removePerson(j)},svg("x")))}),
       ...(cards.length<ms?[h("button",{type:"button",class:"cadd",id:"castAdd",title:"Add someone to the cast",onclick:addPerson},svg("plus"),"Add")]:[]))}
   for(const j of range(ms)){const on=j===ui.person;$("sc"+j).hidden=!on;if(on)paintPerson(j,r)}}
@@ -1128,7 +1151,7 @@ function build(){
     const c=h("div",{class:`card subj p${pcOf(j)}`,id:"sc"+j,hidden:true},
       h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{id:"sct"+j},`Subject ${j}`),h("div",{class:"prev",id:"prev"+j})),dice(),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
-      chipF("identity","Who",flatP(S.identity),{shuf:true,onchange:()=>filterSubj(j),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
+      chipF("identity","Who",flatP(S.identity),{shuf:true,onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
       ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true})),
       chipF("position","Position",POSITIONS),
       chipF("source","Source",SRC,{post:h("div",{class:"hint",id:"srcHint"+j})}),chipF("retention","Retention",RET),
@@ -1139,7 +1162,7 @@ function build(){
   const xpic=tog("extras_pic","The other people in the picture",false);xpic.id="f_extras_pic";
   const doing=castPairs("extras_doing").filter(p=>trim(p[0])),xc=h("details",{class:"card more extras",id:"extrasCard"},
     h("summary",{},svg("chev"),"Background extras",h("span",{id:"extrasSum"})),
-    h("div",{class:"hint",style:"margin:4px 0 8px"},"People behind the cast: one sentence in Shot 1. They get no card, no label and no speaker number."),
+    h("div",{class:"hint",id:"extrasHint",style:"margin:4px 0 8px"}),
     h("div",{class:"xpic"},xpic),chipS("extras_who","Who",castList("extras")),chipS("extras_doing","Doing",doing.length?doing:[[CAST.extras_doing[0],1]]));
   psb.append(xc);
   psb.append(h("div",{class:"castopt"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(filterSubj))));
@@ -1373,7 +1396,7 @@ function compose(frames=real().frames){
         if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm)}}
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
-    if(i===1){const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1)))}  // background extras: the last of Shot 1's subject sentences
+    {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
     const head=i===1?((emb?`embedding:${emb} `:"")+(style?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const parts=[head+[env,...subs].filter(Boolean).join(" ")],anchor=g("anchor");
@@ -1658,8 +1681,8 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
    s{i}_cut (seconds) -> s{i}_cutp (the proportion of the state's own length, four decimals, within 0.0001..0.9999):
    cut / (len / 24). At that length it prints the same time as before.
-   Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent) or an extras field that
-   is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
+   Then a line field, on-screen text field, size field, one of the cast's chip fields (subj{j}_age ... _accent), a subject's position or
+   an extras field that is not text (the voiceover switch and extras_pic: not true or false) is dropped, so it
    takes its default: a hand-edited state reads the same here and in the node, before and after Save. */
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
@@ -1670,7 +1693,7 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
-  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent)|extras_(?:who|doing|(pic)))$/);
+  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic)))$/);
     if(m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))delete vals[k]}
   return{...s,vals}}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
@@ -1694,7 +1717,8 @@ function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!sa
   held=new Set(old?Object.keys(FRESH).filter(id=>isHeld(id)&&v(id)===FRESH[id]&&(has(s.vals,id)||FRAME_PICS[ui.mode])):Array.isArray(s.held)?s.held.filter(isHeld):[]);
   /* Shots and cuts a loaded state brings are the user's (more than one shot under no tempo chip): a look clicked next keeps them. */
   syncOwn();if(!same&&tempoNow()==="custom"&&ui.shots>1)own.add("tempo");
-  locks=new Set((s.locks||[]).filter(id=>$(id)));paintLocks();paintSegs();showShot();render();restoring=false}
+  locks=new Set((s.locks||[]).filter(id=>typeof id==="string"&&$(id)&&$(id).dataset.shuf));  // a mark on a field that has no dice could not be taken off
+  paintLocks();paintSegs();showShot();render();restoring=false}
 let hist=[],hi=-1,snapT;
 function pushSnap(){const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()}
 function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(pushSnap,300)}
@@ -1720,7 +1744,7 @@ function shuffleCore(scope){
   range(cfg.subjects.max_subjects).forEach(filterSubj);
   sels.filter(s=>!/^subj\d+_identity$/.test(s.id)).forEach(s=>{const sj=s.id.match(/^subj(\d+)_/);if(sj&&!v(`subj${sj[1]}_identity`))return;rnd(s)});
 }
-function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${locks.size} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
+function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${varyCount([...locks])} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
 function onCfg(){if(EMBED){$("cfg").value=JSON.stringify(cfg,null,2);return}  // read-only inside ComfyUI: the box always shows the node's file

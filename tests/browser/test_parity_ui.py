@@ -311,7 +311,7 @@ def test_cast_functions_match_the_node(page, base):
     pics = {"1": 2, "2": 0, "3": 2, "4": 1, "5": 1, "6": None, "7": 0}
     assert fr.evaluate("pics=>introGroups([1,2,3,4,5,6,7],new Set([6]),j=>pics[j])", pics) == [[2, [1, 3]], [0, [2, 7]], [1, [4, 5]]]
     assert core.intro_groups([1, 2, 3, 4, 5, 6, 7], {6}, lambda j: pics[str(j)]) == [(2, [1, 3]), (0, [2, 7]), (1, [4, 5])]
-    for voice in ("", "deep, steady", "small child's"):
+    for voice in ("", "deep, steady", "small child's", "elderly, gravelly", "excited, high-pitched"):
         for accent in ("", "British", "Indian", "American Southern"):
             for ref in (False, True):
                 assert fr.evaluate("a=>voicePhrase(...a)", [voice, accent, ref]) == core.voice_phrase(voice, accent, ref)
@@ -339,7 +339,7 @@ def test_cast_functions_match_the_node(page, base):
             vals[f"subj{j}_identity"] = ident[rnd.randrange(6)] if q % 4 else ident[rnd.randrange(2)]
             for a, pool in pools.items():
                 vals[f"subj{j}_{a}"] = rnd.choice(pool[:2] if q % 4 == 0 and a != "position" else pool) if rnd.random() < (0.35 if q % 4 == 0 else 0.6) else pool[0]
-        vals.update(extras_who=rnd.choice(["", "a small crowd"]), extras_doing=rnd.choice(CAST_OPTS["extras_doing"]), extras_pic=rnd.random() < 0.5)
+        vals.update(extras_who=rnd.choice(["", "dozens of people"]), extras_doing=rnd.choice(CAST_OPTS["extras_doing"]), extras_pic=rnd.random() < 0.5)
         fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
           for(let j=1;j<=3;j++)filterSubj(j)}""", vals)
         kw = fr.evaluate("getState().vals")
@@ -425,7 +425,7 @@ def test_preview_equals_queued_prompt(page, base):
                             ("a verb other than says", bool(re.search(r"\(S\d\) (asks|replies|whispers|shouts|murmurs|calls out|sings)[:, ]", desc))),
                             ("a plural verb", bool(re.search(r"\) (ask|reply|whisper|shout|murmur|call out|sing) together", desc))),
                             ("Japanese", "<d>[Japanese] " in desc), ("the odd line", ODD in desc), ("the odd language", "<d>[$'] " in desc),
-                            ("a voice phrase", bool(re.search(r" with a [a-z, ]+ voice \(S\d\)| in a [a-z, ]+ voice, <d>", desc))),
+                            ("a voice phrase", bool(re.search(r" with an? [a-z, ]+ voice \(S\d\)| in an? [a-z, ]+ voice, <d>", desc))),
                             ("a line left out", any("left out" in w or "written without them" in w for w in fr.evaluate("last.W.map(w=>w[1])"))),
                             ("full reference dialogue", bool(re.search(r"<Subject \d> \(S\d\) ", desc))),
                             ("as in the picture, in a picture mode", state["ui"]["mode"] in core.FRAME_PICS and AS_PIC in state["vals"].values()),
@@ -574,8 +574,9 @@ def test_preview_equals_queued_prompt(page, base):
                             ("no position in the name of the only one of a kind", not isref and any(
                                 k[1] == "" and core.detail_of(vals, j, "position") and re.search(re.escape(core.cap(k[0])) + r"( with an? [^(]*)? \(S\d", desc) for j, k in kinds.items())),
                             ("an accent on a speaker's line", bool(re.search(r" accent \(S\d\) ", desc))),
-                            ("a voice and an accent", bool(re.search(r" with a [a-z', -]+ voice and an? [A-Za-z ]+ accent \(S\d\) ", desc))),
-                            ("an accent in Full reference", isref and bool(re.search(r"<Subject \d> \(S\d\) \w+( out)? (in a [a-z', -]+ voice )?with an? [A-Za-z ]+ accent, <d>", desc))),
+                            ("a voice and an accent", bool(re.search(r" with an? [a-z', -]+ voice and an? [A-Za-z ]+ accent \(S\d\) ", desc))),
+                            ("a voice that takes \"an\"", bool(re.search(r" (with|in) an [a-z', -]+ voice[ ,]", desc)) and " a elderly" not in desc and " a excited" not in desc),
+                            ("an accent in Full reference", isref and bool(re.search(r"<Subject \d> \(S\d\) \w+( out)? (in an? [a-z', -]+ voice )?with an? [A-Za-z ]+ accent, <d>", desc))),
                             ("the further fields in a Full reference definition", isref and any(
                                 human[j] and vals[f"subj{j}_{a}"] and PHRASE[a].format(vals[f"subj{j}_{a}"]) in defs for j in slots for a in ("hair", "marks", "palette"))),
                             ("extras", bool(re.search(r"In the background, (?!the (other )?people shown)[^.]+\.", desc))),

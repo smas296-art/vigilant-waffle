@@ -2,6 +2,7 @@
 group sentence for people who first appear together, background extras.  Runs without ComfyUI:  python tests/test_cast.py"""
 import importlib
 import json
+import re
 
 from _load import load_core, load_package, PKG
 
@@ -294,26 +295,99 @@ def test_accent_phrases():
 
 
 def test_extras_sentences():
-    d = desc(st(shots=2, extras_who="a small crowd", extras_doing="watch quietly", s1_motion="static shot"))
-    assert "A woman walks slowly forward. In the background, a small crowd watch quietly. The camera holds a static shot." in d, d
+    d = desc(st(shots=2, extras_who="dozens of people", extras_doing="watch quietly", s1_motion="static shot"))
+    assert "A woman walks slowly forward. In the background, dozens of people watch quietly. The camera holds a static shot." in d, d
     assert d.count("In the background") == 1 and "In the background" not in d.split("[Shot 2]")[1], d
     assert "In the background, a few passers-by go about their business." in desc(st(extras_who="a few passers-by"))  # the first entry is the default
     assert "In the background" not in desc(st()) and "In the background" not in desc(st(extras_doing="watch quietly"))
     # the people of the input picture who are not in the cast
-    d = desc(st("i2va", extras_pic=True, extras_who="a small crowd", extras_doing="hurry past"))
+    d = desc(st("i2va", extras_pic=True, extras_who="dozens of people", extras_doing="hurry past"))
     assert "The woman shown in <Picture 1> walks slowly forward. In the background, the other people shown in <Picture 1> hurry past." in d, d
-    assert "a small crowd" not in d, d
+    assert "dozens of people" not in d, d
     assert "In the background, the people shown in <Picture 1> go about their business." in desc(st("i2va", extras_pic=True, subj1_identity=""))
     # no input picture: the switch means nothing, the typed-in crowd is used
     d = desc(st("t2va", extras_pic=True, extras_who="commuters"))
     assert "In the background, commuters go about their business." in d and "<Picture" not in d, d
     assert "In the background" not in desc(st("ref2va", extras_pic=True))
     # Full reference: a sentence in Shot 1, no label, no definition, no speaker number
-    out = run(st("ref2va", extras_who="an audience", s1_l1_who="1", s1_l1_text="Hello."))[0]
-    assert "<Subject 1> walks slowly forward. In the background, an audience go about their business." in out, out
-    assert "<Subject 2>" not in out and "(S2)" not in out and out.count("audience") == 1, out
+    out = run(st("ref2va", extras_who="spectators", s1_l1_who="1", s1_l1_text="Hello."))[0]
+    assert "<Subject 1> walks slowly forward. In the background, spectators go about their business." in out, out
+    assert "<Subject 2>" not in out and "(S2)" not in out and out.count("spectators") == 1, out
     # nobody in the cast at all
-    assert "In the background, an audience watch quietly." in desc(st(subj1_identity="", extras_who="an audience", extras_doing="watch quietly"))
+    assert "In the background, spectators watch quietly." in desc(st(subj1_identity="", extras_who="spectators", extras_doing="watch quietly"))
+
+
+def test_look_and_age_that_render_the_same_name():
+    # look and age both print as "the {x} woman": a detail that another woman could be named by is skipped
+    kw = join({"subj1_identity": W, "subj2_identity": W}, person(1, appearance=H + "elderly"), person(2, age="elderly"))
+    assert [core.short_kind(kw, j, [1, 2]) for j in (1, 2)] == [("the woman", ""), ("the woman", "")]
+    say = {"s1_l1_who": "1", "s1_l1_text": "Hello.", "s1_l2_who": "2", "s1_l2_text": "Hi."}
+    out = run(st(**join(kw, say)))
+    assert 'Subject 1 and Subject 2 would both read "the woman". Give one of them a position or a different wardrobe.' in out[6], out[6]
+    assert "The elderly woman (S" not in out[0], out[0]
+    assert raises(lambda: run(st(**join(kw, say)), 1))
+    # the next detail in the order is tried: the look is skipped, the age (which the other one could not be named by) is used
+    kw = join({"subj1_identity": W, "subj2_identity": W}, person(1, appearance=H + "elderly", age="teenage"), person(2, age="elderly"))
+    assert [core.short2(kw, j, [1, 2]) for j in (1, 2)] == ["the teenage woman", "the woman"]
+    assert core.same_name_notes(kw, [1, 2]) == ['Subject 2 reads "the woman", and Subject 1 is a woman too. Give Subject 2 a position or a different wardrobe.']
+    # an earlier detail of the one settles it for her; the other is then still not "the elderly woman" (the first one is elderly too)
+    kw = join({"subj1_identity": W, "subj2_identity": W}, person(1, appearance=H + "elderly", position="on the left"), person(2, age="elderly", attire=RAIN))
+    assert [core.short2(kw, j, [1, 2]) for j in (1, 2)] == ["the woman on the left", "the woman in a yellow raincoat"]
+    assert core.same_name_notes(kw, [1, 2]) == []
+    # two of different kinds whose names come out the same are flagged too (an options file can hold "tall woman" as an identity)
+    kw = join({"subj1_identity": W, "subj2_identity": H + "tall woman", "subj3_identity": W}, person(1, appearance=H + "tall"))
+    assert core.short2(kw, 1, [1, 2, 3]) == "the tall woman" == core.short2(kw, 2, [1, 2, 3])
+    assert 'Subject 1 and Subject 2 would both read "the tall woman". Give one of them a position or a different wardrobe.' in core.same_name_notes(kw, [1, 2, 3])
+
+
+def test_voice_article():
+    assert core.voice_phrase("elderly, gravelly", "") == "with an elderly, gravelly voice"
+    assert core.voice_phrase("elderly, gravelly", "Indian") == "with an elderly, gravelly voice and an Indian accent"
+    assert core.voice_phrase("excited, high-pitched", "French", True) == "in an excited, high-pitched voice with a French accent"
+    assert core.voice_phrase("deep, steady", "") == "with a deep, steady voice"
+    say = {"s1_l1_who": "1", "s1_l1_text": "Hello.", "subj1_voice": "elderly, gravelly"}
+    assert "The woman with an elderly, gravelly voice (S1) says: " in desc(st(**say))
+    assert "<Subject 1> (S1) says in an elderly, gravelly voice, <d>" in desc(st("ref2va", **say))
+    # the earlier wording keeps its text
+    old = {"s1_spk": "S1", "s1_line": "Hello.", "subj1_voice": "elderly, gravelly"}
+    assert "with a elderly, gravelly voice (S1) says: " in desc(st(wording=None, **old))
+    assert "(S1) says in a elderly, gravelly voice, " in desc(st("ref2va", wording=None, **old))
+
+
+def test_extras_subject_and_verb_agree():
+    # every entry on offer is a plural, like every verb on offer
+    for who in core.CAST["extras"][1:]:
+        assert not re.match(r"an? (?!few |handful of |couple of )", who) and not who.endswith(("crowd", "audience")), who
+    assert core.cast_options(core.cfg(), "extras") == core.CAST["extras"]
+    d = desc(st(extras_who="dozens of people", extras_doing="hurry past"))
+    assert "In the background, dozens of people hurry past." in d, d
+
+
+def test_extras_of_the_last_frame_picture():
+    # Last frame: <Picture 1> is the end of the clip, so its other people are named in the last shot, not in Shot 1
+    d = desc(st("l2va", shots=2, extras_pic=True, extras_doing="hurry past"))
+    a, b = d.split("[Shot 2]")
+    assert "In the background" not in a and "In the background, the other people shown in <Picture 1> hurry past." in b, d
+    assert b.index("In the background") < b.index("The final frame matches <Picture 1>."), d
+    d = desc(st("l2va", shots=1, extras_pic=True))
+    assert "In the background, the other people shown in <Picture 1> go about their business." in d, d
+    # the people the list names are in the scene from the start, in every mode
+    d = desc(st("l2va", shots=2, extras_who="commuters"))
+    assert "In the background, commuters go about their business." in d.split("[Shot 2]")[0] and d.count("In the background") == 1, d
+    # first + last: <Picture 1> is the first frame
+    d = desc(st("fl2va", shots=2, extras_pic=True))
+    assert "In the background, the other people shown in <Picture 1>" in d.split("[Shot 2]")[0] and d.count("In the background") == 1, d
+
+
+def test_position_that_is_not_text():
+    # a hand-edited state: a position that is not text is no position, in a name, a first mention or a definition
+    two = join({"subj1_identity": W, "subj2_identity": W}, person(1, position="on the left"))
+    for mode in ("t2va", "i2va", "ref2va"):
+        for bad in (5, None, True, ["on the left"]):
+            assert run(st(mode, **join(two, {"subj2_position": bad}))) == run(st(mode, **two)), (mode, bad)
+    assert "subj2_position" not in ui.upgrade_vals({"subj2_position": 5}) and ui.upgrade_vals({"subj2_position": "x"}) == {"subj2_position": "x"}
+    # the earlier wording keeps what it did
+    assert "A woman, 5 of the frame, walks" in desc(st(wording=None, subj1_position=5))
 
 
 def test_new_fields_ignored_for_non_humans():
@@ -336,20 +410,20 @@ def test_full_reference_definitions_use_the_new_fields():
 
 
 def test_missing_cast_key_loads():
-    vals = join(person(1, age="elderly"), person(2, identity=M), {"extras_who": "a small crowd"})
+    vals = join(person(1, age="elderly"), person(2, identity=M), {"extras_who": "dozens of people"})
     want = run(st(**vals))
-    assert "An elderly woman and a man appear together." in want[0] and "a small crowd go about their business" in want[0], want[0]
+    assert "An elderly woman and a man appear together." in want[0] and "dozens of people go about their business" in want[0], want[0]
     for change in (lambda c: c.pop("cast"), lambda c: c.update(cast=[]), lambda c: c.update(cast={"age": "x", "extras_doing": 5}),
                    lambda c: c["cast"].update(extras_doing=[])):
         assert with_cfg(change, lambda: run(st(**vals))) == want
     assert core.cast_options({}, "age") == core.CAST["age"] and core.cast_options({"cast": {"age": []}}, "age") == []
     out = with_cfg(lambda c: c["cast"].update(extras_doing=["mill about", "watch quietly"]), lambda: run(st(**vals)))
-    assert "a small crowd mill about." in out[0], out[0]
+    assert "dozens of people mill about." in out[0], out[0]
 
 
 def test_wording_1_ignores_the_cast_fields():
     vals = join(person(1, age="elderly", hair="grey hair", accent="British", position="on the left"), person(2, identity=M, source="Picture 1"),
-                {"extras_who": "a small crowd", "extras_pic": True, "s1_spk": "S1", "s1_line": "Hello."})
+                {"extras_who": "dozens of people", "extras_pic": True, "s1_spk": "S1", "s1_line": "Hello."})
     plain = {k: x for k, x in vals.items() if k.split("_")[-1] not in NEW and not k.startswith("extras")}
     for mode in ("t2va", "i2va", "ref2va"):
         old = run(st(mode, wording=None, **vals))

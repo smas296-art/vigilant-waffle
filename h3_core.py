@@ -393,11 +393,12 @@ def speaker_numbers(kw, shots, slots, check=True):
 def voice_phrase(voice, accent, ref=False):
     """How a speaker sounds, on their first line: "with a deep, steady voice and a British accent"; Full reference:
     "in a deep, steady voice with a British accent". Either part may be missing; '' with neither."""
-    acc = f"{art(accent + ' accent')}" if accent else ""
+    acc = art(accent + " accent") if accent else ""
+    vc = art(voice + " voice") if voice else ""  # "an elderly, gravelly voice"
     if ref:
-        return " ".join(x for x in (f"in a {voice} voice" if voice else "", f"with {acc}" if acc else "") if x)
-    if voice:
-        return f"with a {voice} voice" + (f" and {acc}" if acc else "")
+        return " ".join(x for x in (f"in {vc}" if vc else "", f"with {acc}" if acc else "") if x)
+    if vc:
+        return f"with {vc}" + (f" and {acc}" if acc else "")
     return f"with {acc}" if acc else ""
 
 
@@ -434,7 +435,8 @@ CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-a
         "palette": ["", "dark tones", "bright colours", "earth tones", "pastel colours", "black and white"],
         "marks": ["", "round glasses", "a scar on the left cheek", "freckles", "a tattoo on the forearm", "a silver necklace"],
         "accent": ["", "British", "American Southern", "French", "Indian", "Australian", "Scottish"],
-        "extras": ["", "a few passers-by", "a small crowd", "a large crowd", "other customers", "commuters", "an audience"],
+        # extras: plurals only, so that each of them agrees with each of the verbs of extras_doing ("commuters hurry past")
+        "extras": ["", "a few passers-by", "a handful of people", "dozens of people", "other customers", "commuters", "spectators"],
         "extras_doing": ["go about their business", "watch quietly", "talk among themselves", "hurry past"]}
 CAST_FIELDS = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
 HUMAN = "human"
@@ -486,27 +488,34 @@ def full2(kw, j):
 
 def detail_of(kw, j, a):
     """One of the SHORT_ORDER details of subject j, '' when not set."""
-    if a == "position":
+    if a == "position":  # (a value that is not text is no position: h3_ui.upgrade_vals drops it, as the editor does)
         p = kw.get(f"subj{j}_position", "(none)")
-        return "" if p in ("(none)", "") or not isinstance(p, str) else p
+        return "" if not isinstance(p, str) or p in ("(none)", "") else p
     if a in ("attire", "appearance"):
         return strip(kw.get(f"subj{j}_{a}", ""))
     return cast_val(kw, j, a)
 
 
+def detail_name(ident, a, x):
+    """The short name that carries detail `a` with the value x: look and age go before the identity, the rest after."""
+    if a in ("appearance", "age"):
+        return f"the {x} {ident}"
+    return f"the {ident} with {x}" if a == "hair" else f"the {ident} {x}"
+
+
 def short_kind(kw, j, slots):
     """-> (the short name, which detail it carries or ''). "the woman" when nobody else in `slots` (the subjects with an
-    identity) is a woman. Otherwise the first detail in SHORT_ORDER that this one has and none of the other women
-    shares: the woman on the left / in a long red wool coat / with short black hair; the tall / middle-aged woman."""
+    identity) is a woman. Otherwise the first detail in SHORT_ORDER that this one has and whose name none of the other
+    women could be given by any detail of theirs (look and age print alike: "the elderly woman"):
+    the woman on the left / in a long red wool coat / with short black hair; the tall / middle-aged woman."""
     ident = strip(kw.get(f"subj{j}_identity", ""))
     same = [o for o in slots if o != j and strip(kw.get(f"subj{o}_identity", "")) == ident]
     if same:
+        taken = {detail_name(ident, b, detail_of(kw, o, b)) for o in same for b in SHORT_ORDER if detail_of(kw, o, b)}
         for a in SHORT_ORDER:
             x = detail_of(kw, j, a)
-            if x and all(detail_of(kw, o, a) != x for o in same):
-                if a in ("appearance", "age"):
-                    return f"the {x} {ident}", a
-                return (f"the {ident} with {x}" if a == "hair" else f"the {ident} {x}"), a
+            if x and detail_name(ident, a, x) not in taken:
+                return detail_name(ident, a, x), a
     return f"the {ident}", ""
 
 
@@ -523,24 +532,33 @@ def pic_item(kw, j, slots):
 
 
 def same_name_notes(kw, slots):
-    """The checker's sentences about subjects of one kind that the short names do not tell apart."""
+    """The checker's sentences about subjects that the short names do not tell apart: any two whose names come out the
+    same, and one of a kind left with the bare name while another of that kind has a detail."""
     out, done = [], []
+    kinds = {j: short_kind(kw, j, slots) for j in slots}
+    idents = {j: strip(kw.get(f"subj{j}_identity", "")) for j in slots}
+    fix = "Give one of them a position or a different wardrobe."
     for a in slots:
-        ident = strip(kw.get(f"subj{a}_identity", ""))
+        ident = idents[a]
         if ident in done:
             continue
         done.append(ident)
-        group = [j for j in slots if strip(kw.get(f"subj{j}_identity", "")) == ident]
-        bare = [j for j in group if not short_kind(kw, j, slots)[1]]
+        group = [j for j in slots if idents[j] == ident]
         if len(group) < 2:
             continue
-        for n, p in enumerate(bare):
-            for q in bare[n + 1:]:
-                out.append(f'Subject {p} and Subject {q} would both read "the {ident}". Give one of them a position or a different wardrobe.')
+        for n, p in enumerate(group):
+            for q in group[n + 1:]:
+                if kinds[p][0] == kinds[q][0]:
+                    out.append(f'Subject {p} and Subject {q} would both read "{kinds[p][0]}". {fix}')
+        bare = [j for j in group if not kinds[j][1]]
         if len(bare) == 1:
             other = [j for j in group if j != bare[0]][0]
             out.append(f'Subject {bare[0]} reads "the {ident}", and Subject {other} is {art(ident)} too. '
                        f"Give Subject {bare[0]} a position or a different wardrobe.")
+    for n, p in enumerate(slots):  # two of different kinds: "the tall woman" and a "tall woman" of a hand-edited options file
+        for q in slots[n + 1:]:
+            if idents[p] != idents[q] and kinds[p][0] == kinds[q][0]:
+                out.append(f'Subject {p} and Subject {q} would both read "{kinds[p][0]}". {fix}')
     return out
 
 
@@ -588,15 +606,17 @@ def extras_doing_default(c):
     return next((o for o in cast_options(c, "extras_doing") if trim(o)), CAST["extras_doing"][0])
 
 
-def extras_sentence(kw, c, pic, others):
-    """Background people, who get no label and no speaker number. pic: the mode's first input picture or 0; others:
-    someone of the cast is in that picture. '' when there are none."""
+def extras_sentence(kw, c, pic, others, shot=1, pic_shot=1):
+    """Background people, who get no label and no speaker number: the sentence for shot `shot`, '' when it has none.
+    pic: the mode's first input picture or 0; others: someone of the cast is in that picture; pic_shot: the shot that
+    picture belongs to (1, or the last shot where it is the last frame). The other people of the picture are named in
+    that shot; the people the list names are in Shot 1."""
     who, doing = kw.get("extras_who"), kw.get("extras_doing")
     who, doing = (trim(x) if isinstance(x, str) else "" for x in (who, doing))
     doing = doing or trim(extras_doing_default(c))
     if kw.get("extras_pic") is True and pic:
-        return f"In the background, the {'other ' if others else ''}people shown in <Picture {pic}> {doing}."
-    return f"In the background, {who} {doing}." if who else ""
+        return f"In the background, the {'other ' if others else ''}people shown in <Picture {pic}> {doing}." if shot == pic_shot else ""
+    return f"In the background, {who} {doing}." if who and shot == 1 else ""
 
 
 def snap32(x):
@@ -1088,6 +1108,8 @@ class H3PromptBuilder:
         frame_pics = FRAME_PICS.get(mode, [])
 
         def pos_of(j):
+            if W >= 2:
+                return detail_of(kw, j, "position")
             p = kw.get(f"subj{j}_position", "(none)")
             return "" if p in ("(none)", "") else p
 
@@ -1234,9 +1256,9 @@ class H3PromptBuilder:
                     if who:
                         act = act.replace("the other subject", name(who, False)[0])
                 subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
-            if W >= 2 and i == 1:  # background extras: the last of Shot 1's subject sentences
+            if W >= 2:  # background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
                 fp1 = frame_pics[0] if frame_pics else 0
-                subs.append(extras_sentence(kw, c, fp1, any(pic_of(j) == fp1 for j in slots)))
+                subs.append(extras_sentence(kw, c, fp1, any(pic_of(j) == fp1 for j in slots), i, shot_count if mode == "l2va" else 1))
             if i == 1:
                 head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
                 if emb != "(none)":
