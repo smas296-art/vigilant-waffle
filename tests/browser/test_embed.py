@@ -453,7 +453,7 @@ def test_dollar_signs_survive(page, base):
       setState(s);return last.plain}""", [dict(talk(s1_line=line, s1_lang="{line}"), locks=[]), odd])
     assert plain.split("\n")[0] == "Ends 10.13 at 2 {x} $& { {}", plain
     assert "<d>{[{line}] " + line + " {oops} $& {} }{</d>" in plain, plain
-    assert "hands an object to a wo$&man. The wo$&man is present" in plain, plain
+    assert "hands an object to a wo$&man. The woman (S1) says" in plain and "The shot shows the woman and the wo$&man." in plain, plain
 
 
 def test_editor_writes_official_layout(page, base):
@@ -669,7 +669,7 @@ def test_mode_switch_sets_and_clears_as_pic(page, base):
     assert fr.evaluate(AS_OPT) == [False] * 7
     plain = fr.evaluate("last.plain")
     assert "as in the picture" not in plain and "[Shot 1] In a cozy cafe. The woman shown in <Picture 1> " in plain, plain
-    assert "[Shot 2] At 00:04.000, the camera cuts to a new view. The woman " in plain, plain
+    assert "[Shot 2] At 00:04.000, the camera cuts to a new view. The shot shows the woman." in plain, plain
     assert not fr.evaluate("last.W.some(w=>w[1].includes('as in the picture')||w[1].includes('prompt_options.json'))")
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save")["state"]

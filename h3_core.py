@@ -1541,6 +1541,7 @@ class H3PromptBuilder:
             env = (env + ".") if env else ""
             subs = []
             present = [j for j in slots if g(f"subj{j}_here")]
+            named, bare = set(), []  # wording 2: who this shot names; the names of those it has nothing new to say about
             if W >= 2 and not ref:  # one sentence for those who first appear together, ahead of their own sentences
                 for k, members in intro_groups(present, introduced, pic_of):
                     items = []
@@ -1556,9 +1557,11 @@ class H3PromptBuilder:
                     grouped = True
                     subs.append(group_sentence(k, items, [is_human(kw, j) for j in members], *words))
                     introduced.update(members)
+                    named.update(members)
                     if k:
                         fresh.update(members)
             for j in present:
+                known = j in introduced
                 txt, comma = name(j)
                 act = strip(g(f"subj{j}_action"))
                 if "the other subject" in act:
@@ -1584,7 +1587,14 @@ class H3PromptBuilder:
                                 notes.append((True, f"Shot {i}: Subject {j}'s action is toward Subject {k}, who isn't in this shot."))
                     if who:
                         act = act.replace("the other subject", name(who, False)[0])
+                        named.add(who)
+                if W >= 2 and known and not act and not comma:  # introduced already and nothing new: no "is present in the scene"
+                    bare.append(txt)
+                    continue
+                named.add(j)
                 subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
+            if bare and not named.intersection(present) and not any(j in present for _, ids, _ in shot_lines(kw, i, slots, checking, []) for j in ids):
+                subs.append(f"The shot shows {listing(bare)}.")  # nobody in it is named otherwise: one sentence says who it shows
             if W >= 2:  # background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
                 fp1 = frame_pics[0] if frame_pics else 0
                 subs.append(extras_sentence(kw, c, fp1, any(pic_of(j) == fp1 for j in slots), i, shot_count if mode == "l2va" else 1))

@@ -2533,7 +2533,7 @@ function compose(frames=real().frames){
     const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
     let env=[pv("setting"),pv("time_of_day"),g("weather"),pv("atmosphere"),pv("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
     const comp=pv("composition"),style=pv("style"),subs=[];if(i===1)style1=style;
-    const present=slots.filter(j=>v(`s${i}_subj${j}_here`));
+    const present=slots.filter(j=>v(`s${i}_subj${j}_here`)),named=new Set(),bare=[];  // who this shot names; the names of those it has nothing new to say about
     /* one sentence for those who first appear together, ahead of their own sentences */
     if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
       const items=members.map(j=>{const pos=posOf(j);return mark(k?picItem(j,slots)[0]:full2(j)+(pos?`, ${pos} of the frame`:""),j)});
@@ -2542,15 +2542,18 @@ function compose(frames=real().frames){
         groupWords().forEach(([kind,x],q)=>{if(!x||groupFits(kind,x,members.length))words[q]=x;else W.push(["subjects",stage.notes[kind]=unwrittenNote(kind,x,members.length)])})}
       grouped=true;
       subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),words[0],words[1]));
-      for(const j of members){intro.add(j);if(k)fresh.add(j)}}
+      for(const j of members){intro.add(j);named.add(j);if(k)fresh.add(j)}}
     for(const j of present){
-      const[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
+      const known=intro.has(j),[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
       if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
-        if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm)}}
+        if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm);named.add(who)}}
+      if(known&&!act&&!c){bare.push(t);continue}  // introduced already and nothing new: no "is present in the scene"
+      named.add(j);
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
+    if(bare.length&&!present.some(j=>named.has(j))&&!shotLines(i,slots).some(l=>l.ids.some(j=>present.includes(j))))subs.push(`The shot shows ${listing(bare)}.`);  // nobody in it is named otherwise: one sentence says who it shows
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
     let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
     if(!env&&head.endsWith(": "))head=head.slice(0,-2)+". ";  // nothing follows the framing (the place left to the picture): a full stop

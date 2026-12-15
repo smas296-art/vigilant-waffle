@@ -453,6 +453,8 @@ def setup_js(t):
       if(plan.ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ids[j-1]==='?'?others[({t}*7+j)%others.length]:plan.ids[j-1];filterSubj(j)}}
       if(plan.ref_ids)for(let j=1;j<=3;j++){{if(plan.ref_ids[j-1]===null)continue;$('subj'+j+'_identity').value=plan.ref_ids[j-1];filterSubj(j)}}
       for(const[k,x]of Object.entries(plan.vals)){{const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}
+      /* now and then a shot 2 where nobody does or says anything: it names who it shows */
+      if({t}%6==4||{t}%9==5)for(let j=1;j<=3;j++){{$('s2_subj'+j+'_action').value='';say(2,j,'','')}}
       paintSegs(); fixCuts();
       /* cuts: hand-set proportions in turn (fixCuts() above reset them to even spacing where the last case left them out of order) */
       {json.dumps(CUTP[t % len(CUTP)])}.forEach((p,q)=>{{$(`s${{q+2}}_cutp`).value=p}});
@@ -780,6 +782,17 @@ def test_preview_equals_queued_prompt(page, base):
             (core.cap(state["vals"][f"s{i}_composition"]) if i == 1 else core.art(state["vals"][f"s{i}_composition"])) + ". ") in x]
         seen["a framing that ends with a full stop"] = seen.get("a framing that ends with a full stop", 0) + bool(stops)
         seen["a later shot's framing that ends with a full stop"] = seen.get("a later shot's framing that ends with a full stop", 0) + any(i > 1 for i in stops)
+        # someone already introduced who does nothing in a shot has no sentence of their own; a shot that names nobody in it
+        # says who it shows (never in shot 1, where everyone is introduced)
+        assert "The shot shows " not in shot1, (t, shot1)
+        cast = [j for j in (1, 2, 3) if state["vals"][f"subj{j}_identity"]]
+        for what in ("someone introduced before, quiet and not named", "a shot that says who it shows", "a group sentence with no filler after it"):
+            seen.setdefault(what, 0)
+        quiet = [(i, x) for i, x in enumerate(desc.split("[Shot ")[1:], 1) if "present in the scene" not in x and any(
+            state["vals"][f"s{i}_subj{j}_here"] and not core.strip(state["vals"][f"s{i}_subj{j}_action"]) for j in cast)]
+        seen["someone introduced before, quiet and not named"] += any("The shot shows " not in x for _, x in quiet)
+        seen["a shot that says who it shows"] += any("The shot shows " in x for _, x in quiet)
+        seen["a group sentence with no filler after it"] += any(" appear together" in x or " keep their appearance" in x for _, x in quiet)
         for what, there in (("two or more lines in shot 1", shot1.count("<d>") >= 2), ("three lines in shot 1", shot1.count("<d>") == 3),
                             ("a line in shot 2", "[Shot 2]" in desc and "<d>" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
                             ("two speakers together", bool(re.search(r"\(S\d,S\d\) \w+( out)? together, <d>", desc))),

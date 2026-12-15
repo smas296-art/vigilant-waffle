@@ -428,6 +428,61 @@ def test_people_introduced_in_different_shots_have_no_group():
     assert "appear together" not in d and "A woman walks slowly forward." in d and "A man walks slowly forward." in d, d
 
 
+def test_no_filler_for_someone_already_introduced():
+    """Wording 2: someone already introduced (in a group sentence or an earlier shot) who does nothing in a shot gets no
+    "is present in the scene" sentence; it stays where it is the only thing that introduces them. A shot that then names
+    none of the people in it says who it shows, in one sentence (the guide: a cut shows something of its subject)."""
+    quiet = {"s1_subj1_action": "", "s1_subj2_action": "", "s2_subj2_action": ""}
+    # a group sentence in words introduces them both: nothing after it; in shot 2 the man, who does nothing, is not named
+    d = desc(st(shots=2, **join(person(2, identity=M), quiet)))
+    s1, s2 = d.split("[Shot 2]")
+    assert "A woman and a man appear together." in s1 and "present in the scene" not in d, d
+    assert "The woman walks slowly forward." in s2 and "The man" not in s2 and "The shot shows" not in s2, d
+    # a picture's group sentence: the same, but what the picture doesn't fix is still said
+    d = desc(st("i2va", **join(person(2, identity=M, source="Picture 1"), quiet)))
+    assert "keep their appearance and clothing: the woman and the man." in d and "present in the scene" not in d, d
+    d = desc(st("i2va", **join(person(1, state=SMILE), person(2, identity=M, source="Picture 1"), quiet)))
+    assert "the woman and the man. The woman, smiling faintly, is present in the scene." in d and "The man is" not in d, d
+    # named in someone else's action: no sentence of their own
+    d = desc(st(shots=2, **join(person(2, identity=M), {"s2_subj1_action": "", "s2_subj2_action": LOOKS})))
+    assert d.split("[Shot 2]")[1].split(". The camera")[0].endswith(": The man looks at the woman") or \
+        ". The man looks at the woman." in d.split("[Shot 2]")[1], d
+    assert "present in the scene" not in d, d
+    # the only thing that introduces someone: kept, in shot 1 and in a later shot, in words and from a picture
+    assert "A woman is present in the scene." in desc(st(s1_subj1_action="")), desc(st(s1_subj1_action=""))
+    d = desc(st("i2va", s1_subj1_action=""))
+    assert "The woman shown in <Picture 1> is present in the scene." in d, d
+    d = desc(st(shots=2, **join(person(2, identity=M), {"s1_subj2_here": False, "s2_subj2_action": ""})))
+    assert "The woman walks slowly forward. A man is present in the scene." in d.split("[Shot 2]")[1], d
+    # a shot that names nobody in it says who it shows
+    both = join(person(2, identity=M), {"s2_subj1_action": "", "s2_subj2_action": ""})
+    d = desc(st(shots=2, **both))
+    assert "The shot shows the woman and the man." in d.split("[Shot 2]")[1] and "present in the scene" not in d, d
+    d = desc(st(shots=2, **dict(both, s2_subj2_here=False)))
+    assert "The shot shows the woman." in d.split("[Shot 2]")[1], d
+    # ... unless one of them speaks (or speaks in a voiceover): the line names them
+    d = desc(st(shots=2, **dict(both, s2_l1_who="1", s2_l1_text="Hello.")))
+    assert "The shot shows" not in d and "The woman (S1) says" in d, d
+    d = desc(st(shots=2, **dict(both, s2_l1_who="2", s2_l1_text="Hello.", s2_l1_off=True)))
+    assert "The shot shows" not in d and "The man (S1) says in an off-screen voiceover" in d, d
+    # ... and someone out of the shot who speaks names nobody in it
+    d = desc(st(shots=2, **dict(both, s2_subj2_here=False, s2_l1_who="2", s2_l1_text="Hello.", s2_l1_off=True)))
+    assert "The shot shows the woman." in d, d
+    # Full reference: the label alone is not repeated; a first appearance is kept
+    d = desc(st("ref2va", shots=2, **join(person(2, identity=M), {"s2_subj2_action": ""})))
+    assert "<Subject 2> is present" not in d and "<Subject 1> walks slowly forward." in d.split("[Shot 2]")[1], d
+    d = desc(st("ref2va", shots=2, **both))
+    assert "The shot shows <Subject 1> and <Subject 2>." in d.split("[Shot 2]")[1], d
+    d = desc(st("ref2va", shots=2, **join(person(2, identity=M), {"s1_subj2_here": False, "s2_subj2_action": ""})))
+    assert "<Subject 2>, the man, is present in the scene." in d.split("[Shot 2]")[1] or \
+        re.search(r"<Subject 2>, [^.]*, is present in the scene\.", d.split("[Shot 2]")[1]), d
+    # every image mode
+    for mode in ("i2va", "fl2va", "l2va"):
+        d = desc(st(mode, shots=2, **join(person(2, identity=M, source="Picture 1"), {"s2_subj1_action": "", "s2_subj2_action": ""})))
+        assert "The shot shows the woman and the man." in d and "present in the scene" not in d, (mode, d)
+    # wording 1 keeps every sentence
+    assert desc(st(shots=2, wording=0, **both)).count("is present in the scene") == 2
+
 def test_accent_phrases():
     say = {"s1_l1_who": "2", "s1_l1_text": "Thank you.", "s1_l2_who": "1", "s1_l2_text": "Welcome.", "s1_l3_who": "2", "s1_l3_text": "Bye."}
     d = desc(st("i2va", **join(person(1, accent="Indian"), person(2, identity=M, voice="deep, steady", accent="British", source="Picture 1"), say)))
@@ -775,10 +830,12 @@ def old_dice_states():
     return [a, b]
 
 
-# sha256 over [prompt, random_picks] of old_dice_states() for OLD_SEEDS, random then step-through, taken from the code as it
-# was before the cast's dice (commit 0800c64). Never re-record: a change here means an old setup draws differently.
+# sha256 over the random_picks of old_dice_states() for OLD_SEEDS, random then step-through, taken from the code as it was
+# before the cast's dice (commit 0800c64). Never re-record: a change here means an old setup draws differently. (Until the
+# wording-2 text dropped its bare "is present in the scene" sentences the hash also covered the prompts, as
+# 851f6723fc8554cb373b9e99681b0e2fc07be10d0f3bfb6c1280f03e8dff417a; this one is the picks of those very outputs.)
 OLD_SEEDS = (0, 1, 2, 3, 7, 11, 42, 1000, 99991, 2 ** 31)
-OLD_DRAWS = "851f6723fc8554cb373b9e99681b0e2fc07be10d0f3bfb6c1280f03e8dff417a"
+OLD_DRAWS = "56725ed1bf28cfd98e97566f18758e97e9de58758e61c7ab4dfb34ba4b92f706"
 
 
 def test_old_dice_of_the_new_wording_draw_as_before():
@@ -794,7 +851,7 @@ def test_old_dice_of_the_new_wording_draw_as_before():
     assert outs[10][1].split("\n")[0] == "combination 1 of 60,092,928", outs[10][1]
     assert outs[20][1].split("\n")[4:6] == ["subj2_identity = whale", "subj2_appearance = scruffy"], outs[20][1]
     assert outs[30][1].split("\n")[0] == "combination 1 of 22,889,422,402,560", outs[30][1]
-    assert hashlib.sha256(json.dumps(outs).encode()).hexdigest() == OLD_DRAWS
+    assert hashlib.sha256(json.dumps([o[1] for o in outs]).encode()).hexdigest() == OLD_DRAWS
     # the unmarked cast values are still in the prompt, untouched by the draws beside them
     assert "tired mood" in outs[20][0], outs[20][0]
 
