@@ -20,6 +20,9 @@ BAD_JSON = "builder_state isn't valid JSON — open the editor and press Save"
 BAD_SHAPE = "builder_state isn't in the format the editor writes — open the editor and press Save"
 RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level", "wording",
             "length", "seconds", "width", "height"}  # the last four are sockets: a value typed into the state is not one
+DAMAGED = (TypeError, AttributeError, KeyError, IndexError, OverflowError)  # what a damaged state makes Python raise
+SLOT_FIELD_RE, SLOT_RE = re.compile(r"subj[0-9]+_source|s[0-9]+_anchor"), re.compile(r"(Picture|Video) [0-9]+")
+BUILD_ARGS = {"self", "mode", "length_frames", "shot_count"}  # H3PromptBuilder.build's positional arguments
 EMPTY_NOTE = "Open the editor to set things up."
 NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
 PACK_NOTE = 'The option pack "{}" is not installed, so a random run does not draw from it.'
@@ -296,7 +299,11 @@ class H3PromptBuilderUI:
         # state.wording: absent (every state saved before the redesign) or below 2 keeps the earlier text
         wording = core.wording_of(state.get("wording"))
         packs = state.get("packs") if isinstance(state.get("packs"), list) else None  # extra option packs (h3_packs)
-        mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg_for(packs), wording)
+        try:
+            mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg_for(packs), wording)
+        except DAMAGED as e:  # a value of a kind no editor writes (1e999 shots, a number as the embedding's name)
+            raise ValueError(f"{BAD_SHAPE} ({type(e).__name__}: {e})") from e
+        notes += core.packs_mod.problems()  # a pack or an options file that could not be read, and what is used instead
         if packs:
             kw["packs"] = packs
             notes += [PACK_NOTE.format(p) for p in core.packs_mod.unknown(packs) if isinstance(p, str)]
@@ -311,7 +318,16 @@ class H3PromptBuilderUI:
         # output 8, for the H3 reference node's ref_image_size; a state with the earlier wording gives that node's default
         refsize = kw.pop("refsize", None)
         refsize = "max" if wording >= 2 and refsize == "max" else "match"
-        out = list(core.H3PromptBuilder().build(mode, label, shots, **kw)) + [refsize]
+        kw = {k: v for k, v in kw.items() if k not in BUILD_ARGS}  # a state key that is one of build()'s own arguments
+        for k, x in kw.items():  # a source or frame anchor "Picture x": build() reads the number after the word
+            if isinstance(x, str) and x.startswith(("Picture", "Video")) and SLOT_FIELD_RE.fullmatch(k) and not SLOT_RE.fullmatch(x):
+                raise ValueError(f'{BAD_SHAPE} ({k} is "{x}")')
+        try:
+            out = list(core.H3PromptBuilder().build(mode, label, shots, **kw)) + [refsize]
+        except DAMAGED as e:
+            # a value of a kind the editor never writes (a number where words belong, a source "Picture x"): say so in
+            # words instead of a Python error. ValueError is build()'s own way of stopping a run and passes through.
+            raise ValueError(f"{BAD_SHAPE} ({type(e).__name__}: {e})") from e
         if notes:
             lines = "\n".join("- " + n for n in notes)
             out[6] = lines if out[6] == "No problems found." else lines + "\n" + out[6]

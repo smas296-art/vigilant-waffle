@@ -160,6 +160,29 @@ def read_all(root=OPTIONS):
     return packs
 
 
+def read_usable(root=OPTIONS):
+    """-> (every pack that can be read, in read_all's order; what is wrong with the others, one sentence each).
+    The nodes read their options this way: one mistake in a pack of your own leaves that pack out and says so, instead
+    of stopping every node. The core pack has no stand-in, so a mistake there is still an error. tools/check_packs.py
+    uses read_all, which stops at the first mistake."""
+    packs, problems = [], []
+    for f in pack_folders(root):
+        try:
+            packs.append(read_pack(f))
+        except (PackError, OSError) as e:
+            pid = os.path.basename(f.rstrip("/\\"))
+            if pid == "core":
+                raise
+            problems.append(f'{e}. The option pack "{pid}" is left out until it is fixed.')
+    packs.sort(key=lambda p: (p["id"] != "core", p["order"], p["id"]))
+    return packs, problems
+
+
+def problems(root=OPTIONS):
+    """What state() had to leave out: packs that cannot be read and a prompt_options.json that cannot be read."""
+    return list(state(root)["problems"])
+
+
 # ---------- layering ----------
 def _merge_list(into, adds, override):
     """Layer one list of options over another, by id. override=False (an extra pack): only new ids and new words."""
@@ -301,13 +324,25 @@ def state(root=OPTIONS):
     key = (root, _stamp(root))
     if _cache["key"] == key:
         return _cache["val"]
-    packs = read_all(root)
-    base, cats = compile_base(packs)
+    packs, problems = read_usable(root)
+    try:
+        base, cats = compile_base(packs)
+    except PackError as e:  # a base pack of the user's that does not fit over core: the nodes run without those packs
+        left = [p["id"] for p in packs if p["base"] and p["id"] != "core"]
+        if not left:
+            raise
+        problems.append(f"{e}. Left out until that is fixed: {', '.join(left)}.")
+        packs = [p for p in packs if not p["base"] or p["id"] == "core"]
+        base, cats = compile_base(packs)
     if os.path.isfile(LEGACY) and root == OPTIONS:
-        legacy = _read(LEGACY)
+        try:
+            legacy = _read(LEGACY)
+        except (PackError, OSError) as e:  # a hand edit that broke the file: the built-in options are used instead
+            legacy = None
+            problems.append(f"{e}. The built-in options are used until it is fixed.")
         if isinstance(legacy, dict) and legacy != base:
             base = overlay(base, legacy, compile_base([p for p in packs if p["id"] == "core"])[0])
-    val = {"packs": packs, "base": base, "cats": cats,
+    val = {"packs": packs, "base": base, "cats": cats, "problems": problems,
            "extras": {p["id"]: p for p in packs if not p["base"]}}
     _cache.update(key=key, val=val)
     return val
@@ -382,7 +417,10 @@ def aliases(root=OPTIONS):
         return st["_aliases"]
     cats = copy.deepcopy(st["cats"])
     for p in st["extras"].values():
-        layer(cats, p, override=False)
+        try:
+            layer(cats, p, override=False)
+        except PackError:  # a list that is grouped in one pack and not in another: merged() skips it too
+            pass
     out = {}
     for name, c in cats.items():
         groups = c["groups"] if c["grouped"] else {"": c["options"]}

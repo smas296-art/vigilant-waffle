@@ -147,6 +147,25 @@ def test_cleared_subject_stays_off_even_if_marked_to_vary():
                 assert out[0] == plain[0], (wording, pick, seed, out[0])
 
 
+
+def test_a_damaged_state_stops_with_words_not_a_python_error():
+    """Values of a kind the editor never writes (a hand edit, a cut-off file): every one ends in a ValueError that says
+    what to do, whatever the wording."""
+    cases = [({"subj1_identity": 5}, {}), ({"s1_style": ["x"]}, {}), ({"s1_extra": 7}, {}), ({"s1_motion": "sideways"}, {}),
+             ({"subj1_identity": WOMAN, "subj1_source": "Picture x"}, {"mode": "i2va"}), ({"emb": 3}, {}), ({"self": 1}, {}),
+             ({"subj1_identity": WOMAN, "subj1_source": "Picture x"}, {"mode": "ref2va"}), ({"s1_anchor": "Picture x"}, {"mode": "ref2va"}),
+             ({"customLen": 1e999}, {"lenMode": "custom"}), ({}, {"shots": 1e999}), ({"cw": "1e999", "aspect": "custom"}, {})]
+    for wording in (None, 2, 3):
+        for vals, ui_ in cases:
+            s = st(vals, ui_, **({} if wording is None else {"wording": wording}))
+            try:
+                run(json.dumps(s).replace("Infinity", "1e999"))
+            except ValueError as e:
+                assert str(e).startswith(ui.BAD_SHAPE) or "self" in vals, (wording, vals, str(e))
+            except Exception as e:  # noqa: BLE001
+                raise AssertionError(f"{type(e).__name__} for {vals} {ui_} (wording {wording}): {e}")
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

@@ -4,8 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MiniMax H3 Prompt Builder - test page</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
 /* Shared tokens for the editor, prompt preview and tools. */
 :root{--bg:#f3f5fa;--panel:#fff;--soft:#edf0f7;--soft2:#dce1f0;--fg:#192137;--mut:#57647d;--bd:#dce1ec;--acc:#5145bf;--accfg:#fff;--acc2:rgba(87,74,204,.09);--acc3:rgba(87,74,204,.38);--lab:#c2410c;--dlg:#7c3aed;--time:#0369a1;--warn:#b45309;--warnbg:rgba(217,119,6,.09);--err:#dc2626;--sh:0 1px 2px #17244308;--shl:0 24px 70px -15px rgba(0,0,0,.28);--r:10px;--font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
@@ -967,7 +965,9 @@ function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent="",timbre=""
   if(off&&lips)t+=` while ${nm}'s lips remain completely closed.`;return cap(t)}
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
-const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
+/* the first word, as Python's x.split()[0] gives it (h3_core.art2): "a-list actor" has no article yet, "a couple" has */
+const PY_SPACE=/[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/,ARTICLES=["a","an","the","some"];
+const art2=x=>{if(!x)return x;const w=x.split(PY_SPACE).filter(Boolean)[0];return w!==undefined&&ARTICLES.includes(w.toLowerCase())?x:art(x)};
 const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entries(x||{}).map(([k,w])=>[k,typeof w==="number"?w:1]);
 const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
 const flat=g=>flatP(g).map(p=>p[0]);
