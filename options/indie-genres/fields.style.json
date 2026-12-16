@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "category": "fields.style",
+  "options": [
+    {"id": "neo-western-look", "text": "neo-western look", "tags": ["western", "genre"]},
+    {"id": "slow-burn-horror-look", "text": "slow-burn horror look", "tags": ["horror", "genre"]},
+    {"id": "folk-horror-look", "text": "folk horror look", "tags": ["horror", "genre", "rural"]},
+    {"id": "lo-fi-sci-fi-look", "text": "lo-fi sci-fi look", "tags": ["sci-fi", "genre", "cheap"]},
+    {"id": "crime-thriller-look", "text": "crime thriller look", "tags": ["crime", "genre"]},
+    {"id": "coming-of-age-indie-look", "text": "coming-of-age indie look", "tags": ["coming of age", "genre"]},
+    {"id": "mockumentary-look", "text": "mockumentary look", "tags": ["comedy", "genre"]},
+    {"id": "kitchen-sink-drama-look", "text": "kitchen-sink drama look", "tags": ["drama", "genre", "gritty"]},
+    {"id": "road-movie-look", "text": "road movie look", "tags": ["road", "genre"]}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "id": "indie-shots",
+  "title": "Indie: shot grammar",
+  "description": "Framings and angles a shot list uses: 62 options for indie film-making. Off for a new node: turn it on in the Config tab.",
+  "base": false,
+  "default": false,
+  "order": 20,
+  "categories": [
+    "fields.composition.json"
+  ]
+}

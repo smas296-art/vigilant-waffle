@@ -88,7 +88,7 @@ def test_general_is_on_for_new_nodes_and_the_library_is_not():
     assert packs["general"]["default"] is True and packs["library"]["default"] is False
     assert packs["general"]["count"] >= 700, packs["general"]["count"]
     assert not P.state()["extras"]["general"]["base"]
-    assert [p["id"] for p in P.index()["packs"]] == ["general", "library"]  # general comes first in the list
+    assert [p["id"] for p in P.index()["packs"]][:2] == ["general", "library"]  # general comes first in the list
 
 
 def test_general_covers_every_list_of_the_core():
@@ -127,6 +127,44 @@ def test_old_library_ages_still_read_as_saved():
     lib = core.cfg_for(["library"])
     assert P.resolve_alias("subj1_age", "in their forties", lib) == "forty-something"
     assert P.resolve_alias("subj1_age", "in their fifties", lib) == "fifty-something"
+
+
+# ---------- the indie film packs ----------
+INDIE = ["indie-shots", "indie-lighting", "indie-locations", "indie-looks", "indie-weather", "indie-wardrobe", "indie-genres"]
+
+
+def test_indie_packs_are_extra_and_off_for_new_nodes():
+    packs = {p["id"]: p for p in P.index()["packs"]}
+    for pid in INDIE:
+        assert packs[pid]["default"] is False and packs[pid]["count"] >= 40, pid
+        assert not P.state()["extras"][pid]["base"]
+
+
+def test_indie_words_fit_their_sentences_and_repeat_no_other_pack():
+    starts = {"fields.setting": ("in ", "on ", "at ", "by ", "under "), "fields.time_of_day": ("at ", "in ", "just ", "after "),
+              "fields.weather": ("in ", "on ", "under "), "fields.atmosphere": ("with ",), "fields.lighting": ("with ",),
+              "subjects.prop": ("holding ",), "subjects.attire": ("in ", "with ")}
+    ex = P.state()["extras"]
+    seen = {}
+    for pid in ["general", "library"] + INDIE:
+        for name, c in ex[pid]["categories"].items():
+            for g, opts in check_packs.lists(c):
+                for o in opts:
+                    if pid in INDIE:
+                        assert o["text"].startswith(starts.get(name, ("",))), (pid, name, o["text"])
+                        assert (name, g, o["text"]) not in seen, (pid, o["text"], seen.get((name, g, o["text"])))
+                    seen.setdefault((name, g, o["text"]), pid)
+    base = core.cfg()
+    for f, lst in core.cfg_for(INDIE)["fields"].items():
+        assert lst[:len(base["fields"][f])] == base["fields"][f], f
+
+
+def test_a_node_with_indie_packs_draws_from_them():
+    s = st({"s1_setting": "in a cozy cafe"}, vary=["s1_setting", "s1_lighting"], packs=["indie-locations", "indie-lighting"])
+    c = core.cfg_for(["indie-locations", "indie-lighting"])
+    extra = set(c["fields"]["setting"]) - set(core.cfg()["fields"]["setting"])
+    got = {d for seed in range(60) for d in [run(s, seed)[0]] if any(x in d for x in extra)}
+    assert got
 
 
 # ---------- the library ----------

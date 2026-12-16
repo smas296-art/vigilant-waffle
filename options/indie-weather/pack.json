@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "id": "indie-weather",
+  "title": "Indie: weather and atmosphere",
+  "description": "Weather, times and air that set a mood: 61 options for indie film-making. Off for a new node: turn it on in the Config tab.",
+  "base": false,
+  "default": false,
+  "order": 24,
+  "categories": [
+    "fields.weather.json",
+    "fields.time_of_day.json",
+    "fields.atmosphere.json"
+  ]
+}

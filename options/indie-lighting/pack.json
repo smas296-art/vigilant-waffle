@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "id": "indie-lighting",
+  "title": "Indie: lighting setups",
+  "description": "Named lighting setups and practical, cheap sources: 57 options for indie film-making. Off for a new node: turn it on in the Config tab.",
+  "base": false,
+  "default": false,
+  "order": 21,
+  "categories": [
+    "fields.lighting.json"
+  ]
+}

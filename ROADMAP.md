@@ -68,6 +68,9 @@ Asked for on 2026-12-16 so the options can grow to a library of any size without
 5. The **library** pack: 925 more options, on per node. Nodes saved before packs keep drawing from the built-in options.
 6. The **general** pack (asked for the same day: the library was "sparse and random and niche"): 835 everyday options
    across every list, on for a new node. The library becomes niche extras, off for a new node, still on for a node saved with it.
+7. Seven **indie film packs**, off for a new node: shot grammar, lighting setups, low-budget locations, film looks,
+   weather and atmosphere, wardrobe and props, genre kits. Still to come, and likelier to find H3's limits: blocking and
+   action, transitions and montage, story beats, fine sound detail.
 
 Next: scene and object cards (a place with its objects, each with material, colour, condition, position and motion),
 built on the packs.

@@ -10,6 +10,8 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 - The **general** option pack: 835 everyday options across every list (places, times, weather, light, framings, camera,
   styles, people, clothes, actions, sounds, music, voices, the cast's details), on for every new builder node.
 - `"default": false` in a pack's `pack.json` keeps it off for new nodes.
+- Seven indie film packs (418 options), off for a new node: shot grammar, lighting setups, low-budget locations, film
+  looks, weather and atmosphere, wardrobe and props, and genre kits.
 
 ### Changed
 - The **library** pack is now "niche extras" and is off for a new node. A node saved with it on keeps it on.
