@@ -324,7 +324,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
     </nav>
   </div>
   <section id="editor" aria-labelledby="sectionName">
-    <div class="heading"><h2 id="sectionName">Clip</h2><span id="clipStats"></span></div>
+    <div class="heading"><h2 id="sectionName">Clip</h2><button type="button" class="mini" id="toShotPresets" data-i="layers">Shot presets</button><span id="clipStats"></span></div>
     <div id="panels"></div>
   </section>
 
@@ -476,6 +476,16 @@ h1{font-size:16px;letter-spacing:-.035em;line-height:1.25}
 .looks{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 .lk{display:flex;flex-direction:column;align-items:stretch;position:relative;overflow:hidden;padding:9px 10px;text-wrap:pretty}
 .lk.on{box-shadow:inset 0 0 0 1px var(--acc);background:var(--acc2)}
+.shotRoles,.shotChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:8px}
+.shotChoices{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px), (min-width:881px) and (max-width:960px){.shotChoices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.shotRoles label{font-size:12px;color:var(--mut);min-width:0}
+.shotRoles select{margin-top:3px}
+.shotChoices{margin-top:10px}
+.shotChoices .lk::before{display:none}
+.shotChoices .lk:disabled{opacity:.55;cursor:default}
+#toShotPresets{color:var(--acc);background:var(--acc2);font-weight:600}
+@media(max-width:550px){.heading{flex-wrap:wrap}.heading #clipStats{max-width:100%}}
 .lk::before{flex:none;content:"";height:5px;display:block;border-radius:3px;margin-bottom:6px;background:var(--palette,var(--soft2))}
 .lk[data-look="Conversation"]{--palette:linear-gradient(105deg,#364652,#96afa9,#e1ceb6)}
 .lk[data-look="Warm drama"]{--palette:linear-gradient(105deg,#553538,#c36d49,#ffda93)}
@@ -1343,9 +1353,7 @@ let own=new Set();
    turns those into "(as in the picture)", but they are not the user's, so a chip or a look sets them like any new field.
    Saved with the state, so undo and reopening keep it. */
 let held=new Set();
-/* The worked example a new node opens with (start()) sets governed fields of its own: Shot 1's "at dusk". They are presets, not the
-   user's: a picture mode leaves them to the picture, and leaving it brings them back. Saved with the state ("sample", like
-   `held`), so reopening the node keeps that; the node never reads it. */
+/* Starting values belong to the scene. Looks and camera chips can override them until edited by hand. */
 let SAMPLE={};
 const base=id=>has(SAMPLE,id)?SAMPLE[id]:FRESH[id];
 /* The fields a preset can set: a shot's look, framing, place, camera move, lighting and atmosphere (GOV), and, under a look, the
@@ -1391,11 +1399,11 @@ const mountNow=()=>{const x=v("mount");return has(MOUNTS,x)?x:""},coverNow=()=>{
    as it is (the framing a coverage asks for is not in a hand-edited options file). */
 function presetOf(id){const L=lookObj();
   if(CHIPS.includes(id)){const x=L?L[id]:null;return typeof x==="string"&&has(CHIP_T[id],x)?x:CHIP_DEF[id]}  // a look's chip, else no chip
-  if(id==="nomus")return L?L.nomus===true:FRESH[id];
-  const m=id.match(GOV);if(!m)return isGov(id)?(L?lookFirst(L,id):FRESH[id]):undefined;  // music and ambience
+  if(id==="nomus")return L?L.nomus===true:base(id);
+  const m=id.match(GOV);if(!m)return isGov(id)?(L?lookFirst(L,id):base(id)):undefined;  // music and ambience
   const i=+m[1],k=m[2],pic=!!FRAME_PICS[ui.mode];
   if(LOOKK.includes(k)&&!pic)return L?lookFirst(L,id):base(id);  // with an input picture the style, lighting and atmosphere are the picture's
-  if(CAMK.includes(k)){const mt=mountNow();return mt?MOUNTS[mt][1+CAMK.indexOf(k)]:FRESH[id]}
+  if(CAMK.includes(k)){const mt=mountNow();return mt?MOUNTS[mt][1+CAMK.indexOf(k)]:base(id)}
   if(k==="composition"){const c=coverNow();
     if(c&&i<=ui.shots&&!(pic&&i===1)){const x=COVERAGES[c][1](i,ui.shots);return pairs(cfg.fields.composition).some(o=>o[0]===x)?x:undefined}}  // in a picture mode shot 1 is left to the picture
   return pic&&!held.has(id)?AS_PIC:base(id)}
@@ -1596,6 +1604,7 @@ const shufCats=root=>[...new Set([...(root||$("panels")).querySelectorAll("selec
 /* the lists a saved state needs at once: those its values or its dice marks are from, if the options file alone lacks them */
 function stateCats(st){if(!isObj(st)||!isObj(st.vals))return[];const out=new Set();
   for(const[k,x]of Object.entries(st.vals)){const c=catOf(k);if(!c||!packsFor(c).length||typeof x!=="string"||!x)continue;
+    if(MANUAL_OPTIONS[c]?.includes(x))continue;
     const L=getPath(BASE,c),g=x.includes(SEP)?x.split(SEP)[0]:null,it=g?x.slice(g.length+SEP.length):x,
       inL=l=>Array.isArray(l)?l.includes(it):isObj(l)&&has(l,it);
     if(!(g&&isObj(L)?inL(L[g]):inL(L)))out.add(c)}
@@ -1632,7 +1641,91 @@ function optNode(s,x,w){const g=x.includes(SEP)?x.split(SEP)[0]:null,o=h("option
   let og=[...s.children].find(e=>e.tagName==="OPTGROUP"&&e.label===g);
   if(!og){og=h("optgroup",{label:g});const off=!!s._off&&s._off.has(g);og.hidden=off;og.disabled=off;s.append(og)}
   og.append(o);return o}
+/* Subject shots. These are edits to ordinary fields, not an extra prompt format.
+   Manual-only options have zero weight so the node and editor keep the same draw pools. */
+const BACKDROP="against a plain backdrop",PERSON="human"+SEP+"person",FRONT="stillness"+SEP+"faces the camera";
+const PROFILE="stillness"+SEP+"turns slowly into profile";
+const MANUAL_OPTIONS={"fields.setting":[BACKDROP],"subjects.identity":[PERSON],"subjects.action":[FRONT,PROFILE]};
+const SHOT_PRESETS=[
+  {id:"intro",name:"Subject intro",note:"Medium · fixed",frame:"medium shot",action:FRONT},
+  {id:"portrait",name:"Portrait",note:"Close · slow push",frame:"close-up",action:FRONT,move:"push in"},
+  {id:"profile",name:"Profile turn",note:"Medium · fixed",frame:"medium shot",action:PROFILE},
+  {id:"walk",name:"Walk forward",note:"Medium · tracking",frame:"medium shot",action:"locomotion"+SEP+"walks slowly forward",move:"tracking shot"},
+  {id:"wide",name:"Wide reveal",note:"Wide · slow pull",frame:"wide establishing shot",action:"stillness"+SEP+"stands motionless",move:"pull out"},
+  {id:"exchange",name:"Look at partner",note:"Over shoulder · fixed",frame:"over-the-shoulder shot",action:"interaction"+SEP+"looks at the other subject",pair:true}
+];
+function startIntro(){
+  $("subj1_identity").value=PERSON;
+  filterSubj(1);
+  $("s1_subj1_action").value=FRONT;
+  const defaults={s1_composition:SHOT_PRESETS[0].frame,s1_motion:"static shot",snd_ambient:"quiet room tone",nomus:true};
+  for(const i of range(maxShots()))defaults["s"+i+"_setting"]=BACKDROP;
+  for(const [id,value] of Object.entries(defaults)){
+    const e=$(id);
+    if(!e||e.tagName==="SELECT"&&!optsOf(e).some(o=>o.value===value))continue;
+    putVal(id,value);
+    if(v(id)!==FRESH[id])SAMPLE[id]=value;
+  }
+}
+function shotPresetCard(){
+  const role=(id,label)=>h("label",{},label,h("select",{id,data:{nosave:"1"},onchange:paintShotPresets}));
+  const box=card("Shot presets",[h("button",{type:"button",class:"mini",onclick:()=>setTab("subjects")},svg("crowd"),"Edit cast")],
+    h("div",{class:"shotRoles"},role("presetLead","Lead"),role("presetPartner","Partner")),
+    h("div",{class:"shotChoices"},SHOT_PRESETS.map(p=>h("button",{type:"button",class:"lk",id:"preset_"+p.id,
+      onclick:()=>applyShotPreset(p)},h("b",{},p.name),h("span",{},p.note)))),
+    h("div",{class:"hint",id:"presetHint"}));
+  box.id="shotPresets";
+  return box;
+}
+function shotChanges(p){
+  const shot="s"+ui.shotTab+"_",lead=shot+"subj"+v("presetLead")+"_";
+  return {[shot+"composition"]:p.frame,[shot+"motion"]:p.move||"static shot",[shot+"amp"]:"(default)",
+    [shot+"speed"]:p.move?"slow":"(default)",[lead+"action"]:p.action,
+    [lead+"target"]:p.pair?"Subject "+v("presetPartner"):"(auto)"};
+}
+function paintShotPresets(){
+  const visible=range(cfg.subjects.max_subjects).filter(j=>v("subj"+j+"_identity")&&v("s"+ui.shotTab+"_subj"+j+"_here"));
+  const refresh=(id,ids)=>{
+    const e=$(id),was=e.value,labels=ids.map(j=>j+" · "+cap(strip(v("subj"+j+"_identity"))));
+    const key=JSON.stringify(labels);
+    if(e.dataset.key!==key){
+      e.dataset.key=key;
+      e.replaceChildren(...ids.map((j,i)=>h("option",{value:String(j)},labels[i])));
+      if(ids.includes(+was))e.value=was;
+    }
+    e.parentElement.hidden=!ids.length;
+  };
+  refresh("presetLead",visible);
+  refresh("presetPartner",visible.filter(j=>j!==+v("presetLead")));
+  for(const p of SHOT_PRESETS){
+    const b=$("preset_"+p.id),fields=Object.entries(shotChanges(p));
+    const enough=visible.length>=(p.pair?2:1);
+    b.disabled=!enough||fields.some(([id,x])=>!$(id)||!optsOf($(id)).some(o=>o.value===x));
+    b.title=!enough?(p.pair?"Include two subjects in this shot":"Choose a subject for this shot"):
+      b.disabled?"Unavailable with the current options":strip(p.action);
+    const on=!b.disabled&&fields.every(([id,x])=>v(id)===x);
+    b.classList.toggle("on",on);
+    b.setAttribute("aria-pressed",String(on));
+  }
+  $("presetHint").textContent=visible.length?
+    "Sets framing, camera and the lead’s action for Shot "+ui.shotTab+"."+(EMBED?" Clears variation on those fields.":"")+(visible.length===1?" Include another subject to direct a glance.":""):
+    "Choose an identity in Cast & stage and include that subject in this shot.";
+}
+function applyShotPreset(p){
+  if($("preset_"+p.id).disabled)return;
+  commit();
+  for(const [id,value] of Object.entries(shotChanges(p))){
+    putVal(id,value);
+    if(isGov(id))own.add(id);
+    if(EMBED)locks.delete(id); // a fixed preset must survive the next queued run
+  }
+  paintLocks();
+  render();
+  commit();
+}
+
 function setModel(s,list){const cur=s._L?s.value:null,flagged=[...s.options].filter(o=>o.dataset.x);
+  for(const x of MANUAL_OPTIONS[s._cat]||[])if(!list.some(([value])=>value===x))list=[...list,[x,0]];
   s._L=list;s._M=new Map(list.map((p,i)=>[p[0],i]));s._D=null;s._lazy=list.length>BIG;
   s.replaceChildren();
   if(!s._lazy)for(const[x,w]of list)optNode(s,x,w);else if(list.length)optNode(s,list[0][0],list[0][1]);  // a select shows its first option until told otherwise
@@ -2546,6 +2639,7 @@ function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subje
 
 /* ---------- build the editor ---------- */
 function buildChrome(){
+  $("toShotPresets").onclick=()=>setTab("shots");
   document.querySelectorAll("[data-i]").forEach(e=>e.prepend(svg(e.dataset.i)));
   $("modes").replaceChildren(...MODES.map(([m,name],k)=>h("button",{type:"button",class:"mc",data:{m},title:`${name} (${k+1})`,onclick:()=>setMode(m)},h("span",{class:"ic"},svg("m_"+m)),h("span",{style:"min-width:0"},h("b",{},name),h("code",{},m)))));
   const icons={clip:"slate",refs:"m_ref2va",subjects:"crowd",shots:"layers",audio:"sound",opts:"tune"};
@@ -2698,6 +2792,7 @@ function build(){
   /* shots */
   const ps=mkp("shots");
   ps.append(h("div",{class:"stabs",id:"shotTabs",role:"tablist","aria-label":"Shots"}));
+  ps.append(shotPresetCard());
   const frame=["composition"].filter(k=>F[k]),cond=Object.keys(F).filter(k=>k!=="style"&&!frame.includes(k));  // the style is on the Clip tab's look card
   for(const i of range(maxShots())){
     const acts=[];
@@ -2796,7 +2891,7 @@ function inheritShot(i,k){const from=`s${i-1}_${k}`,to=`s${i}_${k}`;
    no longer holds its default (or the AS_PIC a picture mode put there): lowering the count and raising it again loses nothing. */
 function setShots(x){const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
   for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);if(owned(id))continue;
-    if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode]))inheritShot(i,k)}
+    if(cur===(base(id)??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode]))inheritShot(i,k)}
   seenShots=Math.max(seenShots,x);fixCuts()}
 /* View-only navigation: switching sections must not commit an edit or replace inputs. */
 const compactLayout=matchMedia("(max-width:880px)");
@@ -2813,6 +2908,7 @@ function setTab(id){
   togglePreview(false);
   ui.tab=id;
   $("sectionName").textContent=tab[1];
+  $("toShotPresets").hidden=id!=="clip";
   for(const b of $("tabs").children){
     const active=b.dataset.t===id;
     b.classList.toggle("on",active);
@@ -2854,7 +2950,7 @@ function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
 function setMode(m){commit();const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m];ui.mode=m;
   if(was&&!now)for(const id of picFields())if(v(id)===AS_PIC)own.delete(id);
   applyPresets();render()}
-function showShot(){for(const i of range(maxShots())){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
+function showShot(){paintShotPresets();for(const i of range(maxShots())){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}}
 /* ---------- shot tabs: add and remove single shots ---------- */
 let stKey="";
 function paintShotTabs(){const el=$("shotTabs");if(!el)return;const n=ui.shots,max=maxShots(),key=n+"|"+max;
@@ -3169,7 +3265,7 @@ function render(){
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
   const r=composePlaced();last=r;paintOutput(r);
   $("taskPick").hidden=!!v("task_auto");$("taskWhy").hidden=!v("task_auto");$("taskWhy").textContent=r.ref?r.tasks.map(([t,why])=>`${t}: ${why}`).join("\n"):"";
-  paintCast(r);paintStage(r);paintExtras();paintDice();
+  paintCast(r);paintStage(r);paintExtras();paintDice();paintShotPresets();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
      only when they all are. Set with textContent: an identity can come from a hand-edited options file. */
   const seen=j=>range(r.cutx.length+1).some(i=>v(`s${i}_subj${j}_here`));
@@ -3387,7 +3483,7 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();
-  SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>typeof x==="string"&&GOV.test(id)&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
+  SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>(typeof x==="string"&&(GOV.test(id)||id==="snd_ambient")||id==="nomus"&&typeof x==="boolean")&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT")x=aliasOf(k,x);  // a reworded option: its current words
     if(e.tagName==="SELECT"&&x!=null&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(k);if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
@@ -3588,11 +3684,7 @@ function start(state){
   const cs=cleanState(state);
   OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample})}
-  else{/* worked example so the output isn't empty */
-    const pre=(id,t)=>{const e=$(id);const o=e&&optsOf(e).find(o=>o.value.endsWith(t));if(o)e.value=o.value};
-    pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
-    pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk");
-    SAMPLE=Object.fromEntries(govIds().filter(id=>v(id)!==FRESH[id]).map(id=>[id,v(id)]))}  // its time of day is a preset, not the user's
+  else startIntro();
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());paintPacks();
 }
 /* ---------- embedded in ComfyUI: talk to the node by postMessage ----------

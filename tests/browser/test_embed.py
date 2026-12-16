@@ -11,11 +11,9 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from serve import serve  # noqa: E402
 
-# last.plain of the worked example in docs/index.html. The page composes wording 2 since the redesign's Task 2:
-# the three fields are separated by blank lines. With single newlines it is still the text from before embedded
-# mode existed (commit 8d070df), which test_standalone_unchanged checks through OLD_STANDALONE_SHA.
-STANDALONE_SHA = "389c362a4643daa3cead3a589fa4788cd55ee6d54196619e767b779928efee06"
-OLD_STANDALONE_SHA = "59b9a76ae6deeda0b2fcff242a6c8bb7d7560291d47316f1dbb03eb0267af8f1"
+# Exact standalone subject introduction, with current and legacy field separators.
+STANDALONE_SHA = "f1297ab4e180c35227417ff34f82802267cae44e8e61cb6b3f0a45afc2943b59"
+OLD_STANDALONE_SHA = "6bb569e2c6fa6539573713c2ac925b063e471721fb3a593b3a4ec75d48728548"
 STATE = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
          "vals": {"s1_weather": "in thick fog"}, "vary": []}
 
@@ -47,6 +45,59 @@ def test_standalone_unchanged(page, base):
     assert hashlib.sha256(page.evaluate("last.plain").replace("\n\n", "\n").encode()).hexdigest() == OLD_STANDALONE_SHA
     assert page.is_visible("#bBatch") and page.is_visible("#bHist")
     assert not page.is_visible("#bSave")
+
+
+def test_subject_intro_and_shot_presets(page, base):
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    intro = fr.evaluate("last.plain")
+    assert "A person faces the camera." in intro and "against a plain backdrop" in intro
+    assert "Quiet room tone." in intro and intro.endswith("non_diegetic_music: N/A")
+    assert fr.evaluate("stateForSave().vary") == []
+    state, output = saved_run(page, frame)
+    assert output[0] == intro
+    frame, fr = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr.evaluate("last.plain") == intro and fr.evaluate("getState().own") == []
+    frame.locator("[data-m=i2va]").click()
+    assert "plain backdrop" not in fr.evaluate("last.plain") and "<Picture 1>" in fr.evaluate("last.plain")
+    frame.locator("[data-m=t2va]").click()
+    frame.locator("#toShotPresets").click()
+    assert frame.locator("#preset_exchange").is_disabled()
+    for preset, phrase in (("portrait", "Close-up"), ("profile", "turns slowly into profile"),
+                           ("walk", "walks slowly forward"), ("wide", "Wide establishing shot"), ("intro", "faces the camera")):
+        frame.locator("#preset_" + preset).click()
+        current = fr.evaluate("last.plain")
+        assert phrase in current and node_run(fr.evaluate("stateForSave()"))[0] == current
+    assert fr.evaluate("last.plain") == intro
+
+
+def test_direct_one_subject_in_a_reference_shot(page, base):
+    st = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "shots": 2, "len": 243},
+          "vals": {"subj1_identity": "human · woman", "subj2_identity": "human · man", "subj3_identity": "human · dancer",
+                   "subj1_source": "Picture 1", "pic1_role": "subject definition", "s2_extra": "Leave this in place.",
+                   "s2_subj1_action": "stillness · sits and watches", "s2_subj3_action": "emotive · smiles faintly",
+                   "s2_setting": "in a cozy cafe"}, "vary": ["s2_motion", "s2_subj2_action", "s1_setting"]}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#toShotPresets").click()
+    frame.locator("#shotTab2").click()
+    frame.locator("#presetLead").select_option("2")
+    frame.locator("#presetPartner").select_option("3")
+    before = fr.evaluate("stateForSave()")
+    frame.locator("#preset_exchange").click()
+    after = fr.evaluate("stateForSave()")
+    assert after["vals"]["s2_subj2_target"] == "Subject 3" and after["vary"] == ["s1_setting"]
+    assert after["vals"]["s2_subj2_action"] == "interaction · looks at the other subject"
+    assert {k for k, x in after["vals"].items() if before["vals"][k] != x} == {
+        "s2_composition", "s2_motion", "s2_subj2_action", "s2_subj2_target"}
+    assert "presetLead" not in after["vals"] and "presetPartner" not in after["vals"]
+    frame.locator("#undo").click()
+    assert fr.evaluate("stateForSave()") == before
+    frame.locator("#redo").click()
+    assert fr.evaluate("stateForSave()") == after
+    preview = fr.evaluate("last.plain")
+    state, _ = saved_run(page, frame)
+    assert node_run(dict(state, vary=[]))[0] == preview
+    frame, fr = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr.evaluate("last.plain") == preview
 
 
 def test_studio_navigation_preserves_prompt_and_state(page, base):
@@ -151,9 +202,9 @@ def test_wrong_shape_state_still_opens(page, base):
     frame.locator("#bSave").click()
     st = wait_msg(page, "h3pb:save")["state"]
     assert st["vary"] == [] and st["ui"]["mode"] == "t2va"
-    # a list where an object belongs: start from the worked example instead of a blank editor
+    # a list where an object belongs: start from the subject intro instead of a blank editor
     frame2, fr2 = open_embedded(page, base, {"state": {"vals": [1], "ui": [2], "vary": {}}, "embeddings": []})
-    assert "woman" in fr2.evaluate("document.getElementById('subj1_identity').value")
+    assert "person" in fr2.evaluate("document.getElementById('subj1_identity').value")
     assert errors == [], errors
 
 
@@ -2119,12 +2170,13 @@ def test_mode_switch_keeps_picked_and_loaded_fields(page, base):
     assert fr.evaluate(three) == want and fr.evaluate("last.plain").split(" [Shot 2]")[0].split("\n\n")[1] == before.split("\n\n")[1]
     # a new node: a field picked by hand stays even when it is put back on the default; the untouched ones follow the mode
     frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    want = ["against a plain backdrop", MED, "cinematic live-action"]
     assert fr.evaluate("getState().own") == [] and fr.evaluate(three) == want
     frame.locator("#tabs button[data-t=shots]").click()
-    frame.locator("#s1_composition").select_option(MED)
     frame.locator("#s1_composition").select_option(WIDE)
+    frame.locator("#s1_composition").select_option(MED)
     frame.locator("#modes button[data-m=i2va]").click()
-    assert fr.evaluate(three) == [AS_PIC, WIDE, AS_PIC] and fr.evaluate("getState().own") == ["s1_composition"]
+    assert fr.evaluate(three) == [AS_PIC, MED, AS_PIC] and fr.evaluate("getState().own") == ["s1_composition"]
     # "(as in the picture)" picked by hand is a choice for picture modes only: without a picture it gives way
     frame.locator("#s1_composition").select_option(AS_PIC)
     frame.locator("#modes button[data-m=t2va]").click()
@@ -2559,7 +2611,9 @@ def test_picture_keeps_its_light_and_time(page, base):
     """In a picture mode the time of day, the atmosphere and the lighting are the picture's, like its look, framing and place:
     "(as in the picture)" unless set by hand, never set by a look there. The sample's "at dusk" goes too. Whatever the click
     order, the result is the same; what is set by hand is kept."""
-    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})  # a new node: the worked example, "at dusk"
+    # Reopen an earlier saved demo with its original default time of day.
+    demo = {"v": 1, "wording": 2, "vals": {"s1_time_of_day": "at dusk"}, "sample": {"s1_time_of_day": "at dusk"}, "own": []}
+    frame, fr = open_embedded(page, base, {"state": demo, "embeddings": []})
     assert fr.evaluate("v('s1_time_of_day')") == "at dusk" and "at dusk" in fr.evaluate("last.plain")
     assert fr.evaluate("['s1_time_of_day','s1_atmosphere','s1_lighting','s2_lighting'].map(id=>$(id).options[0].value)") == [AS_PIC] * 4
     frame.locator("#modes button[data-m=i2va]").click()
