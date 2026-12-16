@@ -1100,7 +1100,14 @@ function applyShotPreset(p){
 }
 
 function setModel(s,list){const cur=s._L?s.value:null,flagged=[...s.options].filter(o=>o.dataset.x);
-  for(const x of MANUAL_OPTIONS[s._cat]||[])if(!list.some(([value])=>value===x))list=[...list,[x,0]];
+  // Keep each group contiguous in both native and searchable dropdowns.
+  for(const x of MANUAL_OPTIONS[s._cat]||[]){
+    if(list.some(([value])=>value===x))continue;
+    const group=x.includes(SEP)?x.split(SEP)[0]+SEP:null;
+    const last=group?list.findLastIndex(([value])=>value.startsWith(group)):-1;
+    const at=last<0?list.length:last+1;
+    list=[...list.slice(0,at),[x,0],...list.slice(at)];
+  }
   s._L=list;s._M=new Map(list.map((p,i)=>[p[0],i]));s._D=null;s._lazy=list.length>BIG;
   s.replaceChildren();
   if(!s._lazy)for(const[x,w]of list)optNode(s,x,w);else if(list.length)optNode(s,list[0][0],list[0][1]);  // a select shows its first option until told otherwise

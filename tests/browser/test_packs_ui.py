@@ -155,6 +155,10 @@ def test_only_rows_on_screen_are_drawn(page, base):
     total = fr.evaluate("PKR.view.length")
     drawn = fr.evaluate("document.querySelectorAll('#pickL .pr').length")
     assert total > 60 and drawn < 30, (total, drawn)
+    # On open the picker scrolls to the current action, which is now in Stillness.
+    assert fr.evaluate("$('pickAct').textContent") == "faces the camera"
+    assert fr.evaluate("PKR.view.filter(r=>r.h==='stillness').length") == 1
+    fr.evaluate("$('pickL').scrollTop=0;drawRows()")
     assert "LOCOMOTION" in fr.evaluate("$('pickL').innerText").upper()  # group headings with no query
     fr.evaluate("$('pickL').scrollTop=99999;drawRows()")
     assert fr.evaluate("document.querySelectorAll('#pickL .pr').length") < 30
