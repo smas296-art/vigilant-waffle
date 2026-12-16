@@ -18,7 +18,7 @@ def _warn_options():
         from .h3_config import semantic_problems
         problems = h3_core.packs_mod.problems() + semantic_problems(h3_core.cfg(), "prompt_options.json")
     except Exception as e:  # the check must never keep the nodes from loading
-        problems = [f"The options could not be read: {e}"]
+        problems = [f"prompt_options.json: could not be checked: {e}"]
     for p in problems:
         print(f"[H3 Prompt Builder] {p}")
     return problems
