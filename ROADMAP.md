@@ -2,8 +2,9 @@
 
 Where the H3 Prompt Builder is heading, what is done, and where help is wanted.
 
-The stable version is on `main`. The redesign lives on the `redesign` branch: all 18 of its tasks are built and pass
-every test. The branch awaits its final review and the real-ComfyUI checks below. Nothing from `redesign` is on `main` yet.
+The redesign is on `main`: all 18 of its tasks are built and pass every test. The checks that need a real ComfyUI
+(below) are still open, so a report from a real install is the most useful help right now. The last version before the
+redesign, with the audit fixes below already in it, is commit `8b6a0fa`.
 
 ## Why a redesign
 
@@ -14,7 +15,7 @@ main use in mind: one input picture with two or three people talking.
 Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.md) and
 [build plan](docs/superpowers/plans/2026-12-14-redesign.md) (every task, with wording rules and tests).
 
-## Done (on `redesign`)
+## Done
 
 | # | Task | What it gives you |
 |---|---|---|
@@ -40,12 +41,26 @@ Full details: [design record](docs/superpowers/specs/2026-12-14-redesign-design.
 Each task's section in the build plan says what was built, the exact wording, which tests came first, and, under "As
 built", where the result differs from the plan and why.
 
+### Audit fixes
+
+An outside audit of the builder as it was before the redesign found five defects. All five are fixed, in the redesign
+too, each with a test that failed first:
+
+1. Varying an identity whose type has no identities left in `prompt_options.json` stops with a message that names the
+   subject and the type. It used to crash in step-through.
+2. Nobody is drawn into an empty subject slot, whatever is marked to vary there, and Clear takes those marks off. This
+   is the one place where a node saved earlier can give a different prompt: 11 of the 410 recorded cases held such a
+   draw, and `tests/test_baseline.py` allows that draw to be gone and no other change to a prompt.
+3. The soundscape counts the sentences typed in the extra box. Over 4 warns, and stops a strict run.
+4. Weight 0 is never drawn. A varied field whose options all have weight 0 stops the run and names the field.
+5. The registration test no longer depends on which packages are installed.
+
 ### Needs someone with a running ComfyUI
 
 These cannot be proven in the test stand-in. Reports from a real install are very welcome:
 
 1. A link from the builder's `ref_image_size` output into the H3 reference node is accepted.
-2. Workflows saved from `main` keep all their links after the new sockets appear.
+2. Workflows saved before the redesign keep all their links after the new sockets appear.
 3. A wiring-card fix is exactly one Ctrl+Z.
 4. The node face updates under the newer Vue node renderer.
 5. Behaviour inside subgraphs and group nodes.
@@ -64,10 +79,10 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 
 ## How to contribute
 
-1. Branch from `redesign`, not `main`.
+1. Branch from `main`.
 2. Pick an item above (or open an issue first for anything not listed) and read the related section in the build plan.
 3. Write the tests first and see them fail for the right reason.
-4. Open a pull request against `redesign`.
+4. Open a pull request against `main`.
 
 ### Rules every change must keep
 
@@ -102,7 +117,8 @@ python3 tests/browser/test_parity_ui.py   # editor preview == node output, 60 se
 
 The browser suites accept test names as arguments to run just those.
 
-## Getting to `main`
+## Status
 
-All 18 tasks are done. `redesign` merges once its final review has passed and the real-ComfyUI checks above have been
-confirmed, and only with the owner's word.
+All 18 tasks and the five audit fixes are on `main`, merged on the owner's word. What is left is the list under "Needs
+someone with a running ComfyUI". If one of those fails for you, open an issue and say which ComfyUI and frontend version
+you run.

@@ -283,7 +283,7 @@ python tools/check_workflow.py examples/ref2va_builder.json   # the example work
 ```
 
 The browser suites accept test names as arguments to run just those. They serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
-- that nodes saved before the redesign, and the classic node, keep their exact text (`tests/test_baseline.py`, 410 recorded cases, random and step-through included)
+- that nodes saved before the redesign, and the classic node, keep their exact text (`tests/test_baseline.py`, 410 recorded cases, random and step-through included). One change is on purpose: nobody is drawn into an empty subject slot any more, which 11 of the recorded cases did
 - the envelope for each mode, MiniMax's alignment lines and the blank lines between fields
 - conversations: speaker numbers by first speaker, voiceover, lines spoken together, lines left out
 - "(as in the picture)", on-screen text, the cast's descriptions, short names, group sentences, relations, formations and extras
@@ -331,7 +331,7 @@ These parts are my best reading of the sources, or my own choices, not quotes fr
 
 **Not yet tried in a real ComfyUI** (the tests run against a stand-in; reports welcome)
 - A link from the `ref_image_size` output (typed `COMBO`) into the reference node's `ref_image_size` is accepted.
-- A workflow saved from `main` keeps all its links after the new `seconds`, `width` and `height` sockets appear (they are appended, and a test checks the slot numbers of the earlier example).
+- A workflow saved before the redesign keeps all its links after the new `seconds`, `width` and `height` sockets appear (they are appended, and a test checks the slot numbers of the earlier example).
 - The link store and node calls the source strip and the Wiring card read (`graph.links` / `getLink`, `node.inputs`, `node.mode`, widget values), behaviour inside subgraphs and group nodes, and the node face under the newer Vue node renderer.
 - A Wiring-card fix is exactly one Ctrl+Z after the editor is closed (read in the frontend source, not yet clicked).
 - The saved-character library's use of `api.getUserData` and `api.storeUserData`, read in the frontend and server sources (December 2026) and played by the stand-in: the file should land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and be there after a restart. If the calls fail, the library falls back to the browser's storage and says so.
