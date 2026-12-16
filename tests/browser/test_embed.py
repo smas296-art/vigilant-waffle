@@ -3119,6 +3119,54 @@ REAL = "[last.frames,last.wh,ui.len]"
 RUNTIME = "its value is only known when the workflow runs, so the preview uses"
 
 
+def test_clip_controls_first_and_wiring_reachable(page, base):
+    frame, fr = open_embedded(page, base, {"state": dict(REF, wording=2), "graph": graph_of(h3=[h3_ref()])})
+    assert fr.evaluate("[...$('p_clip').children].slice(0,2).map(x=>x.id)") == ["sizeCard", "lengthCard"]
+    assert fr.evaluate("$('lengthCard').contains($('shotSeg')) && $('lengthCard').contains($('tl'))")
+    before = fr.evaluate("[stateForSave(), last.plain]")
+    visible = """ids=>ids.every(id=>{
+        const r=$(id).getBoundingClientRect(), e=$('editor').getBoundingClientRect();
+        return r.height>0 && r.top>=e.top-1 && r.bottom<=e.bottom+1})"""
+    for width in (1280, 390):
+        page.evaluate("w=>{Object.assign(document.getElementById('f').style,{width:w+'px',height:'720px'})}", width)
+        assert fr.evaluate(visible, ["shapeSeg", "lenSeg"]), width
+        if width == 390:
+            frame.locator("#sizeDetails").click()
+            assert frame.locator("#sizeInfo").is_visible()
+            frame.locator("#sizeDetails").click()
+        frame.locator("#wireJump").click()
+        assert fr.evaluate("$('editor').scrollTop>0 && document.activeElement.id==='wireCard'")
+        frame.locator("#jumpSection").select_option("top")
+        assert fr.evaluate("$('editor').scrollTop===0")
+    assert fr.evaluate("[stateForSave(), last.plain]") == before
+
+
+def test_jump_menu_tracks_visible_references_and_current_shot(page, base):
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    jump = frame.locator("#jumpSection")
+    frame.locator("[data-m=ref2va]").click()
+    frame.locator("#tabs [data-t=refs]").click()
+    frame.locator("#cnt_pics").select_option("9")
+    for dest in ("picCard9", "vidCard", "audCard", "taskCard"):
+        jump.select_option(dest)
+        assert fr.evaluate("document.activeElement.id") == dest
+    frame.locator("[data-m=i2va]").click()
+    assert not jump.locator("option[value=picCard9]").count()
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#shotAdd").click()
+    before = fr.evaluate("[stateForSave(), last.plain]")
+    assert not jump.locator("option[value=dialogue1]").count()
+    jump.select_option("dialogue2")
+    assert fr.evaluate("document.activeElement.id") == "dialogue2"
+    frame.locator("#tabs [data-t=subjects]").click()
+    jump.select_option("extrasCard")
+    assert fr.evaluate("$('extrasCard').open")
+    frame.locator("#tabs [data-t=audio]").click()
+    assert fr.evaluate("['silent','nomus'].every(id=>$('p_audio').firstElementChild.contains($(id)))")
+    jump.select_option("scoreCard")
+    assert fr.evaluate("[stateForSave(), last.plain]") == before
+
+
 def test_standalone_has_no_source_strip(page, base):
     page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
@@ -3131,9 +3179,9 @@ def test_standalone_has_no_source_strip(page, base):
     # inside ComfyUI with an add-on that sends no graph (an older one): the strip is there but stays hidden
     frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
     assert fr.evaluate("[!!$('srcStrip'),$('srcStrip').hidden,GRAPH]") == [True, True, None] and fr.evaluate(STRIP) == ""
-    # with a graph it is the first thing on the Clip tab, above the look card
+    # With a graph the inputs and wiring stay together below the first controls.
     frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": [], "graph": graph_of()})
-    assert fr.evaluate("[$('srcStrip').hidden,$('srcStrip').nextElementSibling.id,$('wireCard').nextElementSibling.id,$('srcStrip').getClientRects().length>0]") == [False, "wireCard", "lookCard", True]
+    assert fr.evaluate("[$('srcStrip').hidden,$('srcStrip').nextElementSibling.id,$('wireJump').hidden,$('srcStrip').getClientRects().length>0]") == [False, "wireCard", False, True]
     text = fr.evaluate(STRIP)
     assert "243 frames · 10.13 s from this node" in text and "1344×768 from this node" in text and "No MiniMax H3 node found in this workflow." in text, text
 
