@@ -1447,6 +1447,15 @@ def test_card_excerpt_picks_out_sections_and_labels(page, base):
     got = excerpt(page)
     assert got["keys"] == ["subject definitions", "summary", "retention analysis"], got
     assert got["shown"].startswith("<Subject 1> is a fox. [text to video] A fox runs."), got
+    # the editor saves the first 240 characters: a section name that the cut left in two, or with nothing under it, is not shown
+    for tail in ("retention_analy", "retention_analysis:"):
+        cut = "summary:\n" + "w" * (240 - 11 - len(tail)) + "\n\n" + tail
+        assert len(cut) == 240
+        card_state(page, dict(REF, preview=cut))
+        got = excerpt(page)
+        assert got["keys"] == ["summary"] and "retention" not in got["text"] and got["text"].endswith("w …"), (tail, got)
+    card_state(page, dict(REF, preview="summary:\nA fox runs.\n\nretention_analysis:"))  # not cut: it is what the prompt says
+    assert excerpt(page)["keys"] == ["summary", "retention analysis"]
     # a line that only looks like a section name is the user's own text
     card_state(page, dict(REF, preview="note: keep it short\nsummary_of_it: x\nFor the target video, at 0.00 seconds"))
     got = excerpt(page)
@@ -1475,9 +1484,9 @@ def test_card_excerpt_is_text_only(page, base):
     assert excerpt(page)["text"].endswith("word")
 
 
-LINES = f"""(()=>{{const f={PANEL}, p=f.querySelector('.h3pb-p'), line=parseFloat(getComputedStyle(p).lineHeight);
-  const fr=f.getBoundingClientRect(), pr=p.getBoundingClientRect(), cs=getComputedStyle(f);
-  return {{lines:pr.height/line, below:pr.bottom-(fr.bottom-parseFloat(cs.paddingBottom)-parseFloat(cs.borderBottomWidth)), height:fr.height}}}})()"""
+LINES = f"""(()=>{{const f={PANEL}, x=f.querySelector('.h3pb-p .h3pb-x'), line=parseFloat(getComputedStyle(x).lineHeight);
+  const fr=f.getBoundingClientRect(), xr=x.getBoundingClientRect(), cs=getComputedStyle(f);
+  return {{lines:xr.height/line, below:xr.bottom-(fr.bottom-parseFloat(cs.paddingBottom)-parseFloat(cs.borderBottomWidth)), height:fr.height}}}})()"""
 
 
 def test_card_shows_whole_lines_only(page, base):
@@ -1501,6 +1510,30 @@ def test_card_shows_whole_lines_only(page, base):
     card_state(page, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
     page.evaluate(FRAMES)
     assert round(page.evaluate(LINES)["lines"]) == seen[240], (page.evaluate(LINES), seen)
+
+
+def test_card_has_a_height_of_its_own_where_comfyui_gives_none(page, base):
+    """Nodes 2.0 lays a node out by what is in it (frontend 1.59: WidgetGrid.vue gives a DOM widget an "auto" row, which
+    stretches when the node is made taller). There the card asks for three lines of the prompt however long the prompt is,
+    takes more when the node is made taller, and gives the room back when it is made smaller again."""
+    card_node(page, base, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    page.evaluate(FRAMES)
+    own = page.evaluate(LINES)
+    assert round(own["lines"]) == 3 and own["below"] <= 0.5, own
+    page.evaluate(f"""(()=>{{const row=document.createElement('div');row.id='row';row.style.cssText='display:flex;flex-direction:column;height:200px';
+      document.querySelector('.node').append(row);row.append({PANEL});{PANEL}.style.flex='1 1 0%'}})()""")
+    page.evaluate(FRAMES)
+    tall = page.evaluate(LINES)
+    assert tall["height"] == 200 and round(tall["lines"]) == 5 and tall["below"] <= 0.5, tall
+    page.evaluate("document.getElementById('row').style.height='auto'")
+    page.evaluate(FRAMES)
+    back = page.evaluate(LINES)
+    assert abs(back["height"] - own["height"]) < 0.5 and round(back["lines"]) == 3, (back, own)
+    # a prompt of one line asks for one line
+    card_state(page, dict(REF, preview="Just one short line."))
+    page.evaluate(FRAMES)
+    one = page.evaluate(LINES)
+    assert round(one["lines"]) == 1 and one["height"] < own["height"], (one, own)
 
 
 def test_panel_is_listed_as_prompt(page, base):

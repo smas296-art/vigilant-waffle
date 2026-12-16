@@ -8,7 +8,8 @@ const STATE = "builder_state";
 const BUILDER_URL = new URL("./builder.html?embedded=1", import.meta.url).href;
 const OVERLAY_ID = "h3pb-overlay";
 const FACE_H = 103; // the card's slot on a node: headline, sources line, and two whole lines of the prompt (three under Nodes 2.0)
-const MAX_LINES = 12; // of the prompt, however tall the card is
+const OWN_LINES = 3; // of the prompt, where the card's height is its own (Nodes 2.0)
+const MAX_LINES = 12; // of the prompt, however tall the card is made
 const PREVIEW_MAX = 240; // what the editor saves of the prompt (builder.html: saveToNode)
 // the editor's own marks (builder.html: its header's clapperboard, its edit pen)
 const SLATE = ["M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m3-4 3 3M8 10v10"];
@@ -40,10 +41,12 @@ function addStyle() {
 .h3pb-wired .h3pb-l{color:var(--h3-acc)}
 .h3pb-w{flex:none;align-self:flex-start;font-size:10.5px;line-height:17px;font-weight:600;padding:0 7px;border-radius:99px;color:var(--h3-warn);
   background:color-mix(in srgb,var(--h3-warn) 16%,transparent)}
-.h3pb-p{flex:0 1 auto;min-height:16px;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;
-  -webkit-line-clamp:var(--h3pb-n,2);font:11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;
-  color:color-mix(in srgb,var(--h3-fg) 76%,transparent)}
-.h3pb-p:empty,.h3pb-k{display:none}
+.h3pb-p{position:relative;flex:0 1 auto;height:calc(var(--h3pb-own,2)*16px);min-height:16px;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;
+  font:11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:color-mix(in srgb,var(--h3-fg) 76%,transparent)}
+.h3pb-long .h3pb-p{flex-grow:1}
+.h3pb-x{position:absolute;inset:0 0 auto;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:var(--h3pb-n,2)}
+.h3pb-none,.h3pb-k{display:none}
 .h3pb-t{color:var(--h3-tag)}
 .h3pb-foot{display:none}
 .h3pb-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;margin:0;padding:0 12px;border:0;border-radius:8px;
@@ -61,8 +64,8 @@ function addStyle() {
 .h3pb-face[data-ctx=app] .h3pb-dot,.h3pb-face[data-ctx=app]:not(.h3pb-wired) .h3pb-l{display:none}
 .h3pb-face[data-ctx=app] .h3pb-l{margin-top:2px;white-space:normal}
 .h3pb-face[data-ctx=app] .h3pb-e{font-size:12px;line-height:16px}
-.h3pb-face[data-ctx=app] .h3pb-p{display:block;position:relative;flex:none;max-height:112px;padding-top:10px;
-  border-top:1px solid color-mix(in srgb,var(--h3-fg) 12%,transparent)}
+.h3pb-face[data-ctx=app] .h3pb-p{flex:none;height:auto;max-height:112px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--h3-fg) 12%,transparent)}
+.h3pb-face[data-ctx=app] .h3pb-x{position:static;display:block;max-height:none}
 .h3pb-face[data-ctx=app] .h3pb-k{display:block;margin-top:6px;font:600 9.5px/16px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   letter-spacing:.06em;text-transform:uppercase;color:var(--h3-mut)}
 .h3pb-face[data-ctx=app] .h3pb-k:first-child{margin-top:0}
@@ -446,34 +449,50 @@ function headline(summary) {
 const SECTIONS = new Set(["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]);
 const LABELS = /(<(?:Subject|Picture|Video|Audio) \d+>|\[Shot \d+\])/;
 function excerpt(preview) {
-  const box = el("div", "h3pb-p");
+  const box = el("div", "h3pb-p h3pb-none"), words = el("span", "h3pb-x");
+  box.append(words);
   if (typeof preview !== "string") return box;
+  const lines = preview.split("\n").map(l => l.trim());
+  const blanks = () => { while (lines.length && !lines.at(-1)) lines.pop(); };
+  blanks();
+  if (preview.length >= PREVIEW_MAX && lines.length) {
+    // the editor's cut: a section name it left in two, or with nothing under it, says nothing
+    if ([...SECTIONS].some(name => `${name}:`.startsWith(lines.at(-1)))) lines.pop();
+    blanks();
+    if (lines.length) lines.push(`${lines.pop()} …`);
+  }
   let rows = 0;
-  for (const raw of (preview.length >= PREVIEW_MAX ? `${preview.trimEnd()} …` : preview).split("\n")) {
-    let line = raw.trim();
+  for (let line of lines) {
     const m = /^([a-z_]+):(?:\s+|$)/.exec(line);
     if (m && SECTIONS.has(m[1])) {
-      box.append(el("span", "h3pb-k", m[1].replaceAll("_", " ")));
+      words.append(el("span", "h3pb-k", m[1].replaceAll("_", " ")));
       line = line.slice(m[0].length);
     }
     if (!line) continue;
     const row = el("span", "h3pb-ln");
     line.split(LABELS).forEach((piece, i) => piece && row.append(i % 2 ? el("span", "h3pb-t", piece) : piece));
-    if (rows++) box.append(" "); // on a node the lines run on as one paragraph
-    box.append(row);
+    if (rows++) words.append(" "); // on a node the lines run on as one paragraph
+    words.append(row);
   }
+  box.classList.toggle("h3pb-none", !words.firstChild);
   return box;
 }
 
-// On a node the card's height is ComfyUI's: the excerpt takes the whole lines there is room for, never a part of one.
+// The lines of the excerpt. On a node the classic canvas gives the card its height, and Nodes 2.0 lets the card have its own
+// and stretches it when the node is made taller. So the card asks for OWN_LINES of the prompt (fewer when the prompt is
+// shorter), takes the room there is, and shows the whole lines that fit: never a part of one, and what is left of the room
+// goes evenly above and below. What it asks for does not depend on what it shows, or it could not be made smaller again.
 // In an app the card is as tall as it likes: the excerpt has a few lines more, and fades out when the prompt goes on.
 function fit(face) {
-  const p = face.querySelector(".h3pb-p");
-  if (!p || !p.getClientRects().length) return; // not on screen: it is fitted when it is
+  const p = face.querySelector(".h3pb-p"), words = p?.firstElementChild;
+  if (!words || !p.getClientRects().length) return; // not on screen: it is fitted when it is
   if (face.dataset.ctx === "app") return void p.classList.toggle("h3pb-more", p.scrollHeight > p.clientHeight + 1);
-  face.style.setProperty("--h3pb-n", MAX_LINES); // every line it may take: its height is then the room there is, or all it needs
   const line = parseFloat(getComputedStyle(p).lineHeight) || 16;
-  face.style.setProperty("--h3pb-n", Math.max(1, Math.min(MAX_LINES, Math.floor((p.clientHeight + 0.5) / line))));
+  face.style.setProperty("--h3pb-n", MAX_LINES);
+  const has = Math.max(1, Math.min(MAX_LINES, Math.round(words.offsetHeight / line))); // the lines the excerpt runs to at this width
+  face.style.setProperty("--h3pb-own", Math.min(has, OWN_LINES));
+  face.classList.toggle("h3pb-long", has > OWN_LINES);
+  face.style.setProperty("--h3pb-n", Math.max(1, Math.min(has, Math.floor((p.clientHeight + 0.5) / line))));
 }
 
 // The card is an element of its own so that it knows where ComfyUI puts it, and with what room. ComfyUI's App Mode moves
