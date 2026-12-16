@@ -413,14 +413,40 @@ OLD_NOTE = ("Saved with the earlier wording. Save to node switches this node to 
 NOTE_SHOWN = "(()=>{const e=document.getElementById('oldNote');return !!e&&!e.hidden&&e.getClientRects().length>0})()"
 
 
-def test_save_writes_wording_2(page, base):
-    for init in (STATE, dict(STATE, wording=1), dict(STATE, wording=2), dict(STATE, wording=5), {}):
+def test_save_writes_wording_3(page, base):
+    for init in (STATE, dict(STATE, wording=1), dict(STATE, wording=2), dict(STATE, wording=3), dict(STATE, wording=5), {}):
         frame, fr = open_embedded(page, base, {"state": init, "embeddings": []})
-        assert fr.evaluate("stateForSave().wording") == 2
+        assert fr.evaluate("stateForSave().wording") == 3
         frame.locator("#bSave").click()
         st = wait_msg(page, "h3pb:save")["state"]
-        assert st["wording"] == 2 and st["v"] == 1, (init.get("wording"), st.get("wording"), st.get("v"))
+        assert st["wording"] == 3 and st["v"] == 1, (init.get("wording"), st.get("wording"), st.get("v"))
         assert list(st)[:5] == ["v", "wording", "ui", "vals", "vary"], list(st)
+
+
+OLD2_NOTE = ("Saved before builds were written first. The node keeps its earlier text for people with a build until Save; "
+             "Save switches it to the text shown here.")
+
+
+def test_wording_2_with_a_build_shows_its_note(page, base):
+    """A node saved with wording 2 runs with it until Save. Only a person with a build reads differently in wording 3, so only
+    then does the note say so; Save hands the node the text the preview shows."""
+    two = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+           "vals": {"subj1_identity": "human \u00b7 woman", "subj1_build": "heavyset", "subj1_attire": "human \u00b7 in a long red wool coat",
+                    "s1_subj1_here": True, "s2_subj1_here": True}}
+    frame, fr = open_embedded(page, base, {"state": two, "embeddings": []})
+    assert fr.evaluate(NOTE_SHOWN) is True
+    assert frame.locator("#oldNote").inner_text().strip() == OLD2_NOTE
+    preview = fr.evaluate("last.plain")
+    assert "A heavyset woman in a long red wool coat, the clothes fitted to that build" in preview and "The woman, still heavyset" in preview, preview
+    run = lambda st: node_run(st)[0]  # noqa: E731
+    assert run(two) != preview and "fitted" not in run(two)  # the node keeps the wording 2 text until Save
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["wording"] == 3 and run(saved) == preview
+    assert fr.evaluate(NOTE_SHOWN) is False
+    for st in (dict(two, vals=dict(two["vals"], subj1_build="")), dict(two, wording=3)):  # no build, or already wording 3: no note
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        assert fr.evaluate(NOTE_SHOWN) is False, st
 
 
 def test_old_state_shows_upgrade_note(page, base):
@@ -437,8 +463,9 @@ def test_old_state_shows_upgrade_note(page, base):
     for old in (dict(STATE, wording=1), dict(STATE, wording="x"), dict(STATE, wording=None), dict(STATE, wording=[2])):
         frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
         assert fr.evaluate(NOTE_SHOWN) is True, old["wording"]
-    # nothing to upgrade: saved by this editor, by a newer one, or a node that was never set up
-    for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), {}, {"v": 1, "vals": {}}, None):
+    # nothing to upgrade: saved by this editor, by a newer one, or a node that was never set up; or saved with wording 2 by
+    # people with no build (whose text is the same in wording 3)
+    for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), dict(STATE, wording=4), {}, {"v": 1, "vals": {}}, None):
         frame, fr = open_embedded(page, base, {"state": new, "embeddings": []})
         assert fr.evaluate(NOTE_SHOWN) is False, new
     page.goto(base + "/docs/index.html?packs=")  # the stand-alone page edits no node
@@ -482,7 +509,7 @@ def test_cancel_on_old_state_does_not_ask(page, base):
     dialogs = []
     page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
     assert fr.evaluate(NOTE_SHOWN) is True  # it is an old state, and the editor has upgraded it in memory
-    assert fr.evaluate("JSON.parse(LOADED).wording") == 2
+    assert fr.evaluate("JSON.parse(LOADED).wording") == 3
     frame.locator("h1").click()
     page.keyboard.press("Escape")
     wait_msg(page, "h3pb:cancel")
@@ -697,7 +724,7 @@ def test_old_dialogue_is_migrated(page, base):
     assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # LOADED is taken after migrate: Cancel does not ask
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save")["state"]
-    assert saved["wording"] == 2 and saved["vals"]["s1_l1_who"] == "1,2" and saved["vals"]["s1_l1_text"] == "Wait for us"
+    assert saved["wording"] == 3 and saved["vals"]["s1_l1_who"] == "1,2" and saved["vals"]["s1_l1_text"] == "Wait for us"
     assert not {"s1_spk", "s1_line", "s1_lang", "s2_spk", "s2_line"} & set(saved["vals"])
     assert node_run(saved)[0] == plain
     # the same rule for a preset or history entry loaded later (setState), and a new field that is there wins
@@ -1444,7 +1471,7 @@ def test_old_1024_square_offers_768(page, base):
         saved = wait_msg(page, "h3pb:save")["state"]
         out = node_run(saved)
         assert out[0] == plain and out[4:6] == (768, 768) and not notes_of(out, "pixel budget"), out[4:]
-        assert "aspect" not in saved["vals"] and saved["wording"] == 2
+        assert "aspect" not in saved["vals"] and saved["wording"] == 3
         page.wait_for_timeout(400)
         fr.evaluate("undo()")  # one step back to the size the node had
         assert fr.evaluate("[v('shape'),last.wh]") == ["custom", [1024, 1024]] and shown(fr, ["use768"]) == ["use768"]
@@ -4165,7 +4192,7 @@ def test_standalone_shuffle_draws_the_cast_fields(page, base):
             if human:
                 got[a].add(x)
         state = page.evaluate("getState()")
-        assert page.evaluate("last.plain") == node_run({"v": 1, "wording": 2, "ui": state["ui"], "vals": state["vals"], "vary": []})[0]
+        assert page.evaluate("last.plain") == node_run({"v": 1, "wording": 3, "ui": state["ui"], "vals": state["vals"], "vary": []})[0]
     assert got["age"] == {"elderly"} and all(len(got[a]) > 2 for a in DICE_ROWS[1:]), got
     # Every combination: everything locked but a mood and a build -> 7 * 7; the locked age is no part of it
     total = page.evaluate("""(()=>{$('subj1_identity').value='human · woman';filterSubj(1);
@@ -4232,9 +4259,9 @@ def test_more_details_chips(page, base):
         cchip(frame, f"subj1_{a}", x).click()
         assert fr.evaluate(f"v('subj1_{a}')") == x
     plain = fr.evaluate("last.plain")
-    assert ("a middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, in an irritated mood, on the left of the frame") in plain, plain
+    assert ("a middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, the clothes fitted to that build, in an irritated mood, on the left of the frame") in plain, plain
     assert "The woman with a British accent (S2) says: " in plain, plain
-    assert fr.evaluate("$('prev1').textContent") == "A middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, in an irritated mood."
+    assert fr.evaluate("$('prev1').textContent") == "A middle-aged slim woman with short black hair, with round glasses, dressed in dark tones, the clothes fitted to that build, in an irritated mood."
     summ = fr.evaluate("$('moreSum1').textContent")
     assert "British accent" in summ and "middle-aged" in summ and "short black hair" in summ, summ
     state = fr.evaluate("stateForSave()")

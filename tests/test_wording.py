@@ -48,25 +48,25 @@ def test_absent_wording_is_today():
 
 
 def test_wording_values():
-    for value in ("2", 2, 2.0, 3, 7.5):
+    for value, want in (("2", 2), (2, 2), (2.0, 2), (2.5, 2), (3, 3), ("3", 3), (3.0, 3), (7.5, 3)):
         sent, out = sent_wording(state(wording=value))
-        assert sent == 2 and type(sent) is int, (value, sent)
-        assert (NEWER in out[6]) == (float(value) > 2), (value, out[6])
+        assert sent == want and type(sent) is int, (value, sent)
+        assert (NEWER in out[6]) == (float(value) > 3), (value, out[6])
     for value in ("x", 0, None, 1, 1.9, "", [2], {"a": 2}, True, -3, "NaN"):
         sent, out = sent_wording(state(wording=value))
         assert sent in (ABSENT, 1), (value, sent)
         assert NEWER not in out[6], (value, out[6])
-    # a number too big for a float (hand-edited): above 2 when positive, below when negative; never an error
-    for value, want in ((int("9" * 400), 2), (-int("9" * 400), 1), ("9" * 400, 2), ("1e400", 2), ("-1e400", 1), (" 2.5\n", 2), ("Infinity", 2)):
+    # a number too big for a float (hand-edited): above 3 when positive, below when negative; never an error
+    for value, want in ((int("9" * 400), 3), (-int("9" * 400), 1), ("9" * 400, 3), ("1e400", 3), ("-1e400", 1), (" 2.5\n", 2), ("Infinity", 3)):
         sent, out = sent_wording(state(wording=value))
         assert (1 if sent == ABSENT else sent) == want == core.wording_of(value), (value, sent)
-        assert (NEWER in out[6]) == (want == 2), (value, out[6])
+        assert (NEWER in out[6]) == (want == 3), (value, out[6])
     for value in ("2_0", "inf", "nan", "0x10", "2x", "\u0662", "\u00a02"):  # what the editor's wordingOf does not read as a number either
         assert core.wording_of(value) == 1 and NEWER not in sent_wording(state(wording=value))[1][6], value
     # the note sits with the node's own notes, above the checker's lines
-    out = run(state(wording=3))
+    out = run(state(wording=4))
     assert out[6].split("\n")[0] == "- " + NEWER, out[6]
-    assert run(state(wording=3))[:6] == run(state(wording=2))[:6]
+    assert run(state(wording=4))[:6] == run(state(wording=3))[:6]
 
 
 # ---- wording 2: the guide's alignment lines and layout, template safety, speaker safety ----
@@ -471,9 +471,10 @@ def test_build_reads_wording():
     new = core.H3PromptBuilder().build("t2va", "124 (~5.17s)", 1, wording=2, **kw)
     assert new != base and new[0].replace("\n\n", "\n") == base[0] and new[1:] == base[1:]  # t2va: only the blank lines
     for value in (1, 2, "2", 3, "x", None, 0, 2.0, [], float("nan"), float("inf")):
-        want = new if core.wording_of(value) == 2 else base
+        want = new if core.wording_of(value) >= 2 else base  # (no cast set: wording 3 writes what wording 2 does)
         assert core.H3PromptBuilder().build("t2va", "124 (~5.17s)", 1, wording=value, **kw) == want, value
-    assert [core.wording_of(x) for x in (1, 2, "2", 3, "x", None, 0, 2.0, 1.9, [], True)] == [1, 2, 2, 2, 1, 1, 1, 2, 1, 1, 1]
+    assert [core.wording_of(x) for x in (1, 2, "2", 3, "x", None, 0, 2.0, 1.9, [], True, 2.9, "3", 4, float("inf"))] == \
+        [1, 2, 2, 3, 1, 1, 1, 2, 1, 1, 1, 2, 3, 3, 3]
 
 
 def test_vals_cannot_set_wording():

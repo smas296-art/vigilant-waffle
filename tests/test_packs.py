@@ -70,7 +70,7 @@ def test_core_lists_are_the_ones_baselines_were_recorded_with():
 
 def test_every_core_option_has_an_id_unique_in_its_category():
     core_pack = next(p for p in P.read_all() if p["id"] == "core")
-    assert len(core_pack["categories"]) == 33
+    assert len(core_pack["categories"]) == 34
     for name, c in core_pack["categories"].items():
         ids = [o["id"] for _, opts in check_packs.lists(c) for o in opts]
         assert len(ids) == len(set(ids)), name

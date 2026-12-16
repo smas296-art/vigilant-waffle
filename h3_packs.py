@@ -404,7 +404,7 @@ def aliases(root=OPTIONS):
 FIELD_CATS = [
     (re.compile(r"^s[0-9]+_subj[0-9]+_action$"), lambda m: "subjects.action"),
     (re.compile(r"^subj[0-9]+_(identity|appearance|attire|state|prop)$"), lambda m: "subjects." + m.group(1)),
-    (re.compile(r"^subj[0-9]+_(age|build|hair|mood|palette|marks|accent)$"), lambda m: "cast." + m.group(1)),
+    (re.compile(r"^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$"), lambda m: "cast." + m.group(1)),
     (re.compile(r"^subj[0-9]+_voice$"), lambda m: "voices"),
     (re.compile(r"^s[0-9]+_ost_on$"), lambda m: "onscreen_text"),
     (re.compile(r"^s[0-9]+_([a-z_]+)$"), lambda m: "fields." + m.group(1)),

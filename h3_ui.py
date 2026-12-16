@@ -23,7 +23,7 @@ RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_
 EMPTY_NOTE = "Open the editor to set things up."
 NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
 PACK_NOTE = 'The option pack "{}" is not installed, so a random run does not draw from it.'
-WORDING = 2  # the newest wording version this node writes
+WORDING = core.WORDING_MAX  # the newest wording version this node writes
 
 
 SUBJ_RE = re.compile(r"^(?:s\d+_)?subj(\d+)_")
@@ -92,7 +92,7 @@ OLD_LINE = {"spk": "who", "line": "text", "lang": "lang"}
 # (the cast's chip fields, a subject's position, the extras, the relation and the formation are in it so that a hand-edited
 # value that is not text reads the same on both sides)
 TYPED_RE = re.compile(r"^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)"
-                      r"|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$")
+                      r"|subj[0-9]+_(?:age|build|proportions|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$")
 
 
 # reference fields that hold one of a fixed list (the classic node's own): a hand-edited value that is not one of the list is
@@ -302,7 +302,7 @@ class H3PromptBuilderUI:
             notes += [PACK_NOTE.format(p) for p in core.packs_mod.unknown(packs) if isinstance(p, str)]
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
         if wording >= 2:
-            kw["wording"] = WORDING
+            kw["wording"] = wording  # 2 or 3: a state keeps the wording it was saved with
             if core.wording_number(state["wording"]) > WORDING:
                 notes.append(NEWER_NOTE)
         for k, x in (("length", length), ("seconds", seconds), ("width", width), ("height", height)):

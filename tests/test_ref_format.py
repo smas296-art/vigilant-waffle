@@ -635,6 +635,9 @@ def test_wording_1_ref_unchanged():
 
 
 # ---- the base modes do not change in this task: a spread of wording-2 outputs, recorded before it ----
+GUARD_CAST = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # the cast fields when the guard was recorded
+
+
 def guard_states():
     c = core.cfg()
     f, subj = c["fields"], c["subjects"]
@@ -657,7 +660,7 @@ def guard_states():
             v[f"subj{j}_voice"] = c["voices"][(t + j) % len(c["voices"])]
             v[f"subj{j}_attire"] = [COAT, SUIT, ""][(t + j) % 3]
             v[f"subj{j}_state"] = [SMILE, ""][(t + j) % 2]
-            for q, a in enumerate(core.CAST_FIELDS):
+            for q, a in enumerate(GUARD_CAST):
                 v[f"subj{j}_{a}"] = cast[a][(t + j + q) % len(cast[a])] if (t + j + q) % 3 == 0 else ""
         for i in range(1, 4):
             for k in ("style", "composition", "setting", "time_of_day", "weather", "atmosphere", "lighting"):

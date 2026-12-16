@@ -18,6 +18,7 @@ from _load import load_core, load_package, PKG  # noqa: E402
 from test_embed import open_embedded, wait_msg  # noqa: E402
 
 core = load_core()
+WN = core.WORDING_MAX  # the wording the editor writes
 load_package()
 h3_ui = importlib.import_module(PKG + ".h3_ui")
 UI = h3_ui.H3PromptBuilderUI
@@ -102,8 +103,11 @@ SEP = core.SEP
 WM, MN, CH, ANY = "human" + SEP + "woman", "human" + SEP + "man", "human" + SEP + "child", "?"  # "?": someone who is not a person, drawn by the case
 COAT, RAIN = "human" + SEP + "in a long red wool coat", "human" + SEP + "in a yellow raincoat"
 CAST_OPTS = {a: [o for o in core.cast_options(core.cfg(), a) if o] for a in core.CAST}
-VISUAL = ("age", "build", "hair", "marks", "palette", "mood")
-PHRASE = {"age": "{}", "build": "{}", "hair": "with {}", "marks": "with {}", "palette": "dressed in {}"}
+# the built-in list has no proportions (they come from the "bodies" pack): the cases use the pack's, as hand-set values
+CAST_OPTS["proportions"] = [o for o in core.cast_options(core.cfg_for(["bodies"]), "proportions") if o][:6]
+ADD_PROPS = "()=>{const PROPS=" + json.dumps(CAST_OPTS["proportions"]) + ";" + "for(let j=1;j<=3;j++){const e=$('subj'+j+'_proportions');for(const x of PROPS)if(![...e.options].some(o=>o.value===x))e.add(new Option(x,x))}" + "}"  # makes them options of the field
+VISUAL = ("age", "build", "proportions", "hair", "marks", "palette", "mood")
+PHRASE = {"age": "{}", "build": "{}", "proportions": "with {}", "hair": "with {}", "marks": "with {}", "palette": "dressed in {}"}
 # Relations and formations. Full reference cases take them in turn (the first of each list is "not set"; none is ever written
 # there). Every other case has its own pair, GROUP_PLAN: case -> (relation, formation, whether subjects 2 and 3 stay out of
 # shot 1). So they meet groups of two and of three, in a picture and in words, where they fit the people who first appear
@@ -135,8 +139,11 @@ def cast_case(t):
     """-> {"ids": the three identities or None (as the case has them), "vals": field id -> value, set after the identities}"""
     vals, ids, mode = {}, None, mode_of(t)
     for j in (1, 2, 3):
-        for q, a in enumerate(core.CAST_FIELDS):
+        for q, a in enumerate(a for a in core.CAST_FIELDS if a != "proportions"):  # (the spread the cases had before the proportions)
             vals[f"subj{j}_{a}"] = CAST_OPTS[a][(t + j * 2 + q * 3) % len(CAST_OPTS[a])] if (t + 2 * j + q) % 3 == 0 else ""
+        vals[f"subj{j}_proportions"] = CAST_OPTS["proportions"][(t + j) % len(CAST_OPTS["proportions"])] if (t + j) % 5 == 0 else ""
+        if t % 6 == 4 or t % 9 == 5:  # the cases with a quiet shot 2: nobody's body said again there, so that it can name nobody
+            vals[f"subj{j}_build"] = vals[f"subj{j}_proportions"] = ""
     vals["subj2_source"] = ["Picture 1", "Picture 2", "(none)", "Picture 3"][(t >> 1) % 4]
     vals["subj3_source"] = ["Picture 1", "(none)", "Picture 2", "Picture 1"][(t >> 2) % 4]
     vals.update(extras_who="", extras_doing=CAST_OPTS["extras_doing"][t % 4], extras_pic=False)
@@ -458,6 +465,7 @@ def setup_js(t):
       const plan={json.dumps(cast_case(t))},others=[...$('subj1_identity').options].map(o=>o.value).filter(x=>x&&!x.startsWith('human'));
       if(plan.ids)for(let j=1;j<=3;j++){{$('subj'+j+'_identity').value=plan.ids[j-1]==='?'?others[({t}*7+j)%others.length]:plan.ids[j-1];filterSubj(j)}}
       if(plan.ref_ids)for(let j=1;j<=3;j++){{if(plan.ref_ids[j-1]===null)continue;$('subj'+j+'_identity').value=plan.ref_ids[j-1];filterSubj(j)}}
+      {{const PROPS={json.dumps(CAST_OPTS["proportions"])};for(let j=1;j<=3;j++){{const e=$('subj'+j+'_proportions');for(const x of PROPS)if(![...e.options].some(o=>o.value===x))e.add(new Option(x,x))}}}}  /* (the bodies pack's proportions, as options of the field) */
       for(const[k,x]of Object.entries(plan.vals)){{const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}}
       /* now and then a shot 2 where nobody does or says anything: it names who it shows */
       if({t}%6==4||{t}%9==5)for(let j=1;j<=3;j++){{$('s2_subj'+j+'_action').value='';say(2,j,'','')}}
@@ -620,7 +628,7 @@ def test_cast_functions_match_the_node(page, base):
              "state": ["", "human" + SEP + "smiling faintly"], "prop": ["", "human" + SEP + "holding a violin"]}
     pools.update({a: [""] + CAST_OPTS[a][:3] for a in core.CAST_FIELDS})
     pools["age"] = ["", "elderly", "teenage"]
-    kinds, notes, names = set(), set(), set()
+    kinds, notes, names, piles = set(), set(), set(), 0
     for q in range(70):
         vals = {}
         for j in (1, 2, 3):
@@ -628,22 +636,26 @@ def test_cast_functions_match_the_node(page, base):
             for a, pool in pools.items():
                 vals[f"subj{j}_{a}"] = rnd.choice(pool[:2] if q % 4 == 0 and a != "position" else pool) if rnd.random() < (0.35 if q % 4 == 0 else 0.6) else pool[0]
         vals.update(extras_who=rnd.choice(["", "dozens of people"]), extras_doing=rnd.choice(CAST_OPTS["extras_doing"]), extras_pic=rnd.random() < 0.5)
+        fr.evaluate(ADD_PROPS)
         fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
           for(let j=1;j<=3;j++)filterSubj(j)}""", vals)
         kw = fr.evaluate("getState().vals")
         assert {k: kw[k] for k in vals} == vals, {k: (kw[k], x) for k, x in vals.items() if kw[k] != x}
         slots = [j for j in (1, 2, 3) if kw[f"subj{j}_identity"]]
-        got = fr.evaluate("""slots=>[slots.map(j=>[full2(j),shortKind(j,slots),short2(j,slots),picItem(j,slots),live2(j),isHuman(j),SHORT_ORDER.map(a=>detailOf(j,a)),CAST_FIELDS.map(a=>castVal(j,a))]),
+        got = fr.evaluate("""slots=>[slots.map(j=>[full2(j),shortKind(j,slots),short2(j,slots),picItem(j,slots),live2(j),isHuman(j),SHORT_ORDER.map(a=>detailOf(j,a)),CAST_FIELDS.map(a=>castVal(j,a)),lookNote(j),body3(j)]),
           sameNameNotes(slots),[0,1,2].flatMap(p=>[false,true].map(o=>extrasSentence(p,o)))]""", slots)
-        want = [[[core.full2(kw, j), list(core.short_kind(kw, j, slots)), core.short2(kw, j, slots), list(core.pic_item(kw, j, slots)), core.live2(kw, j), core.is_human(kw, j),
-                  [core.detail_of(kw, j, a) for a in core.SHORT_ORDER], [core.cast_val(kw, j, a) for a in core.CAST_FIELDS]] for j in slots],
+        want = [[[core.full2(kw, j, WN), list(core.short_kind(kw, j, slots)), core.short2(kw, j, slots), list(core.pic_item(kw, j, slots)), core.live2(kw, j), core.is_human(kw, j),
+                  [core.detail_of(kw, j, a) for a in core.SHORT_ORDER], [core.cast_val(kw, j, a) for a in core.CAST_FIELDS],
+                  core.look_note(kw, j, WN), core.body3(kw, j)] for j in slots],
                 core.same_name_notes(kw, slots), [core.extras_sentence(kw, c, p, o) for p in (0, 1, 2) for o in (False, True)]]
         assert got == want, (q, kw, [(a, b) for a, b in zip(got, want) if a != b])
+        piles += sum(1 for x in want[0] if x[-2])  # someone with a build and four or more look details
         kinds |= {x[1][1] for x in got[0]}
         notes |= {re.sub(r"\d", "N", n).split('"')[0] for n in got[1]}
         names |= {x[0] for x in got[0]} | set(got[2])
     assert kinds == {"", "position", "attire", "hair", "appearance", "age"}, kinds
     assert notes == {"Subject N and Subject N would both read ", "Subject N reads "}, notes
+    assert piles >= 3, piles
     assert any("dressed in" in x and "with " in x for x in names) and any(x.startswith("In the background, the other people shown in <Picture 2>") for x in names), names
     fr.evaluate("$('matchType').checked=true")
 
@@ -697,14 +709,15 @@ def test_ref_functions_match_the_node(page, base):
             vals[f"subj{j}_identity"] = ident[rnd.randrange(len(ident))]
             for a, pool in pools.items():
                 vals[f"subj{j}_{a}"] = rnd.choice(pool) if rnd.random() < 0.6 else pool[0]
+        fr.evaluate(ADD_PROPS)
         fr.evaluate("""vals=>{$('matchType').checked=false;for(const[k,x]of Object.entries(vals)){const e=$(k);if(e.type==='checkbox')e.checked=x;else e.value=x}
           for(let j=1;j<=3;j++)filterSubj(j)}""", vals)
         kw = fr.evaluate("getState().vals")
         assert {k: kw[k] for k in vals} == vals, {k: (kw[k], x) for k, x in vals.items() if kw[k] != x}
         slots = [j for j in (1, 2, 3) if kw[f"subj{j}_identity"]]
         got = fr.evaluate("slots=>slots.map(j=>[core2(j),look2(j),full2(j),refDefinition(j),refDefinition(j,true),refFirst(j)])", slots)
-        want = [[core.core2(kw, j), core.look2(kw, j), core.full2(kw, j), core.ref_definition(kw, j), core.ref_definition(kw, j, True),
-                 [core.ref_first(kw, j)[0], core.ref_first(kw, j)[1]]] for j in slots]
+        want = [[core.core2(kw, j), core.look2(kw, j, WN), core.full2(kw, j, WN), core.ref_definition(kw, j, w=WN), core.ref_definition(kw, j, True, WN),
+                 list(core.ref_first(kw, j, WN))] for j in slots]
         assert got == want, (q, kw, [(a, b) for a, b in zip(got, want) if a != b])
         for x in got:
             assert x[2] == x[1] + "".join(", " + y for y in fr.evaluate("j=>live2(j)", slots[got.index(x)])), x  # the full mention: what stays, then the moment
@@ -758,7 +771,7 @@ def test_wording_of_matches_the_node(page, base):
     got = fr.evaluate("ts=>ts.map(t=>wordingOf(JSON.parse(t)))", texts)
     want = [core.wording_of(json.loads(t)) for t in texts]
     assert got == want, [(t, a, b) for t, a, b in zip(texts, got, want) if a != b]
-    assert want.count(2) == 13, want
+    assert want.count(2) == 5 and want.count(3) == 8, want  # 13 read as 2 or above
 
 
 def test_preview_equals_queued_prompt(page, base):
@@ -771,7 +784,7 @@ def test_preview_equals_queued_prompt(page, base):
         frame.locator("#bSave").click()
         state = wait_msg(page, "h3pb:save", t + 1)["state"]
         assert state["vary"] == [], state["vary"]
-        assert state["wording"] == 2, state.get("wording")  # the editor's own wording, which the node then uses
+        assert state["wording"] == WN, state.get("wording")  # the editor's own wording, which the node then uses
         assert AS_PIC not in preview, preview
         # the sockets. Wired to what the editor previews: the length socket; the seconds socket (a round number of
         # seconds below the frame count, as a duration node would give); width and height before snapping to 32.
@@ -985,7 +998,7 @@ def test_preview_equals_queued_prompt(page, base):
         # and an age, hair, look or wardrobe only as the detail of a short name
         kept_out = False
         for j in tied:
-            for a in ("build", "marks", "palette", "age", "hair"):
+            for a in ("build", "proportions", "marks", "palette", "age", "hair"):
                 x = vals[f"subj{j}_{a}"]
                 if not x or not human[j] or kinds[j][1] == a or any(o != j and x in (vals[f"subj{o}_{a}"], core.strip(vals[f"subj{o}_appearance"])) for o in slots):
                     continue
@@ -994,12 +1007,14 @@ def test_preview_equals_queued_prompt(page, base):
         picgroup = re.findall(r"The (two|three) (people|figures) shown in <Picture (\d)>(?:, [^:.]+,)? keep their appearance(?: and clothing)?: ", desc)
         fresh = any(core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + ", " in desc or core.cap(kinds[j][0]) + ", " + core.live2(vals, j)[0] + " " in desc
                     for j in tied if core.live2(vals, j)) and bool(picgroup)
-        for what, there in (("a group sentence for two people of a picture", any(g[0] == "two" for g in picgroup)),
+        for what, there in (("a body said again in a later shot", ", still " in desc), ("clothes fitted to a build", core.FITTED in desc),
+                            ("a group sentence for two people of a picture", any(g[0] == "two" for g in picgroup)),
                             ("a group sentence for three people of a picture", any(g[0] == "three" for g in picgroup)),
                             ("a group in the second picture", any(g[2] == "2" for g in picgroup)),
                             ("a group with someone who is not a person", bool(re.search(r"(The|Two|Three|two|three) figures (shown in|appear together)", desc))
                              or (" appear together" in desc and not isref and len([j for j in inshot if not human[j]]) > 0 and bool(re.search(r"[A-Z][^.:]* and an? [^.:]* appear together" + GROUP_TAIL + r"\.", desc)))),
-                            ("a group sentence for people described in words", bool(re.search(r"[A-Z][^.:;]* and [^.:;]* appear together" + GROUP_TAIL + r"\.", desc))),
+                            ("a group sentence for people described in words", bool(re.search(r"[A-Z][^.:;]* and [^.:;]* appear together" + GROUP_TAIL + r"\.", desc)
+                                                                                     or re.search(r"(?:Two|Three) (?:people|figures) appear together" + GROUP_TAIL + ":", desc))),
                             ("a group sentence with semicolons", bool(re.search(r"(Two|Three) (people|figures) appear together" + GROUP_TAIL + r": [^.]*; and ", desc))),
                             ("three described in words together", bool(re.search(r"Three (people|figures) appear together" + GROUP_TAIL + r": |[A-Z][^.:;]*, [^.:;]* and [^.:;]* appear together" + GROUP_TAIL + r"\.", desc))),
                             ("a group of the picture and someone new", bool(picgroup) and len(tied) < len(inshot)),
@@ -1193,7 +1208,7 @@ ALL6 = lambda j: [f"subj{j}_{a}" for a in DICE]  # noqa: E731
 def dice_state(mode="t2va", shots=1, vary=(), **vals):
     base = {"subj1_identity": WM, "s1_subj1_action": WALKS, "s1_subj2_action": WAITS, "s1_subj3_action": WALKS, "s2_subj1_action": WAITS}
     base.update(vals)
-    return {"v": 1, "wording": 2, "ui": {"mode": mode, "len": 243, "lenMode": "preset", "shots": shots}, "vals": base, "vary": sorted(vary)}
+    return {"v": 1, "wording": WN, "ui": {"mode": mode, "len": 243, "lenMode": "preset", "shots": shots}, "vals": base, "vary": sorted(vary)}
 
 
 def weighted_cast(c):

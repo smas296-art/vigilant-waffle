@@ -127,7 +127,7 @@ def test_option_packs_reach_the_editor_through_the_extension(page, base):
     load(page, base)
     page.evaluate("window.__packs=true; window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
     fr = builder_frame(page)
-    assert fr.evaluate("[...packsOn]") == ["general"]
+    assert fr.evaluate("[...packsOn]") == ["general", "bodies"]
     assert not any(c.startswith("/h3pb/pack/") for c in page.evaluate("__api.calls"))  # nothing fetched to open
     fr.evaluate("setTab('shots');$('s1_setting').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))")
     fr.wait_for_function("PKR&&PKR.os&&PKR.os.length>100")
@@ -138,7 +138,7 @@ def test_option_packs_reach_the_editor_through_the_extension(page, base):
     fr.click("#bSave")
     page.wait_for_function("!document.getElementById('h3pb-overlay')")
     st = json.loads(page.evaluate("n.widget('builder_state').value"))
-    assert st["vals"]["s1_setting"] == "in a laundromat" and st["packs"] == ["general"], st
+    assert st["vals"]["s1_setting"] == "in a laundromat" and st["packs"] == ["general", "bodies"], st
     assert "in a laundromat" in UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
 
 
@@ -490,7 +490,7 @@ def test_broken_graph_still_opens(page, base):
             assert "Couldn't read the workflow around this node" in strip(fr), (what, strip(fr))
         fr.click("#bSave")
         page.wait_for_function("!document.getElementById('h3pb-overlay')")
-        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 2, what
+        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 3, what
     # the long title is cut short; the ring and the long chain are named but have no value
     workflow(page, base)
     page.evaluate("w.seconds.title='x'.repeat(300000); link(w.seconds,'FLOAT',n,'seconds')")
@@ -756,7 +756,7 @@ def test_fix_checks_the_graph_again(page, base):
             close_editor(page, fr)
         else:
             page.wait_for_function("!document.getElementById('h3pb-overlay')")
-            assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 2, what
+            assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 3, what
         if "graph" not in what:
             assert page.evaluate(LINKS) == before, what
 

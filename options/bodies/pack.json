@@ -1,0 +1,13 @@
+{
+  "format": 2,
+  "id": "bodies",
+  "title": "Bodies and builds",
+  "description": "Unusual and exaggerated bodies: 18 stronger builds and 24 proportions for people (the Proportions row), and 14 body shapes for animals and creatures. On for a new node.",
+  "base": false,
+  "order": 11,
+  "categories": [
+    "cast.build.json",
+    "cast.proportions.json",
+    "subjects.appearance.json"
+  ]
+}
