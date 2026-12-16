@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/smas296-art/vigilant-waffle/schemas/prompt_options.schema.json",
+  "title": "H3 Prompt Builder options file (prompt_options.json)",
+  "description": "The compiled options every node reads: tools/build_packs.py writes it from the base option packs, and a copy edited by hand is layered on top. tools/check_config.py checks a file against this schema and then checks what a schema can't (placeholders in templates, lists nothing can be drawn from, looks that name options or chips that do not exist). Existing keys are frozen; new top-level keys are allowed.",
+  "type": "object",
+  "required": ["max_shots", "dialogue_format", "headers", "fields", "subjects", "soundscape", "music"],
+  "properties": {
+    "max_shots": {"type": "integer", "minimum": 1, "maximum": 9, "description": "Shots on the classic dropdown node."},
+    "editor_max_shots": {"type": "integer", "minimum": 1, "maximum": 9, "description": "Shots the editor node allows (left out: max(max_shots, 5))."},
+    "dialogue_format": {"type": "string", "description": "How a spoken line is written. Places: {lang} and {line}."},
+    "headers": {"$ref": "#/$defs/headers", "description": "Wording 1 alignment lines, per picture mode. Places: {last_shot} and {end_time}."},
+    "headers_v2": {"$ref": "#/$defs/headers", "description": "Wording 2 alignment lines, per picture mode. Places: {last_shot} and {end_time}."},
+    "fields": {"type": "object", "additionalProperties": {"$ref": "#/$defs/list"}, "required": ["style", "composition", "setting"]},
+    "subjects": {
+      "type": "object",
+      "required": ["max_subjects", "identity"],
+      "properties": {
+        "max_subjects": {"type": "integer", "minimum": 1, "maximum": 3, "description": "Subject slots (the editor has three)."}
+      },
+      "additionalProperties": {"$ref": "#/$defs/groups"}
+    },
+    "soundscape": {"type": "object", "additionalProperties": {"$ref": "#/$defs/list"}},
+    "music": {"type": "object", "additionalProperties": {"$ref": "#/$defs/list"}},
+    "voices": {"$ref": "#/$defs/list"},
+    "onscreen_text": {"$ref": "#/$defs/list"},
+    "cast": {"type": "object", "additionalProperties": {"$ref": "#/$defs/list"}},
+    "looks": {"type": "object", "additionalProperties": {"$ref": "#/$defs/look"}, "description": "An empty table means no looks."}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "list": {
+      "description": "An option list: a list of words (equal weights), or {words: weight}. A weight is 0 or more; 0 is never drawn.",
+      "oneOf": [
+        {"type": "array", "items": {"type": "string"}},
+        {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
+      ]
+    },
+    "groups": {"type": "object", "additionalProperties": {"$ref": "#/$defs/list"}, "description": "One list per group (human, animal ...)."},
+    "headers": {
+      "type": "object",
+      "properties": {"i2va": {"type": "string"}, "fl2va": {"type": "string"}, "l2va": {"type": "string"}},
+      "additionalProperties": {"type": "string"}
+    },
+    "look": {
+      "type": "object",
+      "properties": {
+        "mount": {"enum": ["", "tripod", "dolly", "handheld", "steadicam", "crane", "drone"]},
+        "coverage": {"enum": ["", "wide to close", "stay wide", "stay close", "over the shoulder", "low and high"]},
+        "tempo": {"enum": ["", "single take", "calm", "dynamic", "chaotic", "custom"]},
+        "nomus": {"type": "boolean", "description": "true: the look turns the score off."}
+      },
+      "patternProperties": {
+        "^(style|lighting|atmosphere|snd_[a-z_]+|mus_[a-z_]+)$": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+      },
+      "additionalProperties": false
+    }
+  }
+}

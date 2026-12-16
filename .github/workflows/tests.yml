@@ -5,18 +5,28 @@ on:
 jobs:
   python:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # ComfyUI runs on Python 3.10 and newer; 3.12 is what its portable build ships with
+        python-version: ["3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: pip install jsonschema
       - name: Option packs (schema, ids, aliases, generated files)
         run: python tools/check_packs.py
-      - name: Stand-alone page and editor are built from web_src
+      - name: Options file (schema, templates, looks)
+        run: python tools/check_config.py
+      - name: Generated files match their sources (editor pages, example workflow)
         run: |
           python tools/build_pages.py
-          git diff --exit-code -- docs/index.html js/builder.html
+          python tools/make_example_workflow.py
+          git diff --exit-code -- docs/index.html js/builder.html examples/ref2va_builder.json
+      - name: Example workflow is sound
+        run: python tools/check_workflow.py examples/ref2va_builder.json
       - name: Python tests
         run: sh tests/run_py.sh
   browser:
@@ -31,3 +41,11 @@ jobs:
       - run: python tests/browser/test_extension.py
       - run: python tests/browser/test_parity_ui.py
       - run: python tests/browser/test_packs_ui.py
+      - name: Random parity (200 seeded cases)
+        run: python tests/browser/test_parity_fuzz.py
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-mismatches
+          path: tests/browser/fuzz_failures/
+          if-no-files-found: ignore

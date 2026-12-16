@@ -1,0 +1,29 @@
+name: release
+# On a version tag (v1.2.3): the tag must equal the version in pyproject.toml, __init__.py and CHANGELOG.md; then a GitHub
+# release is made with that version's changelog section as its notes.
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tag, pyproject.toml, __init__.py and CHANGELOG.md agree
+        run: python tests/test_version.py
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+      - name: Notes from CHANGELOG.md
+        run: python tests/test_version.py --notes "$RELEASE_TAG" > notes.md
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+      - name: GitHub release
+        run: gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}

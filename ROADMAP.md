@@ -86,6 +86,26 @@ typed number from 0.1 to 16.
 - The note above 1344x768 pixels stays. The classic node is as it was, and no prompt text changes: the size is not
   part of the prompt.
 
+### Reliability and release readiness (audit phases 2 and 3)
+
+Asked for on 2026-12-16, after the five audit fixes. What option packs had already added (a JSON Schema for the packs, a
+GitHub Actions workflow, the editor pages checked against `web_src`) was kept, and the gaps filled:
+
+1. **Parity**: `tests/browser/test_parity_fuzz.py` compares the editor's preview with the node's text, size and length on
+   seeded random states (every dropdown, lines, on-screen text, looks, chips, sizes, references, cuts). 200 cases on every
+   push; `parity-nightly` runs 2,000 with a new seed each night and attaches any mismatching state.
+2. **CI**: the Python job runs on 3.10, 3.12 and 3.13; the example workflow is rebuilt and compared like the editor pages.
+3. **Options file**: `schemas/prompt_options.schema.json` and `tools/check_config.py` (also the checks a schema can't make:
+   template places, lists with every weight 0, looks naming options that don't exist). The same checks run when ComfyUI
+   loads the nodes and print any problem in the console.
+4. **Versions**: 0.9.0, kept equal in `pyproject.toml`, `__init__.py` and `CHANGELOG.md` by a test; a `release` workflow
+   on `v*` tags; rules for what is major, minor and patch in [docs/RELEASING.md](docs/RELEASING.md).
+5. **On a real install** (not done yet): `tools/comfy_smoke.py` and the checklist in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md);
+   `tools/h3_eval_set.py` and [docs/H3_VALIDATION.md](docs/H3_VALIDATION.md) for checking prompts against the H3 model.
+6. **License**: none for now, by the owner's choice (2026-12-16).
+
+Found while building the H3 set: a spoken line that ends in a full-width stop (`。`) gets an ASCII full stop after it.
+
 ### Needs someone with a running ComfyUI
 
 These cannot be proven in the test stand-in. Reports from a real install are very welcome:
@@ -145,6 +165,8 @@ pip install playwright && playwright install chromium
 python3 tests/browser/test_embed.py       # the editor
 python3 tests/browser/test_extension.py   # the ComfyUI extension, against the stand-in
 python3 tests/browser/test_parity_ui.py   # editor preview == node output, 60 setups
+python3 tests/browser/test_parity_fuzz.py # the same on 200 seeded random states
+python3 tools/check_config.py             # prompt_options.json against its schema
 ```
 
 The browser suites accept test names as arguments to run just those.
