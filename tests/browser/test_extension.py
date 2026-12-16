@@ -490,7 +490,7 @@ def test_broken_graph_still_opens(page, base):
             assert "Couldn't read the workflow around this node" in strip(fr), (what, strip(fr))
         fr.click("#bSave")
         page.wait_for_function("!document.getElementById('h3pb-overlay')")
-        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 3, what
+        assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 4, what
     # the long title is cut short; the ring and the long chain are named but have no value
     workflow(page, base)
     page.evaluate("w.seconds.title='x'.repeat(300000); link(w.seconds,'FLOAT',n,'seconds')")
@@ -756,7 +756,7 @@ def test_fix_checks_the_graph_again(page, base):
             close_editor(page, fr)
         else:
             page.wait_for_function("!document.getElementById('h3pb-overlay')")
-            assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 3, what
+            assert json.loads(page.evaluate("n.widget('builder_state').value"))["wording"] == 4, what
         if "graph" not in what:
             assert page.evaluate(LINKS) == before, what
 
