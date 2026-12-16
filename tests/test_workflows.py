@@ -9,11 +9,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from _load import PKG, load_package  # noqa: E402
-from check_workflow import check_workflow, known_widgets  # noqa: E402
+from check_workflow import app_widgets, check_workflow, known_widgets  # noqa: E402
 
 load_package()
 UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
 EXAMPLE = os.path.join(ROOT, "examples", "ref2va_builder.json")
+APP = os.path.join(ROOT, "examples", "ref2va_builder.app.json")
 BEFORE = os.path.join(HERE, "data", "workflow_before_redesign.json")  # the example as it was before the redesign's sockets
 B = "H3PromptBuilderUI"
 OFFICIAL = {"minimax_h3_ref2va_pruned_int8_convrot.safetensors", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
@@ -153,6 +154,60 @@ def test_example_wiring():
             assert n["mode"] == 4, f"{n['type']} should start bypassed"
     files = {v for n in wf["nodes"] if n["type"] in ("UNETLoader", "CLIPLoader", "VAELoader") for v in n["widgets_values"][:1]}
     assert files == OFFICIAL, files
+
+
+def app_example():
+    with open(APP, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_app_example_is_the_example_saved_as_an_app():
+    """examples/ref2va_builder.app.json is the same graph, saved the way ComfyUI saves an app (frontend 1.59:
+    extra.linearMode, extra.linearData). It opens in App Mode with the prompt card, the picture and the noise seed as its
+    inputs, and the saved video as its output."""
+    app, wf = app_example(), example()
+    assert check_workflow(app, known_widgets()) == []
+    assert app["id"] != wf["id"]
+    for key in ("links", "last_node_id", "last_link_id", "version"):
+        assert app[key] == wf[key], key
+    assert app["extra"]["linearMode"] is True and "linearMode" not in wf["extra"] and "linearData" not in wf["extra"]
+    nodes = {n["id"]: n for n in app["nodes"]}
+    data = app["extra"]["linearData"]
+    assert [(nodes[i]["type"], name) for i, name in data["inputs"]] == [
+        (B, "h3pb_summary"), ("LoadImage", "image"), ("RandomNoise", "noise_seed")], data["inputs"]
+    # ComfyUI lists an input by its label. The card names itself (js/h3_builder.js); the other two are named in the file,
+    # the way ComfyUI saves a renamed input: on the widget's own socket (frontend 1.59.15: renameWidget, LGraphNode.configure).
+    named = {(n["type"], i["widget"]["name"]): i["label"] for n in app["nodes"] for i in n["inputs"] if i.get("widget") and i.get("label")}
+    assert named == {("LoadImage", "image"): "Picture 1", ("RandomNoise", "noise_seed"): "Seed"}, named
+    # apart from those two names the nodes are the example's
+    plain = json.loads(json.dumps(app["nodes"]))
+    for n in plain:
+        n["inputs"] = [i for i in n["inputs"] if not (i.get("widget") and i.get("label"))]
+    assert plain == wf["nodes"]
+    assert [nodes[i]["type"] for i in data["outputs"]] == ["SaveVideo"], data["outputs"]
+    # an input on a node that is switched off would do nothing in the app
+    assert all(nodes[i]["mode"] == 0 for i, _ in data["inputs"])
+    # the prompt card is the widget the extension adds under this name: a saved app points at the name
+    with open(os.path.join(ROOT, "js", "h3_builder.js"), encoding="utf-8") as f:
+        assert 'node.addDOMWidget("h3pb_summary", "h3pb_summary"' in f.read()
+    assert "h3pb_summary" in app_widgets()[B]
+
+
+def test_checker_reads_an_apps_inputs_and_outputs():
+    def problems(change):
+        app = app_example()
+        change(app["extra"]["linearData"])
+        return check_workflow(app, known_widgets())
+    assert any("app input" in p and "99999" in p for p in problems(lambda d: d["inputs"].append([99999, "image"])))
+    assert any("app output" in p and "4242" in p for p in problems(lambda d: d.update(outputs=[4242])))
+    # a widget the node does not have, on a node type the checker knows
+    assert any("app input" in p and "no_such_widget" in p for p in problems(lambda d: d["inputs"][0].__setitem__(1, "no_such_widget")))
+    assert problems(lambda d: d["inputs"].append([d["inputs"][0][0], "seed"])) == []
+    # the ids ComfyUI itself writes: "graph id:node id:widget name"
+    gid = app_example()["id"]
+    assert problems(lambda d: d["inputs"].__setitem__(0, [f"{gid}:{d['inputs'][0][0]}:h3pb_summary", "h3pb_summary", {"height": 120}])) == []
+    assert any("app input" in p and "777" in p for p in problems(lambda d: d["inputs"].__setitem__(0, [f"{gid}:777:h3pb_summary", "h3pb_summary"])))
+    assert any("app input" in p for p in problems(lambda d: d["inputs"].append("nonsense")))
 
 
 if __name__ == "__main__":
