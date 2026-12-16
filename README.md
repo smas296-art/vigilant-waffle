@@ -56,6 +56,25 @@ The node face shows the mode, length, shots, subjects, how many fields vary, the
 
 The editor has six tabs: **Clip**, **References**, **Cast & stage**, **Shots**, **Audio** and **Config**. The preview colours each person's mentions in their card's colour; **Formatted** and **Plain** switch how it is shown, and each section has its own Copy button.
 
+### Subject intro and shot presets
+
+A new editor opens with one person facing a fixed camera in a medium shot against a plain backdrop. It uses quiet room tone, no score and no random fields. Select a frame mode to let the picture provide the setting and framing. For Full reference, assign the picture and subject source as usual. Existing saved scenes retain their values.
+
+Open **Shot presets** from Clip, or select **Shots** and a shot number. Use **Add shot** first to keep the original introduction and make a variation in a new shot.
+
+| Preset | Framing and camera | Lead action |
+|---|---|---|
+| Subject intro | Medium, fixed | Faces camera |
+| Portrait | Close-up, slow push in | Faces camera |
+| Profile turn | Medium, fixed | Turns into profile |
+| Walk forward | Medium, slow tracking | Walks forward |
+| Wide reveal | Wide, slow pull back | Stands still |
+| Look at partner | Over the shoulder, fixed | Looks toward the selected partner |
+
+Choose the **Lead** from the subjects included in the shot. With two or more, **Partner** selects the target of **Look at partner**. The other subjects keep their own actions. Presets leave references, dialogue, cut times and setting intact. They replace framing, camera motion, speed, amplitude and the lead’s action and target for that shot. In ComfyUI they also clear variation on those fields. Undo reverses the whole edit.
+
+The plain backdrop, generic person and introduction actions are manual choices with zero weight. They do not expand the existing random or step-through pools.
+
 ### Clip
 
 - **Source strip** (inside ComfyUI). Length, frame size and the reference-picture setting the clip will really use, and where each comes from: this node, or the title of the node wired into the socket. When a length comes from a node whose value is only known at run time, the strip says so and the preview uses this node's own length.

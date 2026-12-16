@@ -23,7 +23,7 @@ P = core.packs_mod
 INDEX = P.index()
 SEP = core.SEP
 LIB = core.cfg_for(["library"])
-N_SETTING = len(LIB["fields"]["setting"])
+N_SETTING = len(LIB["fields"]["setting"]) + 1  # manual plain backdrop
 
 
 def node(state, seed=0, pick=0):
@@ -69,7 +69,7 @@ def test_a_new_node_opens_without_fetching_a_list(page, base):
     fr = open_packs(page, base, {})
     assert page.evaluate("catReqs") == []
     assert fr.evaluate("[...packsOn]") == ["library"]  # a new node has the library on
-    assert fr.evaluate("$('s1_setting').options.length") == 1 + len(core.cfg()["fields"]["setting"])  # "(as in the picture)" and the options file, as before
+    assert fr.evaluate("$('s1_setting').options.length") == 2 + len(core.cfg()["fields"]["setting"])  # picture, plain backdrop and core
     st_ = saved(page, fr)
     assert st_["packs"] == ["library"]
 
@@ -145,7 +145,7 @@ def test_keyboard_opens_moves_and_closes(page, base):
     open_picker(fr, "s1_setting")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Escape")  # closes the picker, not the editor
-    assert fr.evaluate("$('pick').hidden") and fr.evaluate("v('s1_setting')") == "in a misty forest"
+    assert fr.evaluate("$('pick').hidden") and fr.evaluate("v('s1_setting')") == "against a plain backdrop"
     assert not any(m.get("type") == "h3pb:cancel" for m in page.evaluate("msgs"))
 
 
@@ -155,6 +155,10 @@ def test_only_rows_on_screen_are_drawn(page, base):
     total = fr.evaluate("PKR.view.length")
     drawn = fr.evaluate("document.querySelectorAll('#pickL .pr').length")
     assert total > 60 and drawn < 30, (total, drawn)
+    # On open the picker scrolls to the current action, which is now in Stillness.
+    assert fr.evaluate("$('pickAct').textContent") == "faces the camera"
+    assert fr.evaluate("PKR.view.filter(r=>r.h==='stillness').length") == 1
+    fr.evaluate("$('pickL').scrollTop=0;drawRows()")
     assert "LOCOMOTION" in fr.evaluate("$('pickL').innerText").upper()  # group headings with no query
     fr.evaluate("$('pickL').scrollTop=99999;drawRows()")
     assert fr.evaluate("document.querySelectorAll('#pickL .pr').length") < 30
@@ -188,7 +192,7 @@ def test_a_node_saved_before_packs_keeps_the_built_in_options(page, base):
     assert fr.evaluate("[...packsOn]") == []
     assert page.evaluate("catReqs") == []
     assert not fr.evaluate("pickerWanted($('s1_setting'))")  # its own list, the browser's dropdown, as before
-    assert fr.evaluate("$('s1_setting').options.length") == 1 + len(core.cfg()["fields"]["setting"])
+    assert fr.evaluate("$('s1_setting').options.length") == 2 + len(core.cfg()["fields"]["setting"])
     assert "saved before option packs" in fr.evaluate("$('packsNote').textContent")
     s = saved(page, fr)
     assert s["packs"] == []
@@ -293,7 +297,7 @@ def test_a_list_that_cannot_be_fetched_leaves_the_built_in_options(page, base):
     fr.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     fr.evaluate("$('s1_setting').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))")
     fr.wait_for_function("PKR&&PKR.os")
-    assert fr.evaluate("PKR.os.length") == len(core.cfg()["fields"]["setting"])
+    assert fr.evaluate("PKR.os.length") == 1 + len(core.cfg()["fields"]["setting"])
     assert "Couldn't load" in fr.evaluate("$('toast').textContent")
 
 
