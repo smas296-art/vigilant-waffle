@@ -49,6 +49,39 @@ def test_standalone_unchanged(page, base):
     assert not page.is_visible("#bSave")
 
 
+def test_studio_navigation_preserves_prompt_and_state(page, base):
+    frame, fr = open_embedded(page, base, {"state": STATE, "embeddings": []})
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#shotAdd").click()
+    before = fr.evaluate("[stateForSave(), last.plain]")
+    assert frame.locator("#shotLinks button").count() == 2
+    frame.locator("#tabs [data-t=clip]").click()
+    fr.evaluate("$('editor').scrollTop = 500")
+    assert fr.evaluate("$('editor').scrollTop > 0")
+    frame.locator("#shotLinks button").first.click()
+    assert fr.evaluate("ui.shotTab === 1 && $('editor').scrollTop === 0 && !$('shot1').hidden")
+    frame.locator("#ob .ok", has_text="overall_soundscape").click()
+    assert frame.locator("#p_audio").is_visible()
+    assert fr.evaluate("[stateForSave(), last.plain]") == before
+
+
+def test_studio_compact_preview(page, base):
+    page.set_viewport_size({"width": 390, "height": 780})
+    page.goto(base + "/docs/index.html")
+    assert "nullnull" not in page.locator("#p_clip").inner_text()
+    assert page.evaluate("document.querySelector('.app').scrollWidth <= innerWidth")
+    before = page.evaluate("last.plain")
+    page.click("#mOut")
+    assert page.is_visible("#outCard") and not page.is_visible("#editor")
+    page.locator("#ob .ok").first.click()
+    assert page.is_visible("#p_shots") and not page.is_visible("#outCard")
+    page.click("#mOut")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.wait_for_function("!document.querySelector('.app').classList.contains('preview')")
+    assert page.is_visible("#editor") and page.is_visible("#outCard")
+    assert page.evaluate("last.plain") == before
+
+
 def test_embedded_handshake_and_save(page, base):
     frame, fr = open_embedded(page, base, {"state": STATE, "embeddings": []})
     assert not frame.locator("#bBatch").is_visible() and not frame.locator("#bHist").is_visible()

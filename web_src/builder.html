@@ -7,13 +7,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Design plan: calm warm-neutral canvas, one teal accent, orange for reference labels; cards, soft shadows, mono output. */
-:root{--bg:#f5f4f0;--panel:#fff;--soft:#efeee9;--soft2:#e6e5df;--fg:#191917;--mut:#6f6e67;--bd:#e4e3dc;--acc:#0f766e;--accfg:#fff;--acc2:rgba(15,118,110,.08);--acc3:rgba(15,118,110,.25);--lab:#c2410c;--dlg:#7c3aed;--time:#0369a1;--warn:#b45309;--warnbg:rgba(217,119,6,.09);--err:#dc2626;--sh:0 1px 2px rgba(20,20,10,.04),0 10px 30px -12px rgba(20,20,10,.08);--shl:0 24px 70px -15px rgba(0,0,0,.28);--r:14px;--font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-[data-theme=dark]{--bg:#111110;--panel:#1a1a18;--soft:#232321;--soft2:#2e2e2b;--fg:#edece6;--mut:#9e9d94;--bd:#2f2f2b;--acc:#2dd4bf;--accfg:#042f2a;--acc2:rgba(45,212,191,.09);--acc3:rgba(45,212,191,.3);--lab:#fb923c;--dlg:#c4b5fd;--time:#7dd3fc;--warn:#fbbf24;--warnbg:rgba(251,191,36,.09);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3);--shl:0 24px 70px -15px rgba(0,0,0,.75)}
-@media (prefers-color-scheme:dark){[data-theme=auto]{--bg:#111110;--panel:#1a1a18;--soft:#232321;--soft2:#2e2e2b;--fg:#edece6;--mut:#9e9d94;--bd:#2f2f2b;--acc:#2dd4bf;--accfg:#042f2a;--acc2:rgba(45,212,191,.09);--acc3:rgba(45,212,191,.3);--lab:#fb923c;--dlg:#c4b5fd;--time:#7dd3fc;--warn:#fbbf24;--warnbg:rgba(251,191,36,.09);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3);--shl:0 24px 70px -15px rgba(0,0,0,.75)}}
+/* Shared tokens for the editor, prompt preview and tools. */
+:root{--bg:#f3f5fa;--panel:#fff;--soft:#edf0f7;--soft2:#dce1f0;--fg:#192137;--mut:#57647d;--bd:#dce1ec;--acc:#5145bf;--accfg:#fff;--acc2:rgba(87,74,204,.09);--acc3:rgba(87,74,204,.38);--lab:#c2410c;--dlg:#7c3aed;--time:#0369a1;--warn:#b45309;--warnbg:rgba(217,119,6,.09);--err:#dc2626;--sh:0 1px 2px #17244308;--shl:0 24px 70px -15px rgba(0,0,0,.28);--r:10px;--font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+[data-theme=dark]{--bg:#101319;--panel:#191d26;--soft:#232938;--soft2:#30384b;--fg:#edf1fc;--mut:#a9b3c8;--bd:#323a4b;--acc:#adabff;--accfg:#151336;--acc2:rgba(158,151,255,.13);--acc3:rgba(158,151,255,.44);--lab:#fb923c;--dlg:#c4b5fd;--time:#7dd3fc;--warn:#fbbf24;--warnbg:rgba(251,191,36,.09);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3);--shl:0 24px 70px -15px rgba(0,0,0,.75)}
+@media (prefers-color-scheme:dark){[data-theme=auto]{--bg:#101319;--panel:#191d26;--soft:#232938;--soft2:#30384b;--fg:#edf1fc;--mut:#a9b3c8;--bd:#323a4b;--acc:#adabff;--accfg:#151336;--acc2:rgba(158,151,255,.13);--acc3:rgba(158,151,255,.44);--lab:#fb923c;--dlg:#c4b5fd;--time:#7dd3fc;--warn:#fbbf24;--warnbg:rgba(251,191,36,.09);--err:#f87171;--sh:0 1px 2px rgba(0,0,0,.3);--shl:0 24px 70px -15px rgba(0,0,0,.75)}}
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;color:var(--fg);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased;background:radial-gradient(1100px 380px at 8% -8%,var(--acc2),transparent 65%),var(--bg);min-height:100vh}
+html{scrollbar-color:var(--soft2) transparent}
+body{margin:0;color:var(--fg);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased;background:var(--bg);min-height:100vh}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button{font:inherit;color:inherit}
 [hidden]{display:none!important}
@@ -23,10 +23,7 @@ button{font:inherit;color:inherit}
 <body>
 
 <style>
-.app{max-width:1260px;margin:0 auto;padding:22px 20px 100px}
-.hdr{display:flex;align-items:center;gap:13px;margin-bottom:18px}
-.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0f766e,#6366f1);display:grid;place-items:center;color:#fff;box-shadow:0 8px 20px -8px #0f766e}
-.logo svg{width:21px;height:21px;stroke-width:2.1}
+
 h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
 .sub{margin:1px 0 0;color:var(--mut);font-size:12.5px}
 .tools{margin-left:auto;display:flex;gap:6px}
@@ -40,9 +37,12 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
 </style>
 <div class="app">
 <header class="hdr">
-  <div class="logo" data-i="spark"></div>
-  <div><h1>H3 Prompt Builder</h1><p class="sub">MiniMax H3 prompt composer · test page for the ComfyUI node · sample options</p></div>
+  <div class="logo" data-i="slate" aria-hidden="true"></div>
+  <div><h1>H3 Prompt Builder</h1><p class="sub">MiniMax H3 · Standalone editor</p></div>
   <div class="tools">
+      <button class="mini" id="undo" data-i="undo" title="Undo (Ctrl/Cmd+Z)"></button>
+      <button class="mini" id="redo" data-i="redo" title="Redo (Ctrl/Cmd+Shift+Z)"></button>
+      <button class="mini" id="reset" data-i="reset" title="Reset everything"></button>
     <button class="ib" id="bBatch" data-i="layers" title="Batch generate (B)"><span class="t">Batch</span></button>
     <button class="ib" id="bPresets" data-i="bookmark" title="Presets (P)"><span class="t">Presets</span></button>
     <button class="ib" id="bHist" data-i="clock" title="History (H)"><span class="t">History</span></button>
@@ -53,30 +53,12 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
   </div>
 </header>
 
-<style>
-.modes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:18px}
-@media (max-width:860px){.modes{grid-template-columns:repeat(5,minmax(132px,1fr));overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;scrollbar-width:none}}
-.mc{text-align:left;border:1px solid var(--bd);background:var(--panel);border-radius:13px;padding:10px 12px;cursor:pointer;display:flex;gap:10px;align-items:center;transition:border-color .18s,box-shadow .18s,transform .1s;scroll-snap-align:start;min-width:0}
-.mc:hover{border-color:var(--acc3)}
-.mc:active{transform:scale(.98)}
-.mc .ic{width:34px;height:34px;border-radius:10px;background:var(--soft);display:grid;place-items:center;color:var(--mut);transition:background .18s,color .18s;flex:none}
-.mc b{display:block;font-size:13px;font-weight:600;white-space:nowrap}
-.mc code{font:11px var(--mono);color:var(--mut)}
-.mc.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc2)}
-.mc.on .ic{background:var(--acc);color:var(--accfg)}
-</style>
-<div class="modes" id="modes"></div>
+<div class="modes" id="modes" role="group" aria-label="Input mode"></div>
 
 <style>
-.layout{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:20px;align-items:start}
-@media (max-width:960px){.layout{grid-template-columns:minmax(0,1fr)}}
-.tabs{display:flex;gap:2px;background:var(--soft);padding:4px;border-radius:12px;margin-bottom:14px;overflow-x:auto;scrollbar-width:none}
-.tabs button{flex:1;border:0;background:none;padding:7px 12px;border-radius:9px;font-size:13px;color:var(--mut);cursor:pointer;white-space:nowrap;position:relative;transition:background .18s,color .18s,box-shadow .18s}
-.tabs button:hover{color:var(--fg)}
-.tabs button.on{background:var(--panel);color:var(--fg);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-.tabs .dot{position:absolute;top:6px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+
 .panel{display:none}
-.panel.on{display:block;animation:pin .26s cubic-bezier(.2,.7,.2,1) both}
+.panel.on{display:block}
 @keyframes pin{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .card{background:var(--panel);border:1px solid var(--bd);border-radius:var(--r);padding:16px;margin-bottom:12px;box-shadow:var(--sh);transition:opacity .2s,filter .2s}
 .ch{display:flex;align-items:center;gap:9px;margin:-2px 0 12px;min-width:0}
@@ -331,15 +313,23 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 #cfg{font:12px/1.55 var(--mono);min-height:360px}
 </style>
 <div class="layout">
-  <section>
+  <div class="rail">
+    <span class="railLabel">Workspace</span>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+    <nav class="shotRail" aria-label="Shot shortcuts">
+      <span class="railLabel">Shot list</span>
+      <div id="shotLinks"></div>
+    </nav>
+  </div>
+  <section id="editor" aria-labelledby="sectionName">
     <div class="note" id="saveErr" role="alert" hidden><span>Not saved: this node is no longer in the workflow (an undo or a reload in ComfyUI can take it away). Nothing was written. The editor stays open so you can copy the prompt; Cancel closes it.</span></div>
     <div class="note" id="oldNote" hidden><span>Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is.</span></div>
-    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+    <div class="heading"><h2 id="sectionName">Clip</h2><span id="clipStats"></span></div>
     <div id="panels"></div>
   </section>
 
 <style>
-.out{position:sticky;top:16px;margin:0}
+
 .oh{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
 .oh h3{margin:0;font-size:13.5px;font-weight:600}
 .ob{max-height:calc(100vh - 290px);min-height:170px;overflow:auto;border-radius:12px;background:var(--bg);border:1px solid var(--bd);scrollbar-width:thin}
@@ -377,16 +367,14 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .btn.p:hover{filter:brightness(1.07)}
 .btn.wide{width:100%;justify-content:center}
 .kbd{font:500 10.5px var(--mono);border:1px solid currentColor;border-radius:5px;padding:0 5px;opacity:.6}
-@media (max-width:960px){.out{position:static}.ob{max-height:none}}
+
 </style>
   <aside class="card out" id="outCard" aria-label="Output">
     <div class="oh">
       <h3>Prompt</h3><span class="pill" id="modePill"></span>
       <span class="sp"></span>
       <div class="seg sm" id="viewSeg"></div>
-      <button class="mini" id="undo" data-i="undo" title="Undo (Ctrl/Cmd+Z)"></button>
-      <button class="mini" id="redo" data-i="redo" title="Redo (Ctrl/Cmd+Shift+Z)"></button>
-      <button class="mini" id="reset" data-i="reset" title="Reset everything"></button>
+
     </div>
     <div class="ob" id="ob"></div>
     <div class="meter" id="meter" hidden><i id="mfill"></i></div>
@@ -400,11 +388,15 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
     </div>
   </aside>
 </div>
+<div class="mbar">
+  <button class="btn p" id="mCopy" data-i="copy">Copy</button>
+  <button class="btn" id="mShuf" data-i="dice">Shuffle</button>
+  <button class="btn" id="mOut" aria-controls="outCard" aria-expanded="false" data-i="down"><span id="previewLabel">Prompt</span></button>
+</div>
 </div>
 
 <style>
-.mbar{display:none}
-@media (max-width:960px){.mbar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;gap:8px;background:var(--panel);border:1px solid var(--bd);border-radius:15px;padding:8px;box-shadow:var(--shl);z-index:10}.mbar .btn{flex:1;justify-content:center;padding:9px 8px}}
+
 .scrim{position:fixed;inset:0;background:rgba(10,10,8,.32);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
 .scrim.on{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(470px,100%);background:var(--panel);border-left:1px solid var(--bd);box-shadow:var(--shl);transform:translateX(103%);transition:transform .32s cubic-bezier(.2,.8,.2,1);z-index:21;display:flex;flex-direction:column}
@@ -428,13 +420,161 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .rhead{display:flex;align-items:center;gap:8px;margin:18px 0 10px}
 .toast{position:fixed;bottom:26px;left:50%;transform:translate(-50%,16px);background:var(--fg);color:var(--bg);padding:9px 16px;border-radius:99px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;z-index:40;display:flex;align-items:center;gap:8px;box-shadow:var(--shl)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
-@media (max-width:960px){.toast{bottom:84px}}
+
 </style>
-<div class="mbar">
-  <button class="btn p" id="mCopy" data-i="copy">Copy</button>
-  <button class="btn" id="mShuf" data-i="dice">Shuffle</button>
-  <button class="btn" id="mOut" data-i="down">Prompt</button>
-</div>
+<style>
+/* Studio shell. Keep the editor, navigator and preview independently scrollable. */
+:root{color-scheme:light;--rail:168px;--gutter:clamp(14px,1.55vw,30px)}
+[data-theme=dark]{color-scheme:dark}
+@media(prefers-color-scheme:dark){[data-theme=auto]{color-scheme:dark}}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:auto}
+.hdr,.modes{background:var(--panel);border-bottom:1px solid var(--bd);padding:0 var(--gutter)}
+.hdr{display:flex;align-items:center;gap:10px;min-height:60px;flex:none}
+.logo{display:grid;place-items:center;background:var(--acc);color:var(--accfg);width:34px;height:34px;border-radius:9px;flex:none}
+.logo svg{width:23px;height:23px}
+h1{font-size:16px;letter-spacing:-.035em;line-height:1.25}
+.sub{font-size:11.5px}
+.tools{align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.ib,.btn,.seg,.seg button,.mini,.note,.w,.lk,select,input[type=text],input[type=number],textarea{border-radius:7px}
+.tools .ib:not(.pri){border-color:transparent;color:var(--mut);font-weight:550}
+.tools .ib:hover{color:var(--acc)}
+.tools #bCancel{border-left-color:var(--bd)}
+.modes{display:flex;gap:clamp(4px,2vw,36px);align-items:stretch;flex:none;overflow:auto;scrollbar-width:thin}
+.modes::before,.railLabel{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.13em;color:var(--mut)}
+.modes::before{content:"Input mode";align-self:center;white-space:nowrap}
+.mc{display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;cursor:pointer;color:var(--mut);
+    border:0;border-bottom:3px solid transparent;padding:13px 5px 10px;background:none}
+.mc .ic{display:flex}
+.mc b{font-weight:550;font-size:13px}
+.mc code{display:none}
+.mc.on,.mc:hover{color:var(--acc)}
+.mc.on{border-color:currentColor}
+.layout{flex:1;min-height:250px;display:grid;grid-template-columns:var(--rail) minmax(0,1fr) clamp(367px,32%,620px);grid-template-rows:100%}
+.rail,.out{background:var(--panel);overflow:auto;scrollbar-width:thin}
+.rail{border-right:1px solid var(--bd);padding:20px 10px}
+.railLabel{display:block;margin:3px 10px 12px}
+.tabs,#shotLinks{display:grid;gap:4px}
+.rail button{cursor:pointer;display:flex;align-items:center;gap:10px;border:none;border-radius:7px;background:none;
+    font-size:13px;font-weight:550;text-align:left;padding:11px;color:var(--mut)}
+.rail button:hover{color:var(--fg);background:var(--soft)}
+.rail button.on,.rail button[aria-current=true]{background:var(--acc2);color:var(--acc)}
+.tabs .dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--warn);flex:none}
+.shotRail{margin-top:20px;padding-top:16px;border-top:1px solid var(--bd)}
+#shotLinks button{font:12px var(--mono);padding:9px;gap:8px}
+#shotLinks b{border:1px solid var(--bd);border-radius:4px;padding:3px}
+#shotLinks span{font-size:11px}
+#editor{overflow:auto;min-width:0;scrollbar-width:thin;padding:var(--gutter);scroll-padding-block:16px}
+#editor>*{max-width:1050px;margin-inline:auto}
+#editor .panel.on{animation:none}
+.heading{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.heading h2{font-size:22px;letter-spacing:-.04em;line-height:1.25;margin:0}
+#clipStats{font:12px var(--mono);color:var(--mut);margin-left:auto}
+.card .ch h3,.oh h3{font-size:15px;letter-spacing:-.015em}
+.note{background:var(--acc2);border:none;color:var(--fg)}
+#saveErr,#oldNote{background:var(--warnbg);color:var(--warn)}
+.lk{display:flex;flex-direction:column;align-items:stretch;position:relative;overflow:hidden;padding:12px;text-wrap:pretty}
+.lk.on{box-shadow:inset 0 0 0 1px var(--acc);background:var(--acc2)}
+.lk::before{flex:none;content:"";height:6px;display:block;border-radius:3px;margin-bottom:9px;background:var(--palette,var(--soft2))}
+.lk[data-look="Conversation"]{--palette:linear-gradient(105deg,#364652,#96afa9,#e1ceb6)}
+.lk[data-look="Warm drama"]{--palette:linear-gradient(105deg,#553538,#c36d49,#ffda93)}
+.lk[data-look="Documentary"]{--palette:linear-gradient(105deg,#304434,#819071,#e4d8b8)}
+.lk[data-look="Neon night"]{--palette:linear-gradient(105deg,#423dc7,#d145ac,#27d6e6)}
+.lk[data-look="Thriller"]{--palette:linear-gradient(105deg,#1e2533,#486e89,#9fbdce)}
+.lk[data-look="Dreamy"]{--palette:linear-gradient(105deg,#8374bc,#edb8cd,#ffe5bb)}
+.lk[data-look="Animated"]{--palette:linear-gradient(105deg,#1495b1,#79d4b0,#fbc348)}
+.lock{opacity:.55}
+.lock:hover{color:var(--acc)}
+.out.card{position:static;border:0;border-left:1px solid var(--bd);box-shadow:none;border-radius:0;margin:0;
+    display:flex;flex-direction:column;padding:var(--gutter);min-width:0}
+.out>*{flex:none}
+.out .ob{flex:1 0 145px;overflow:auto;max-height:none;min-height:0;background:var(--bg);border-radius:8px}
+.os .ok{display:flex;align-items:center;gap:6px;color:var(--acc);background:none;border:none;
+    padding:2px 0;margin:0 26px 6px 0;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+.os .ok:hover{text-decoration:underline}
+.os .ok svg{width:13px;height:13px}
+.os .cp{opacity:1;background:transparent;border:0;right:4px}
+.oh h3{margin-right:2px}
+.oh .pill{letter-spacing:.03em;text-transform:uppercase}
+.oh .mini{padding:5px}
+#viewSeg{margin-left:auto}
+#viewSeg button{padding-inline:7px}
+#warns{max-height:23vh;overflow:auto;scrollbar-width:thin}
+.wc{flex-wrap:wrap;font-size:11.5px;gap:3px}
+.out .bar{border-top:1px solid var(--bd);padding-top:12px}
+.out .bar .btn{flex:auto;justify-content:center;padding:9px 8px}
+#varyAll,#varyNone{font-size:12px;padding:6px}
+#copy{flex-grow:3}
+.drawer:not(.on){visibility:hidden}
+.mbar{display:none}
+@media(max-width:1199px){
+  :root{--rail:114px}
+  .rail{padding-inline:6px}
+  .rail button{padding:8px 0;flex-direction:column;gap:4px;font-size:12px;position:relative}
+  .tabs .dot{position:absolute;top:8px;right:10px}
+  .railLabel{text-align:center}
+  #shotLinks button{padding:5px}
+  .modes::before{display:none}
+  .modes{justify-content:space-evenly}
+}
+@media(max-width:1020px){
+  .layout{grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr)}
+  .rail{grid-column:1/-1;padding:5px 10px;border:0;border-bottom:1px solid var(--bd)}
+  .railLabel,.shotRail{display:none}
+  .tabs{display:flex;justify-content:space-between}
+  .rail button{flex:1;flex-direction:row;justify-content:center;white-space:nowrap;padding:7px 12px;gap:6px}
+  .tabs .dot{right:3px;top:5px}
+  .tools .t{display:none}
+}
+@media(max-width:880px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .out.card,.app.preview #editor{display:none}
+  .app.preview .out.card{display:flex;border-left:none}
+  .mbar{display:flex;flex:none;gap:6px;padding:8px 12px;background:var(--panel);border-top:1px solid var(--bd)}
+  .mbar button{flex:auto;justify-content:center;padding:7px}
+  .app.preview #mOut svg{transform:rotate(180deg)}
+  .rail button{padding:8px 10px}
+  .toast{bottom:70px}
+}
+@media(max-width:720px){
+  .hdr{min-height:50px;gap:6px;flex-wrap:wrap;padding:6px 10px}
+  .logo{width:28px;height:28px}
+  h1{font-size:14px}
+  .tools{gap:0}
+  .tools .ib{padding:6px;font-size:12px}
+  .modes{gap:0;padding:0}
+  .mc{flex:auto;flex-direction:column;gap:3px;padding:8px 2px 5px}
+  .mc b{font-size:11px}
+  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
+  .rail button{padding:5px 0;font-size:11.5px}
+  .heading h2{font-size:18px}
+  #clipStats{font-size:10.5px}
+  .card{padding:12px}
+  .ch{flex-wrap:wrap}
+  .looks,.grid{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+  .lk{padding:9px}
+  .lk span{font-size:11px}
+  .mbar button{font-size:12px}
+}
+@media(max-width:450px){
+  :root{--gutter:10px}
+  .mc b{font-size:10px}
+  .rail button svg{display:none}
+  .pg{grid-template-columns:minmax(0,1fr)}
+  .subj>.ch{display:flex;align-items:center;gap:6px}
+  .subj>.ch>.st{display:block;flex:1 0 75%;overflow-wrap:anywhere}
+  .subj>.ch>button{padding:4px}
+  .hdr>div:nth-child(2){flex:1}
+  .tools{width:100%;justify-content:space-between}
+
+  #clipStats{max-width:54%;text-align:right}
+}
+@media(max-height:530px){
+  .layout{min-height:330px}
+  .hdr,.modes{min-height:40px}
+  .mc{padding-block:4px}
+}
+</style>
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Tools">
   <div class="dh"><div class="seg" id="dtabs"></div><span class="sp"></span><button class="mini" id="dclose" data-i="x" title="Close (Esc)"></button></div>
@@ -474,6 +614,9 @@ const REF_MAX={pics:NP,videos:NV,audios:NA},DEF_ROLE={pics:"subject definition",
 const TYPEI={human:"person",animal:"paw","creature/robot":"robot","object/vehicle":"box",crowd:"crowd"};
 const SEP=" \u00b7 ",PK="h3pb.presets",HK="h3pb.history",MAC=/Mac|iPhone|iPad/.test(navigator.platform||navigator.userAgent);
 const I={
+slate:'<svg viewBox="0 0 24 24"><path d="M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m3-4 3 3M8 10v10"/></svg>',
+sound:'<svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4"/></svg>',
+tune:'<svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>',
 spark:'<svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>',
 lock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
 unlock:'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>',
@@ -897,7 +1040,7 @@ function pickRows(s){const os=optsOf(s).filter(o=>!o.disabled&&!(o.parentElement
   const keys=os.map(o=>{const g=o.parentElement.tagName==="OPTGROUP"?o.parentElement.label:"";return KEYS.get(o.value)||fold((o.dataset.x?o.value:o.textContent)+(g?" "+g:""))});
   return{os,keys,id:"L"+(++listN)}}
 function openPicker(s,typed=""){if(!s)return;closePicker();
-  const box=$("pick");PKR={s,rows:[],hits:null,act:0,q:"",loading:catPending(s._cat)};box.hidden=false;placePicker();
+  const box=$("pick");PKR={s,scrollTop:$("editor").scrollTop,rows:[],hits:null,act:0,q:"",loading:catPending(s._cat)};box.hidden=false;placePicker();
   $("pickQ").value=typed;$("pickQ").focus();paintPick();
   const go=()=>{if(!PKR||PKR.s!==s)return;Object.assign(PKR,pickRows(s),{loading:false});onPickQ()};
   if(PKR.loading)needCats([s._cat]).then(go);else go()}
@@ -938,6 +1081,8 @@ function pickChrome(){if($("pick"))return;
     h("div",{class:"pn",id:"pickN"}),
     h("div",{class:"pl",id:"pickL",role:"listbox",onscroll:drawRows},h("div",{class:"ps"}))));
   document.addEventListener("mousedown",e=>{if(PKR&&!e.target.closest("#pick"))closePicker()},true);
+  // The picker is fixed to the viewport. Scrolling its source pane invalidates its anchor.
+  $("editor").addEventListener("scroll",()=>{if(PKR&&PKR.scrollTop!==$("editor").scrollTop)closePicker()});
   addEventListener("resize",()=>closePicker())}
 const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
 /* What the node's sockets may ask for, as h3_core: frames_from_seconds (24 fps, rounded half up, up to the 17k+5 grid, never above
@@ -1772,7 +1917,10 @@ function paintCast(r){const box=$("castStrip");if(!box)return;const ms=cfg.subje
 function buildChrome(){
   document.querySelectorAll("[data-i]").forEach(e=>e.prepend(svg(e.dataset.i)));
   $("modes").replaceChildren(...MODES.map(([m,name],k)=>h("button",{type:"button",class:"mc",data:{m},title:`${name} (${k+1})`,onclick:()=>setMode(m)},h("span",{class:"ic"},svg("m_"+m)),h("span",{style:"min-width:0"},h("b",{},name),h("code",{},m)))));
-  $("tabs").replaceChildren(...TABS.map(([id,l])=>h("button",{type:"button",class:ui.tab===id?"on":"",data:{t:id},onclick:()=>setTab(id)},l,h("span",{class:"dot",hidden:true}))));
+  const icons={clip:"slate",refs:"m_ref2va",subjects:"crowd",shots:"layers",audio:"sound",opts:"tune"};
+  $("tabs").replaceChildren(...TABS.map(([id,l])=>h("button",{type:"button",class:ui.tab===id?"on":"",
+    data:{t:id},"aria-controls":"p_"+id,"aria-pressed":String(ui.tab===id),onclick:()=>setTab(id)},
+    svg(icons[id]),l,h("span",{class:"dot",hidden:true}))));
   const po=h("div",{class:"panel"+(ui.tab==="opts"?" on":""),id:"p_opts"},
     /* Inside ComfyUI the node reads the options file itself, so a config typed here would change the preview and not the queued
        prompt: there the box is read-only, Tidy and Sample are hidden and onCfg() does nothing. The stand-alone page keeps editing. */
@@ -1813,7 +1961,7 @@ function build(){
   const wireCard=EMBED?card("Wiring",[],h("div",{id:"wireRows"}),h("div",{class:"hint",id:"wireErr",hidden:true},"Couldn't read the workflow around this node, so its connections can't be checked here."),
     h("div",{class:"hint",id:"wireOk",hidden:true},"Nothing to fix: the MiniMax H3 node gets what this node writes for."),h("div",{id:"wireProbs"}),h("div",{class:"hint",id:"wireMsg",role:"status"})):null;
   if(wireCard){wireCard.id="wireCard";wireCard.hidden=true}
-  mkp("clip").append(note("modeNote"),srcStrip,wireCard,lookCard,
+  mkp("clip").append(note("modeNote"),...(EMBED?[srcStrip,wireCard]:[]),lookCard,
     card("Length",[],h("div",{class:"lenrow",id:"lenSeg"}),
       h("div",{class:"f",id:"customLenRow",style:"max-width:230px;margin-top:12px",hidden:true},h("div",{class:"fl"},h("label",{htmlFor:"customLen"},"custom length (frames)")),h("input",{id:"customLen",type:"number",min:22,max:481,step:1,value:124,oninput:()=>{if(ui.lenMode==="custom")ui.len=snapLen(+v("customLen")||124);render()}})),
       h("div",{class:"hint",id:"lenInfo"}),
@@ -2019,7 +2167,51 @@ function setShots(x){const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
   for(let i=Math.max(was,seenShots)+1;i<=x;i++)for(const k of INHERIT){const id=`s${i}_${k}`,cur=v(id);if(owned(id))continue;
     if(cur===(FRESH[id]??"")||(cur===AS_PIC&&FRAME_PICS[ui.mode]))inheritShot(i,k)}
   seenShots=Math.max(seenShots,x);fixCuts()}
-function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
+/* View-only navigation: switching sections must not commit an edit or replace inputs. */
+const compactLayout=matchMedia("(max-width:880px)");
+function togglePreview(open){
+  closePicker();
+  document.querySelector(".app").classList.toggle("preview",open);
+  $("mOut").setAttribute("aria-expanded",String(open));
+  $("previewLabel").textContent=open?"Editor":"Prompt";
+}
+compactLayout.addEventListener("change",()=>togglePreview(false));
+function setTab(id){
+  const tab=TABS.find(([key])=>key===id);
+  if(!tab)return;
+  togglePreview(false);
+  ui.tab=id;
+  $("sectionName").textContent=tab[1];
+  for(const b of $("tabs").children){
+    const active=b.dataset.t===id;
+    b.classList.toggle("on",active);
+    b.setAttribute("aria-pressed",String(active));
+  }
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id));
+  $("editor").scrollTop=0;
+  syncShotLinks();
+}
+function jumpShot(i){
+  ui.shotTab=i;
+  setTab("shots");
+  showShot();
+  paintShotTabs();
+  drawTimeline();
+  $("shotTab"+i).focus({preventScroll:true});
+}
+function syncShotLinks(){
+  const list=$("shotLinks");
+  if(list.childElementCount!==ui.shots){
+    list.replaceChildren(...range(ui.shots).map(i=>h("button",{type:"button",onclick:()=>jumpShot(i)},
+      h("b",{},String(i).padStart(2,"0")),h("span"))));
+  }
+  for(const i of range(ui.shots)){
+    const b=list.children[i-1],time=$("shotTabTime"+i).textContent;
+    b.lastChild.textContent=time;
+    b.setAttribute("aria-label","Edit shot "+i+", "+time);
+    b.setAttribute("aria-current",String(ui.tab==="shots"&&ui.shotTab===i));
+  }
+}
 /* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
 function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
   if(!optsOf(b).some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0,x:1}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value);lateCat(to)}
@@ -2081,13 +2273,14 @@ function drawTimeline(){
   const tl=$("tl");if(!tl)return;const n=ui.shots,dur=real().frames/24,c=[0].concat(cutsNow().map(x=>x/10));
   while(c.length<n)c.push(dur);  // only a length below the editor's shortest could leave a shot without a cut
   if(tlKey!==String(n)||!tl.firstChild){tlKey=String(n);tl.replaceChildren();tlEls={sg:[],hd:[]};
-    for(const i of range(n)){const sg=h("div",{class:"sg",title:`Go to Shot ${i}`,onclick:()=>{ui.shotTab=i;showShot();setTab("shots");paintShotTabs();drawTimeline()}},h("b",{},"Shot "+i),h("span"));tl.append(sg);tlEls.sg.push(sg)}
+    for(const i of range(n)){const sg=h("div",{class:"sg",title:`Go to Shot ${i}`,onclick:()=>jumpShot(i)},h("b",{},"Shot "+i),h("span"));tl.append(sg);tlEls.sg.push(sg)}
     for(let i=2;i<=n;i++){const hd=h("div",{class:"hd",title:"Drag to move this cut"},h("span"));hd.onpointerdown=e=>dragCut(e,i,hd);tl.append(hd);tlEls.hd.push(hd)}}
   for(const i of range(n)){const a=c[i-1],b=i<n?c[i]:dur,sg=tlEls.sg[i-1],L=a/dur*100,R=b/dur*100,t=`${a.toFixed(1)}\u2013${b.toFixed(1)}s`;
     sg.style.left=`calc(${L}% + 3px)`;sg.style.width=`calc(${Math.max(R-L,0)}% - 6px)`;sg.classList.toggle("on",i===ui.shotTab);
     sg.querySelector("span").textContent=t;for(const id of["shotTime"+i,"shotTabTime"+i]){const p=$(id);if(p)p.textContent=t}}
   tlEls.hd.forEach((hd,k)=>{hd.style.left=c[k+1]/dur*100+"%";hd.querySelector("span").textContent=c[k+1].toFixed(1)+"s"});
   $("tlEnd").textContent=dur.toFixed(2)+"s";
+  syncShotLinks();
 }
 /* Drag the cut that starts shot i: whole tenths of a second, at least a tenth from its neighbours and from the ends. What is
    saved is the proportion of the clip, which prints the same tenth at this length. */
@@ -2290,7 +2483,18 @@ function hl(t,k,marks=[]){const by=new Map(),lab={};
 function paintOutput(r){
   const ob=$("ob");
   if(ui.view==="plain")ob.replaceChildren(h("pre",{class:"plain"},r.plain));
-  else ob.replaceChildren(...r.blocks.map(b=>h("div",{class:"os"},h("div",{class:"ok"},b.k),h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+(r.ref?":\n":": ")+b.t,"Section copied")},svg("copy")),h("div",{class:"ot",html:hl(b.t,b.k,r.marks)}))));
+  else {
+    const targets={"alignment line":"clip",integrated_multimodal_description:"shots",detailed_description:"shots",
+      subject_definitions:"subjects",summary:"refs",retention_analysis:"refs",overall_soundscape:"audio",non_diegetic_music:"audio"};
+    ob.replaceChildren(...r.blocks.map(b=>{
+      const id=targets[b.k],label=TABS.find(([key])=>key===id)[1];
+      return h("div",{class:"os"},
+        h("button",{type:"button",class:"ok",title:"Edit in "+label,"aria-label":b.k+" — edit in "+label,
+          onclick:()=>{setTab(id);$("tabs").querySelector(".on").focus({preventScroll:true})}},b.k,svg("edit")),
+        h("button",{type:"button",class:"mini cp",title:"Copy this section",onclick:()=>copyText(b.raw?b.t:b.k+(r.ref?":\n":": ")+b.t,"Section copied")},svg("copy")),
+        h("div",{class:"ot",html:hl(b.t,b.k,r.marks)}));
+    }));
+  }
 }
 /* The prompt with everyone in their place. A formation places people once it is known who first appears together: by the
    editor's own length (`place`), so that a length wired in the graph, which can leave a shot out, changes the preview and no
@@ -2307,7 +2511,11 @@ function render(){
   for(const i of range(maxShots()))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
   document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
-  document.querySelectorAll(".mc").forEach(b=>b.classList.toggle("on",b.dataset.m===mode));
+  document.querySelectorAll(".mc").forEach(b=>{
+    const on=b.dataset.m===mode;
+    b.classList.toggle("on",on);
+    b.setAttribute("aria-pressed",String(on));
+  });
   $("modeNote").textContent=MODE_NOTE[mode];$("modePill").textContent=mode;
   $("lenInfo").textContent=`${ui.len} frames at 24 fps, about ${dur.toFixed(2)} seconds.`+(ui.lenMode==="custom"?" Custom lengths round up to 17k+5 frames (22, 39, 56 \u2026 481), the same as ComfyUI.":"")+(R.on("length")?" This node's length input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it."+(R.on("seconds")?" The seconds input is ignored.":""):R.badSeconds?" This node's seconds input is connected, but what it gives isn't a number above 0, so the node ignores it.":R.on("seconds")?" This node's seconds input is connected, so the clip length comes from there; shot cuts keep their share of the clip, so their times move with it.":"")
     +(R.from==="own"?"":R.known?` The preview uses that length: ${R.frames} frames, about ${rdur.toFixed(2)} seconds.`:` Its value is only known when the workflow runs, so the preview uses this node's ${ui.len} frames.`);
@@ -2354,6 +2562,7 @@ function render(){
   paintSrc(r,R);paintWire();paintOld();
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${r.frames} frames`;
+  $("clipStats").textContent=size+" · "+(r.frames/24).toFixed(2)+" s · "+ui.shots+(ui.shots===1?" shot":" shots");
   paintShotTabs();drawTimeline();snapshot();
 }
 
@@ -2727,7 +2936,8 @@ document.addEventListener("keydown",e=>{
   else if(/^[1-5]$/.test(k))setMode(MODES[+k-1][0]);else if(k==="[")setTab(TABS[(ti+TABS.length-1)%TABS.length][0]);else if(k==="]")setTab(TABS[(ti+1)%TABS.length][0]);else return;
   e.preventDefault()});
 applyTheme();
-$("copy").onclick=$("mCopy").onclick=copyAll;$("shuf").onclick=$("mShuf").onclick=()=>shuffle();$("mOut").onclick=()=>$("outCard").scrollIntoView({block:"start"});
+$("copy").onclick=$("mCopy").onclick=copyAll;$("shuf").onclick=$("mShuf").onclick=()=>shuffle();
+$("mOut").onclick=()=>togglePreview(!document.querySelector(".app").classList.contains("preview"));
 $("undo").onclick=undo;$("redo").onclick=redo;$("reset").onclick=()=>{setState(INIT,true);snapshot();toast(`Reset \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"reset")};
 $("bBatch").onclick=()=>openDrawer("batch");$("bPresets").onclick=()=>openDrawer("presets");$("bHist").onclick=()=>openDrawer("history");$("bKeys").onclick=()=>openDrawer("keys");
 $("dclose").onclick=closeDrawer;$("scrim").onclick=closeDrawer;
@@ -2787,7 +2997,8 @@ pickChrome();
 if(EMBED){
   ["bBatch","bHist"].forEach(id=>$(id).hidden=true);["bCancel","bSave","varyAll","varyNone"].forEach(id=>$(id).hidden=false);
   $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
-  document.querySelector(".hdr .sub").textContent="Editing a ComfyUI node \u00b7 Save writes these settings into it";
+  document.querySelector(".hdr .sub").textContent="MiniMax H3 · ComfyUI node";
+  $("mShuf").lastChild.textContent="Preview a run";
   $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
   $("varyAll").onclick=()=>{needCats(shufCats());  // the count follows as the lists come in/* every field whose dice do something now (diceUseful) and that the look does not hold to one value: what is marked is what a run draws */
     locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>diceUseful(id)&&!lookFixed(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
