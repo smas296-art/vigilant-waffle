@@ -19,16 +19,16 @@ in backticks is counted from the repository root, and `file::name` is a definiti
 |---|---|---|
 | builder node, compact node, "the node" | MiniMax H3 Prompt Builder: one saved state, set up in the editor | `h3_ui.py::H3PromptBuilderUI` |
 | classic node | MiniMax H3 Prompt Builder (classic dropdowns): about 100 dropdowns; it never changes | `h3_core.py::H3PromptBuilder` |
-| `h3_core.py` | more than the classic node: the builder node runs the same build, so every sentence of both is written here | `h3_core.py::H3PromptBuilder.build` |
+| `h3_core.py` | more than the classic node: the builder node runs the same build, so the prompt of both is written here | `h3_core.py::H3PromptBuilder.build` |
 | editor, builder page, embedded builder | the page that opens over ComfyUI | `web_src/builder.html`, built to `js/builder.html` |
 | stand-alone page, browser builder | the same page by itself, with extras the node lacks (batch, presets, history) | built to `docs/index.html` |
 | add-on, extension | the script ComfyUI loads: the card on the node, the editor window, wiring fixes, App Mode | `js/h3_builder.js` |
-| card, node face | the summary on the builder node, drawn from what the editor saved. The manual also calls a panel of the editor a card (the Wiring card, the Look card) | `js/h3_builder.js::Card`, `web_src/builder.html::saveToNode` |
+| card, node face | the summary on the builder node, drawn from what the editor saved. The manual also calls a panel of the editor a card (the Wiring card, the Look card) | `js/h3_builder.js::paintFace`, `web_src/builder.html::saveToNode` |
 | state, `builder_state` | the JSON the editor saves into the builder node; it travels inside the workflow. The first name writes it and shows its keys, the second reads it | `web_src/builder.html::stateForSave`, `h3_ui.py::state_to_kwargs` |
 | wording 1 to 4 | versions of the prompt text, listed in the first name. A node keeps the one it was saved with until Save to node is pressed in its editor again | `h3_core.py::wording_of`, `h3_core.py::WORDING_MAX`, `web_src/builder.html::WORDING` |
 | options, config | `prompt_options.json`, built from the `core` pack; what a user changed in their own copy still wins | `h3_core.py::cfg` |
 | pack, category | an option pack is a folder under `options/`: `core` holds the built-in options, every other pack is an extra pack and only adds. A category is one list in a pack, named for where it goes (`fields.setting`) | `h3_packs.py::read_pack` |
-| look | a named table: lists for style, light, air, music and sound, and a setting for each chip. A saved state names its look, and the node draws the fields marked to vary from inside it unless that is switched off | `h3_core.py::look_of` |
+| look | a named table: lists for style, lighting, atmosphere, ambient sound and music (or no music), and a setting for each chip. A saved state names its look, and the node draws the fields marked to vary from inside it unless that is switched off | `h3_core.py::look_of` |
 | chip | camera mount, coverage, tempo: the editor's shortcuts, which fill ordinary fields. The node reads those fields and never the chip | `h3_ui.py::DROP` |
 | mode | several things. The four that get mixed up: H3's input mode (`t2va` to `ref2va`), ComfyUI's App Mode, `pick_mode` (random or step-through), and a ComfyUI node that is bypassed or muted | `h3_core.py::MODES` |
 | subject, person, slot | a cast slot (`subj1`, `subj2` ...) is not its number in the prompt: `<Subject N>` counts the slots in use, and `(S1)` goes by who speaks first | `h3_core.py::speaker_numbers` |
@@ -86,14 +86,14 @@ And the repository relies on these:
 2. One home per fact. Where `README.md` or `ROADMAP.md` already says it, link to it.
 3. Check: `python tests/test_map.py`, which CI runs with the other Python tests. It fails when a path or a cited name on
    the map is no longer there, when a link lands on a missing heading, when a generated file or a top-level folder is not
-   on the map, and when the pages outgrow one reading.
+   on the map, when the map counts the wordings wrongly, and when what one task reads outgrows one reading.
 
 ## Why the map is this small
 
 It follows the Interpretable Context Methodology (Van Clief and McDermott), in the System map form of the
 [icm-architect](https://github.com/RinDig/icm-architect) skill, at the smallest size that method allows: an entry file,
-this page and an index of effects. There is no note per noun, on purpose: the source files are few and are their own
-best description. Add one only when a section of the effects page no longer fits on one screen. Where this departs from
-the method: its check is a test that CI runs, not a file written beside the work; and the entry file holds three
-working rules besides its routes, because they must be seen by someone who reads nothing else. `CLAUDE.md` is one line
-that sends Claude Code to `AGENTS.md`, for the versions that do not read it by themselves; it never holds a second copy.
+this page and an index of effects. There is no note per noun, on purpose: the source files are few and describe
+themselves best. Add one only when a section of the effects page no longer fits on one screen. Two departures from the
+method: the check is a test that CI runs, and the entry file holds three working rules besides its routes, because they
+must be seen by someone who reads nothing else. `CLAUDE.md` is one line that sends Claude Code to `AGENTS.md`, for the
+versions that do not read it by themselves; it never holds a second copy.

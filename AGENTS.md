@@ -9,7 +9,7 @@ and the code tells you the rest.
 
 | Path | What it holds |
 |---|---|
-| `h3_core.py` | the classic node, and every sentence either node writes |
+| `h3_core.py` | the classic node, and every sentence of the prompt either node writes |
 | `h3_ui.py` | the builder node: reads the editor's saved state and runs the same build |
 | `h3_packs.py`, `h3_config.py` | reading the option packs; checks on the options file |
 | `__init__.py` | what ComfyUI loads: both nodes, the `js/` folder, the routes the editor reads |

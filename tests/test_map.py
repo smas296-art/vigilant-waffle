@@ -19,7 +19,8 @@ NAMES = "docs/map/CONTEXT.md"
 EFFECTS = "docs/map/effects.md"
 PAGES = (ENTRY, NAMES, EFFECTS)
 MAX_ENTRY_LINES = 60  # the entry file routes; anything more belongs on a page it points at
-MAX_CHARS = 28000  # the three pages read together: about 8,000 tokens at three and a half characters a token
+MAX_STEP_CHARS = 28000  # what one task reads: about 8,000 tokens at three and a half characters a token
+SECTIONS_A_TASK_READS = 3  # of the effects page: "often one, sometimes two or three"
 EXTENSIONS = (".py", ".md", ".json", ".html", ".js", ".yml", ".sh", ".toml")
 # in backticks and shaped like a path, but on a user's machine and not in this repository
 OUTSIDE = {"h3_prompt_builder_characters.json"}
@@ -168,9 +169,26 @@ def test_every_top_level_file_and_folder_is_on_the_map():
     assert not missing, f'{ENTRY}, "Where things live", does not name: {", ".join(missing)}'
 
 
-def test_the_map_can_be_read_in_one_go():
-    total = sum(len(read(page)) for page in PAGES)
-    assert total <= MAX_CHARS, f"the map is {total} characters (limit {MAX_CHARS}): it cites the code, it does not repeat it"
+def test_the_map_counts_the_wordings_the_code_has():
+    """The map says "wording 1 to N" in words, and N is h3_core.py's WORDING_MAX."""
+    m = re.search(r"^WORDING_MAX = (\d+)", read("h3_core.py"), re.M)
+    assert m, "h3_core.py no longer sets WORDING_MAX to a number at the start of a line"
+    said = [(page, n) for page in PAGES for n in re.findall(r"\bwordings? 1 to (\d+)", prose(page))]
+    assert said, 'the map no longer says "wording 1 to N" anywhere'
+    for page, n in said:
+        assert n == m.group(1), f'{page} says "wording 1 to {n}", and h3_core.py::WORDING_MAX is {m.group(1)}'
+
+
+def step_size():
+    """The characters one task reads: the entry file, the names page, the top of the effects page and its sections of that
+    page, taken as the largest ones."""
+    top, *sections = re.split(r"^## ", read(EFFECTS), flags=re.M)
+    return len(read(ENTRY)) + len(read(NAMES)) + len(top) + sum(sorted(map(len, sections), reverse=True)[:SECTIONS_A_TASK_READS])
+
+
+def test_what_one_task_reads_fits_in_one_go():
+    n = step_size()
+    assert n <= MAX_STEP_CHARS, f"one task reads {n} characters of the map (limit {MAX_STEP_CHARS}): it cites the code, it does not repeat it"
 
 
 def test_the_checks_notice_what_they_are_for():
