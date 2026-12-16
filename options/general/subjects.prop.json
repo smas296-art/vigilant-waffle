@@ -1,0 +1,42 @@
+{
+  "format": 2,
+  "category": "subjects.prop",
+  "groups": {
+    "human": [
+      {"id": "holding-a-phone", "text": "holding a phone", "tags": ["modern"]},
+      {"id": "holding-a-cup-of-coffee", "text": "holding a cup of coffee", "tags": ["food"]},
+      {"id": "holding-a-glass", "text": "holding a glass", "tags": ["food"]},
+      {"id": "holding-a-bottle", "text": "holding a bottle", "tags": ["food"]},
+      {"id": "holding-a-book", "text": "holding a book", "tags": ["books"]},
+      {"id": "holding-a-newspaper", "text": "holding a newspaper", "tags": ["paper"]},
+      {"id": "holding-a-letter", "text": "holding a letter", "tags": ["paper"]},
+      {"id": "holding-a-photograph", "text": "holding a photograph", "tags": ["memory"]},
+      {"id": "holding-a-bag", "text": "holding a bag", "tags": ["travel"]},
+      {"id": "holding-a-suitcase", "text": "holding a suitcase", "tags": ["travel"]},
+      {"id": "carrying-a-backpack", "text": "carrying a backpack", "tags": ["travel"]},
+      {"id": "holding-an-umbrella", "text": "holding an umbrella", "tags": ["rain"]},
+      {"id": "holding-flowers", "text": "holding flowers", "tags": ["romance"]},
+      {"id": "holding-a-gift", "text": "holding a gift", "tags": ["celebration"]},
+      {"id": "holding-keys", "text": "holding keys", "tags": ["home"]},
+      {"id": "holding-a-cigarette", "text": "holding a cigarette", "tags": ["smoke"]},
+      {"id": "holding-a-camera", "text": "holding a camera", "tags": ["photo"]},
+      {"id": "holding-a-pen", "text": "holding a pen", "tags": ["work"]},
+      {"id": "holding-a-notebook", "text": "holding a notebook", "tags": ["work"]},
+      {"id": "holding-a-laptop", "text": "holding a laptop", "tags": ["work"]},
+      {"id": "holding-a-gun", "text": "holding a gun", "tags": ["crime"]},
+      {"id": "holding-a-knife", "text": "holding a knife", "tags": ["crime"]},
+      {"id": "holding-a-flashlight", "text": "holding a flashlight", "tags": ["dark"]},
+      {"id": "holding-a-candle", "text": "holding a candle", "tags": ["warm"]},
+      {"id": "holding-a-guitar", "text": "holding a guitar", "tags": ["music"]},
+      {"id": "holding-a-ball", "text": "holding a ball", "tags": ["sport"]},
+      {"id": "holding-a-child-s-hand", "text": "holding a child's hand", "tags": ["family"]},
+      {"id": "carrying-a-box", "text": "carrying a box", "tags": ["work"]}
+    ],
+    "animal": [
+      {"id": "holding-a-ball-in-its-mouth", "text": "holding a ball in its mouth", "tags": ["play"]}
+    ],
+    "creature/robot": [
+      {"id": "holding-a-light", "text": "holding a light", "tags": ["light"]}
+    ]
+  }
+}

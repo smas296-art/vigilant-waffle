@@ -23,7 +23,9 @@ P = core.packs_mod
 INDEX = P.index()
 SEP = core.SEP
 LIB = core.cfg_for(["library"])
-N_SETTING = len(LIB["fields"]["setting"]) + 1  # manual plain backdrop
+GEN = core.cfg_for(["general"])  # what a new node draws from
+N_SETTING = len(GEN["fields"]["setting"]) + 1  # manual plain backdrop
+WITH_LIB = {"v": 1, "vals": {}, "packs": ["library"]}  # a node with only the niche library on
 
 
 def node(state, seed=0, pick=0):
@@ -68,26 +70,26 @@ def open_picker(fr, id):
 def test_a_new_node_opens_without_fetching_a_list(page, base):
     fr = open_packs(page, base, {})
     assert page.evaluate("catReqs") == []
-    assert fr.evaluate("[...packsOn]") == ["library"]  # a new node has the library on
+    assert fr.evaluate("[...packsOn]") == ["general"]  # a new node has the general pack on, the library off
     assert fr.evaluate("$('s1_setting').options.length") == 2 + len(core.cfg()["fields"]["setting"])  # picture, plain backdrop and core
     st_ = saved(page, fr)
-    assert st_["packs"] == ["library"]
+    assert st_["packs"] == ["general"]
 
 
 def test_opening_a_field_fetches_its_list_only(page, base):
     fr = open_packs(page, base, {})
     open_picker(fr, "s1_setting")
-    assert page.evaluate("catReqs") == ["library/fields.setting"]
+    assert page.evaluate("catReqs") == ["general/fields.setting"]
     assert fr.evaluate("PKR.os.length") == N_SETTING
     assert fr.evaluate("$('s1_setting')._lazy")
     assert fr.evaluate("$('s1_setting').options.length") <= 3  # the list stays in memory, not in the page
     assert fr.evaluate("$('s2_setting')._lazy")  # every field of the same list has it now
     open_picker(fr, "s1_lighting")
-    assert page.evaluate("catReqs") == ["library/fields.setting", "library/fields.lighting"]
+    assert page.evaluate("catReqs") == ["general/fields.setting", "general/fields.lighting"]
 
 
 def test_cached_picker_reopens_and_accepts_a_selection(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     fr.click("#tabs [data-t=shots]")
     fr.click("#s1_setting")
     fr.wait_for_function("PKR && PKR.os && PKR.os.length")
@@ -101,7 +103,7 @@ def test_cached_picker_reopens_and_accepts_a_selection(page, base):
 
 
 def test_search_runs_in_the_worker_and_picks(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     assert fr.evaluate("SW!==null")
     open_picker(fr, "s1_setting")
     fr.fill("#pickQ", "space st")
@@ -115,7 +117,7 @@ def test_search_runs_in_the_worker_and_picks(page, base):
 
 
 def test_search_finds_tags_and_ranks_starts_first(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     open_picker(fr, "s1_lighting")
     fr.fill("#pickQ", "neon")
     fr.wait_for_function("PKR.hits&&PKR.q==='neon'")
@@ -131,7 +133,7 @@ def test_search_finds_tags_and_ranks_starts_first(page, base):
 
 
 def test_keyboard_opens_moves_and_closes(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     fr.evaluate("setTab('shots')")
     fr.focus("#s1_weather")
     page.keyboard.press("h")  # typing on the field opens the picker with what was typed
@@ -150,7 +152,7 @@ def test_keyboard_opens_moves_and_closes(page, base):
 
 
 def test_only_rows_on_screen_are_drawn(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     open_picker(fr, "s1_subj1_action")
     total = fr.evaluate("PKR.view.length")
     drawn = fr.evaluate("document.querySelectorAll('#pickL .pr').length")
@@ -166,7 +168,7 @@ def test_only_rows_on_screen_are_drawn(page, base):
 
 
 def test_cast_chips_offer_more_and_keep_types(page, base):
-    fr = open_packs(page, base, {})
+    fr = open_packs(page, base, WITH_LIB)
     fr.evaluate("addPerson()")
     j = fr.evaluate("ui.person")
     chips = fr.evaluate(f"[...$('ch_subj{j}_identity').querySelectorAll('button')].map(b=>b.textContent)")
@@ -262,14 +264,34 @@ def test_stepping_through_matches_the_node_word_for_word(page, base):
     assert seen & lib_only, seen  # the preview draws from the library too
 
 
+def test_general_and_library_together_match_the_node(page, base):
+    """A new node (the general pack) with the library turned on too: the preview and the node's random picks agree."""
+    s = st({"subj1_identity": "human" + SEP + "woman", "s1_setting": "in a cozy cafe", "s1_subj1_here": True},
+           vary=["s1_setting", "s1_lighting", "s1_weather", "s1_time_of_day", "subj1_attire", "subj1_age", "s1_subj1_action",
+                 "snd_ambient", "mus_instrumentation", "s1_composition"], packs=["general", "library"])
+    fr = open_packs(page, base, s)
+    n = int(fr.evaluate("comboSpace().total.toString()"))
+    for i in sorted({0, 1, 99, n - 1, n // 2, (n * 5) // 7}):
+        plain = fr.evaluate("i=>{comboSpace().decode(BigInt(i));return composePlaced().plain}", str(i))
+        assert plain == node(s, i, 1)[0], i
+        fr.evaluate("st=>{restoring=true;setState({ui:st.ui,vals:st.vals,locks:st.vary,own:st.own},true);restoring=false}", s)
+    gen_only = set(GEN["fields"]["setting"]) - set(core.cfg()["fields"]["setting"])
+    seen = set()
+    for _ in range(25):
+        plain, drawn = fr.evaluate("(()=>{shuffleCore();const r=composePlaced();return[r.plain,stateForSave()]})()")
+        assert plain == node(dict(drawn, vary=[]))[0], drawn["vals"]
+        seen.add(drawn["vals"]["s1_setting"])
+    assert seen & gen_only, seen
+
+
 def test_marking_a_field_fetches_its_list_first(page, base):
     fr = open_packs(page, base, {})
     fr.evaluate("toggleLock('s1_atmosphere')")
     fr.wait_for_function("locks.has('s1_atmosphere')")
-    assert page.evaluate("catReqs") == ["library/fields.atmosphere"]
+    assert page.evaluate("catReqs") == ["general/fields.atmosphere"]
     s = saved(page, fr)
-    assert int(fr.evaluate("comboSpace().total.toString()")) == len(LIB["fields"]["atmosphere"])
-    assert node(s, 0, 1)[3].splitlines()[0].endswith(f"of {len(LIB['fields']['atmosphere'])}")
+    assert int(fr.evaluate("comboSpace().total.toString()")) == len(GEN["fields"]["atmosphere"])
+    assert node(s, 0, 1)[3].splitlines()[0].endswith(f"of {len(GEN['fields']['atmosphere'])}")
 
 
 def test_preview_and_queued_prompt_agree_with_library_values(page, base):
@@ -305,17 +327,20 @@ def test_a_list_that_cannot_be_fetched_leaves_the_built_in_options(page, base):
 def test_standalone_fetches_from_docs_options(page, base):
     page.goto(base + "/docs/index.html")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
-    assert page.evaluate("[...packsOn]") == ["library"]
+    assert page.evaluate("[...packsOn]") == ["general"]
     open_picker(page, "s1_style")
-    assert page.evaluate("PKR.os.length") == len(LIB["fields"]["style"])
+    assert page.evaluate("PKR.os.length") == len(GEN["fields"]["style"])
     page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("[...packsOn]") == []
+    page.goto(base + "/docs/index.html?packs=library,general")  # the library is off for a new node, but asked for here
+    page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
+    assert page.evaluate("[...packsOn]") == ["general", "library"]
 
 
 def test_everything_loaded_stays_light(page, base):
-    """With every list of the library in, the page holds a few hundred options, not every list times every field."""
-    fr = open_packs(page, base, {})
+    """With every list of both packs in, the page holds a few hundred options, not every list times every field."""
+    fr = open_packs(page, base, {"v": 1, "vals": {}, "packs": ["general", "library"]})
     fr.evaluate("needCats(allCats())")
     fr.wait_for_function("allCats().every(c=>!catPending(c))")
     in_memory = fr.evaluate("[...document.querySelectorAll('#panels select')].reduce((a,s)=>a+(s._L?s._L.length:0),0)")

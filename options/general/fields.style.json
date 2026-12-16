@@ -1,0 +1,30 @@
+{
+  "format": 2,
+  "category": "fields.style",
+  "options": [
+    {"id": "realistic", "text": "realistic", "tags": ["live-action"]},
+    {"id": "naturalistic", "text": "naturalistic", "tags": ["live-action"]},
+    {"id": "cinematic", "text": "cinematic", "tags": ["live-action"]},
+    {"id": "indie-film-look", "text": "indie film look", "tags": ["live-action"]},
+    {"id": "arthouse-film-look", "text": "arthouse film look", "tags": ["live-action"]},
+    {"id": "handheld-documentary-look", "text": "handheld documentary look", "tags": ["documentary"]},
+    {"id": "television-drama-look", "text": "television drama look", "tags": ["live-action"]},
+    {"id": "music-video-look", "text": "music-video look", "tags": ["modern"]},
+    {"id": "commercial-look", "text": "commercial look", "tags": ["modern"]},
+    {"id": "vintage-film-look", "text": "vintage film look", "tags": ["film", "retro"]},
+    {"id": "16mm-film-look", "text": "16mm film look", "tags": ["film"]},
+    {"id": "black-and-white", "text": "black and white", "tags": ["mono"]},
+    {"id": "film-noir", "text": "film noir", "tags": ["mono", "crime"]},
+    {"id": "horror-film-look", "text": "horror film look", "tags": ["horror"]},
+    {"id": "sci-fi-film-look", "text": "sci-fi film look", "tags": ["sci-fi"]},
+    {"id": "fantasy-film-look", "text": "fantasy film look", "tags": ["fantasy"]},
+    {"id": "romantic-comedy-look", "text": "romantic comedy look", "tags": ["romance"]},
+    {"id": "western-film-look", "text": "western film look", "tags": ["western"]},
+    {"id": "period-drama-look", "text": "period drama look", "tags": ["historic"]},
+    {"id": "2d-animation", "text": "2D animation", "tags": ["animation"]},
+    {"id": "cartoon", "text": "cartoon", "tags": ["animation"]},
+    {"id": "claymation", "text": "claymation", "tags": ["animation"]},
+    {"id": "watercolor-illustration", "text": "watercolor illustration", "tags": ["art"]},
+    {"id": "painterly", "text": "painterly", "tags": ["art"]}
+  ]
+}

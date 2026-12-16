@@ -1,0 +1,22 @@
+{
+  "format": 2,
+  "category": "fields.composition",
+  "options": [
+    {"id": "extreme-wide-shot", "text": "extreme wide shot", "tags": ["wide"]},
+    {"id": "wide-shot", "text": "wide shot", "tags": ["wide"]},
+    {"id": "full-shot", "text": "full shot", "tags": ["body"]},
+    {"id": "medium-wide-shot", "text": "medium wide shot", "tags": ["body"]},
+    {"id": "medium-close-up", "text": "medium close-up", "tags": ["face"]},
+    {"id": "two-shot", "text": "two-shot", "tags": ["two"]},
+    {"id": "group-shot", "text": "group shot", "tags": ["group"]},
+    {"id": "point-of-view-shot", "text": "point-of-view shot", "tags": ["pov"]},
+    {"id": "over-the-shoulder-close-up", "text": "over-the-shoulder close-up", "tags": ["face"]},
+    {"id": "eye-level-shot", "text": "eye-level shot", "tags": ["neutral"]},
+    {"id": "dutch-angle-shot", "text": "Dutch angle shot", "tags": ["tilt"]},
+    {"id": "top-down-shot", "text": "top-down shot", "tags": ["top"]},
+    {"id": "profile-shot", "text": "profile shot", "tags": ["side"]},
+    {"id": "insert-shot", "text": "insert shot", "tags": ["detail"]},
+    {"id": "cutaway-shot", "text": "cutaway shot", "tags": ["detail"]},
+    {"id": "establishing-shot", "text": "establishing shot", "tags": ["wide"]}
+  ]
+}

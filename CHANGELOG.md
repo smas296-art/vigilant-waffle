@@ -6,6 +6,17 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Added
+- The **general** option pack: 835 everyday options across every list (places, times, weather, light, framings, camera,
+  styles, people, clothes, actions, sounds, music, voices, the cast's details), on for every new builder node.
+- `"default": false` in a pack's `pack.json` keeps it off for new nodes.
+
+### Changed
+- The **library** pack is now "niche extras" and is off for a new node. A node saved with it on keeps it on.
+- The library's ages "in their forties" and "in their fifties" read "forty-something" and "fifty-something", so they
+  fit before a noun ("A forty-something woman" instead of "A in their forties woman"). A saved node with the old words is
+  read with the new ones, and its random picks are the same options as before.
+
 ## [0.9.0] - 2026-12-16
 
 The first numbered version. It is everything on `main` up to this date; earlier work was not versioned. It stays below 1.0.0

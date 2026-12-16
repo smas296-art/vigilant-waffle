@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "category": "cast.extras",
+  "options": [
+    {"id": "a-few-people", "text": "a few people", "tags": ["few"]},
+    {"id": "a-crowd", "text": "a crowd", "tags": ["many"]},
+    {"id": "some-customers", "text": "some customers", "tags": ["shop"]},
+    {"id": "some-guests", "text": "some guests", "tags": ["celebration"]},
+    {"id": "some-students", "text": "some students", "tags": ["school"]},
+    {"id": "some-workers", "text": "some workers", "tags": ["work"]}
+  ]
+}

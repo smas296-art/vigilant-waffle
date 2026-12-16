@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "category": "cast.palette",
+  "options": [
+    {"id": "neutral-colours", "text": "neutral colours", "tags": ["neutral"]},
+    {"id": "warm-colours", "text": "warm colours", "tags": ["warm"]},
+    {"id": "cool-colours", "text": "cool colours", "tags": ["cool"]},
+    {"id": "red", "text": "red", "tags": ["colour"]},
+    {"id": "blue", "text": "blue", "tags": ["colour"]},
+    {"id": "green", "text": "green", "tags": ["colour"]},
+    {"id": "yellow", "text": "yellow", "tags": ["colour"]},
+    {"id": "white", "text": "white", "tags": ["bright"]},
+    {"id": "black", "text": "black", "tags": ["dark"]},
+    {"id": "grey", "text": "grey", "tags": ["neutral"]}
+  ]
+}

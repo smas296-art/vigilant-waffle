@@ -940,11 +940,11 @@ const packsFor=c=>c?packList().filter(p=>has(p.categories,c)):[];
 const catReady=c=>packsFor(c).every(p=>isObj(CATS[catKey(p.id,c)]));
 const catPending=c=>packsFor(c).some(p=>!has(CATS,catKey(p.id,c))||CATS[catKey(p.id,c)] instanceof Promise);
 const catMore=c=>packsFor(c).reduce((a,p)=>a+(+p.categories[c]||0),0);
-/* Which packs a node draws from: what its state says; else, for a new node, every extra pack; else (a node saved before packs,
+/* Which packs a node draws from: what its state says; else, for a new node, every extra pack that is on by default; else (a node saved before packs,
    whose seeds must keep drawing what they drew) none. */
 function setPacks(index,state){PACKS=cleanIndex(index);const sp=isObj(state)&&Array.isArray(state.packs)?state.packs.filter(x=>typeof x==="string"):null;
   STATE_PACKS=sp;const ids=PACKS?PACKS.packs.map(p=>p.id):[];
-  packsOn=new Set(sp?sp.filter(x=>ids.includes(x)):!cleanState(state)?ids:[])}
+  packsOn=new Set(sp?sp.filter(x=>ids.includes(x)):!cleanState(state)?(PACKS?PACKS.packs:[]).filter(p=>p.default!==false).map(p=>p.id):[])}  // a new node: the packs that are on by default
 const savedPacks=()=>PACKS?[...new Set(packList().map(p=>p.id).concat((STATE_PACKS||[]).filter(x=>!PACKS.packs.some(p=>p.id===x))))]:STATE_PACKS;
 /* h3_packs._append: the words a list does not have yet, at its end; a weight other than 1 turns the list into {words: weight} */
 function appendOpts(t,rows){const W=w=>typeof w==="number"?w:1;
@@ -3121,8 +3121,8 @@ if(EMBED){
     else if(m.type==="h3pb:requestClose")requestClose()});
   toHost({type:"h3pb:ready"});
 }else{setPacks(PACK_INDEX,null);
-  /* ?packs=library,... turns on just those packs; ?packs= alone, none (the page then has the options file only) */
-  const qp=new URLSearchParams(location.search);if(qp.has("packs")){const want=qp.get("packs").split(",");packsOn=new Set([...packsOn].filter(id=>want.includes(id)))}
+  /* ?packs=general,library turns on just those packs (one that is off for a new node too); ?packs= alone, none (the page then has the options file only) */
+  const qp=new URLSearchParams(location.search);if(qp.has("packs")){const want=qp.get("packs").split(",");packsOn=new Set((PACKS?PACKS.packs:[]).map(p=>p.id).filter(id=>want.includes(id)))}
   start(null);loadChars()}
 </script>
 </body>

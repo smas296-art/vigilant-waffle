@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "category": "subjects.appearance",
+  "groups": {
+    "human": [
+      {"id": "young-looking", "text": "young-looking", "tags": ["age"]},
+      {"id": "old-looking", "text": "old-looking", "tags": ["age"]},
+      {"id": "short", "text": "short", "tags": ["body"]},
+      {"id": "slim", "text": "slim", "tags": ["body"]},
+      {"id": "thin", "text": "thin", "tags": ["body"]},
+      {"id": "heavyset", "text": "heavyset", "tags": ["body"]},
+      {"id": "strong", "text": "strong", "tags": ["body"]},
+      {"id": "beautiful", "text": "beautiful", "tags": ["face"]},
+      {"id": "handsome", "text": "handsome", "tags": ["face"]},
+      {"id": "plain-looking", "text": "plain-looking", "tags": ["face"]},
+      {"id": "pale", "text": "pale", "tags": ["face"]},
+      {"id": "tanned", "text": "tanned", "tags": ["face"]},
+      {"id": "tired", "text": "tired", "tags": ["face"]},
+      {"id": "well-dressed", "text": "well-dressed", "tags": ["style"]},
+      {"id": "messy", "text": "messy", "tags": ["style"]},
+      {"id": "neat", "text": "neat", "tags": ["style"]}
+    ],
+    "animal": [
+      {"id": "small", "text": "small", "tags": ["size"]},
+      {"id": "large", "text": "large", "tags": ["size"]},
+      {"id": "animal-young", "text": "young", "tags": ["age"]},
+      {"id": "old", "text": "old", "tags": ["age"]},
+      {"id": "wet", "text": "wet", "tags": ["water"]},
+      {"id": "dirty", "text": "dirty", "tags": ["dirty"]}
+    ],
+    "creature/robot": [
+      {"id": "creature-robot-small", "text": "small", "tags": ["size"]},
+      {"id": "huge", "text": "huge", "tags": ["size"]},
+      {"id": "creature-robot-old", "text": "old", "tags": ["age"]},
+      {"id": "shiny", "text": "shiny", "tags": ["look"]}
+    ],
+    "object/vehicle": [
+      {"id": "object-vehicle-old", "text": "old", "tags": ["age"]},
+      {"id": "new", "text": "new", "tags": ["age"]},
+      {"id": "broken", "text": "broken", "tags": ["state"]},
+      {"id": "red", "text": "red", "tags": ["colour"]},
+      {"id": "black", "text": "black", "tags": ["colour"]},
+      {"id": "white", "text": "white", "tags": ["colour"]}
+    ]
+  }
+}

@@ -127,19 +127,19 @@ def test_option_packs_reach_the_editor_through_the_extension(page, base):
     load(page, base)
     page.evaluate("window.__packs=true; window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
     fr = builder_frame(page)
-    assert fr.evaluate("[...packsOn]") == ["library"]
+    assert fr.evaluate("[...packsOn]") == ["general"]
     assert not any(c.startswith("/h3pb/pack/") for c in page.evaluate("__api.calls"))  # nothing fetched to open
     fr.evaluate("setTab('shots');$('s1_setting').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))")
     fr.wait_for_function("PKR&&PKR.os&&PKR.os.length>100")
-    assert "/h3pb/pack/library/fields.setting" in page.evaluate("__api.calls")
-    fr.fill("#pickQ", "lighthouse")
-    fr.wait_for_function("PKR.q==='lighthouse'&&PKR.hits&&PKR.hits.length")
+    assert "/h3pb/pack/general/fields.setting" in page.evaluate("__api.calls")
+    fr.fill("#pickQ", "laundromat")
+    fr.wait_for_function("PKR.q==='laundromat'&&PKR.hits&&PKR.hits.length")
     fr.press("#pickQ", "Enter")
     fr.click("#bSave")
     page.wait_for_function("!document.getElementById('h3pb-overlay')")
     st = json.loads(page.evaluate("n.widget('builder_state').value"))
-    assert st["vals"]["s1_setting"] == "in a lighthouse" and st["packs"] == ["library"], st
-    assert "in a lighthouse" in UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
+    assert st["vals"]["s1_setting"] == "in a laundromat" and st["packs"] == ["general"], st
+    assert "in a laundromat" in UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
 
 
 def test_an_older_server_without_packs_still_opens(page, base):

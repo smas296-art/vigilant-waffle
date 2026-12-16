@@ -82,6 +82,53 @@ def test_build_and_check_tools_agree_with_the_repo():
         assert check_packs.main() == 0, out.getvalue()
 
 
+# ---------- the general pack: the everyday base a new node starts with ----------
+def test_general_is_on_for_new_nodes_and_the_library_is_not():
+    packs = {p["id"]: p for p in P.index()["packs"]}
+    assert packs["general"]["default"] is True and packs["library"]["default"] is False
+    assert packs["general"]["count"] >= 700, packs["general"]["count"]
+    assert not P.state()["extras"]["general"]["base"]
+    assert [p["id"] for p in P.index()["packs"]] == ["general", "library"]  # general comes first in the list
+
+
+def test_general_covers_every_list_of_the_core():
+    gen = P.state()["extras"]["general"]["categories"]
+    for name in ("fields.setting", "fields.time_of_day", "fields.weather", "fields.lighting", "fields.atmosphere", "fields.composition",
+                 "fields.style", "subjects.identity", "subjects.action", "subjects.attire", "cast.age", "cast.mood",
+                 "soundscape.ambient", "music.instrumentation", "voices"):
+        assert name in gen, name
+
+
+def test_general_words_fit_their_sentences():
+    gen = P.state()["extras"]["general"]["categories"]
+    starts = {"fields.setting": ("in ", "on ", "at ", "by ", "downtown", "underwater"),
+              "fields.time_of_day": ("at ", "in ", "early ", "late ", "before "), "fields.weather": ("in ", "on ", "under ", "after "),
+              "fields.atmosphere": ("with ",), "fields.lighting": ("with ", "under ", "lit "), "subjects.prop": ("holding ", "carrying "),
+              "subjects.attire": ("in ", "with ", "covered ")}
+    for name, pre in starts.items():
+        for _, opts in check_packs.lists(gen[name]):
+            for o in opts:
+                assert o["text"].startswith(pre), (name, o["text"])
+    for _, opts in check_packs.lists(gen["cast.age"]):  # "A forty-something man": an adjective, never "in their forties"
+        for o in opts:
+            assert " their " not in o["text"], o["text"]
+
+
+def test_general_only_adds_after_the_built_in_options_and_repeats_none():
+    base, gen = core.cfg(), core.cfg_for(["general"])
+    for f, lst in gen["fields"].items():
+        assert lst[:len(base["fields"][f])] == base["fields"][f], f
+        assert len(lst) == len(set(lst)), f
+    assert gen["max_shots"] == base["max_shots"] and gen.get("templates") == base.get("templates")
+
+
+def test_old_library_ages_still_read_as_saved():
+    """The library said "in their forties"; it now says "forty-something", and a saved node is read with the new words."""
+    lib = core.cfg_for(["library"])
+    assert P.resolve_alias("subj1_age", "in their forties", lib) == "forty-something"
+    assert P.resolve_alias("subj1_age", "in their fifties", lib) == "fifty-something"
+
+
 # ---------- the library ----------
 def test_library_is_an_extra_pack_of_several_hundred_options():
     idx = P.index()

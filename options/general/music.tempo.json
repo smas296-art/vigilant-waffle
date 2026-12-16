@@ -1,0 +1,8 @@
+{
+  "format": 2,
+  "category": "music.tempo",
+  "options": [
+    {"id": "very-slow-tempo", "text": "very slow tempo", "tags": ["calm"]},
+    {"id": "fast-paced-tempo", "text": "fast-paced tempo", "tags": ["energy"]}
+  ]
+}
