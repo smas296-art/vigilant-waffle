@@ -114,6 +114,18 @@ def test_reserved_keys_and_bad_vary_are_ignored():
     assert noisy[:6] == base[:6]
 
 
+def test_cleared_subject_stays_off_even_if_marked_to_vary():
+    """Audit finding 2: Clear emptied a subject but left its vary marks, and the node drew a new one
+    ("A steam train is present in the scene.") while the editor showed nobody there."""
+    marks = ["subj2_identity", "subj2_appearance", "subj2_attire", "subj2_state", "subj2_prop", "s1_subj2_action"]
+    cleared = st({"subj1_identity": WOMAN, "subj2_identity": ""}, vary=marks)
+    plain = run(st({"subj1_identity": WOMAN, "subj2_identity": ""}))
+    for pick in core.PICK_MODES:
+        for seed in range(12):
+            out = run(cleared, seed=seed, pick_mode=pick)
+            assert out[0] == plain[0], (pick, seed, out[0])
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

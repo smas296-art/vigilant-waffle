@@ -295,13 +295,91 @@ def test_old_state_gets_new_defaults(page, base):
         ["(none)", "(none)", "(auto)"]
     assert UI().run(json.dumps(REF), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
 
+def node_parts():
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    return core, importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+
+
+def error_of(fn):
+    try:
+        fn()
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def test_clear_drops_the_subjects_vary_marks(page, base):
+    """Audit finding 2: Clear left the subject's vary marks behind, so the node drew a subject the editor showed empty."""
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
+          "vals": {"subj2_identity": "human \u00b7 woman", "s1_subj2_here": True, "s1_weather": "in thick fog"},
+          "vary": ["subj2_identity", "subj2_appearance", "s1_subj2_action", "s1_weather"]}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    frame.locator("#sc2 button[title='Clear this subject']").click()
+    assert sorted(fr.evaluate("getState().locks")) == ["s1_weather"], fr.evaluate("getState().locks")
+    assert fr.evaluate("[...document.querySelectorAll('#sc2 .f.locked')].length") == 0
+
+
+def test_soundscape_note_counts_typed_sentences(page, base):
+    """Audit finding 3: the editor and the node count the sentences typed in the extra box, and say the same thing."""
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+          "vals": {"snd_ambient": "steady rain", "exsnd": "A dog barks. A car passes! Rain falls? Wind howls."}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    out = UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])
+    note = "overall_soundscape has 5 sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound."
+    assert note in out[6], out[6]
+    assert note in frame.locator("#warns").inner_text(), frame.locator("#warns").inner_text()
+    fr.evaluate("$('exsnd').value='A dog barks. A car passes.';render()")
+    assert "overall_soundscape has" not in frame.locator("#warns").inner_text()
+
+
+def test_weight_zero_is_never_drawn(page, base):
+    """Audit finding 4: with every option at weight 0, Shuffle still picked one. Now it leaves the field alone,
+    and the editor shows the message the node stops with."""
+    import copy
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
+          "vals": {"s1_lighting": ""}, "vary": ["s1_lighting"]}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("[...$('s1_lighting').options].forEach(o=>o.dataset.w='0');render()")
+    for _ in range(12):
+        fr.evaluate("shuffleCore()")
+        assert fr.evaluate("$('s1_lighting').value") == ""
+    c = copy.deepcopy(core.cfg())
+    c["fields"]["lighting"] = {k: 0 for k, _ in core.pairs_of(c["fields"]["lighting"])}
+    msg = error_of(lambda: core.H3PromptBuilder.resolve({"s1_lighting": core.RANDOM}, c, seed=0, step=False))
+    assert msg and msg in frame.locator("#warns").inner_text(), (msg, frame.locator("#warns").inner_text())
+    fr.evaluate("[...$('s1_lighting').options].forEach((o,i)=>o.dataset.w=i===2?'1':'0')")
+    want = fr.evaluate("$('s1_lighting').options[2].value")
+    for _ in range(6):
+        fr.evaluate("shuffleCore()")
+        assert fr.evaluate("$('s1_lighting').value") == want
+
+
+def test_identity_with_no_options_of_its_type_is_explained(page, base):
+    """Audit finding 1: varying an identity whose fixed look belongs to a type with no identities stops the node;
+    the editor shows the same message instead of quietly keeping the old identity."""
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": ["subj1_identity"],
+          "vals": {"subj1_identity": "human \u00b7 woman", "subj1_appearance": "ghost \u00b7 translucent"}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("$('subj1_appearance').append(new Option('translucent','ghost \u00b7 translucent'));"
+                "$('subj1_appearance').value='ghost \u00b7 translucent';render()")
+    msg = error_of(lambda: UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0]))
+    assert msg and "Subject 1" in msg and "ghost" in msg, msg
+    assert msg in frame.locator("#warns").inner_text(), (msg, frame.locator("#warns").inner_text())
+
 
 if __name__ == "__main__":
-    n, errors = 0, []
+    n, errors, only = 0, [], sys.argv[1:]  # optional test names, to run just those
     with serve() as base, sync_playwright() as p:
         browser = p.chromium.launch()
         for name, fn in list(globals().items()):
-            if name.startswith("test_") and callable(fn):
+            if name.startswith("test_") and callable(fn) and (not only or name in only):
                 page = browser.new_page(viewport={"width": 1340, "height": 920})
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 fn(page, base)

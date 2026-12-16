@@ -140,6 +140,31 @@ def gap_notes(kw):
     return out
 
 
+def field_label(k):
+    """A field id as the editor names it (fieldLabel in builder.html): s2_lighting -> "Shot 2 lighting",
+    subj1_appearance -> "Subject 1 appearance", snd_ambient -> "soundscape ambient"."""
+    m = re.match(r"^s(\d+)_(?:subj(\d+)_)?(.+)$", k)
+    if m:
+        return f"Shot {m.group(1)} " + (f"Subject {m.group(2)} " if m.group(2) else "") + m.group(3).replace("_", " ")
+    m = re.match(r"^subj(\d+)_(.+)$", k)
+    if m:
+        return f"Subject {m.group(1)} " + m.group(2).replace("_", " ")
+    for pre, name in (("snd_", "soundscape "), ("mus_", "music ")):
+        if k.startswith(pre):
+            return name + k[len(pre):].replace("_", " ")
+    return k.replace("_", " ")
+
+
+SENTENCE_END = re.compile(r"[.!?]+[ \t\r\n]+")
+
+
+def sentence_count(text):
+    """Sentences in typed text, the same way the editor counts them: a run of . ! or ? followed by a space or a line
+    break ends one, and whatever is left after the last one is one more."""
+    text = text.strip(" \t\r\n")
+    return len([x for x in SENTENCE_END.split(text) if x.strip(" \t\r\n")]) if text else 0
+
+
 def snap32(x):
     return max(32, int(x / 32.0 + 0.5) * 32)  # round half up, same as the browser page
 
@@ -303,16 +328,20 @@ class H3PromptBuilder:
         rng = random.Random(seed)
         shot_count = shot_count or c["max_shots"]
 
-        def live(pairs):  # weight 0 means "never": leave it out of step-through too
+        def live(pairs, what):  # weight 0 means "never": leave it out of step-through too
             alive = [p for p in pairs if p[1] > 0]
-            return alive or pairs
+            if pairs and not alive:
+                raise ValueError(f"Every option for {what} has weight 0 in prompt_options.json, so a run can't pick one. "
+                                 f"Give one option a weight above 0, or stop varying {what}.")
+            return alive
 
-        def wpick(pairs):
+        def wpick(pairs, what):
             pairs = [p for p in pairs if p[0] != RANDOM]
             if not pairs:
                 return ""
+            live(pairs, what)  # never draw an option of weight 0, even when it is the only kind left
             vals, ws = zip(*pairs)
-            return rng.choices(vals, weights=ws)[0] if sum(ws) > 0 else rng.choice(vals)
+            return rng.choices(vals, weights=ws)[0]
 
         dims = []  # (count, apply(index)) for step mode
 
@@ -325,7 +354,14 @@ class H3PromptBuilder:
                 fixed = [kw.get(f"subj{j}_{a}", "") for a in SUBJ_ATTRS]
                 fixed = [x for x in fixed if x and x != RANDOM and SEP in x]
                 grp = fixed[0].split(SEP)[0] if (fixed and not everything) else ""
-                id_pairs = live([p for p in flat_pairs(S["identity"], blank=False) if not grp or p[0].startswith(grp + SEP)])
+                id_pairs = live([p for p in flat_pairs(S["identity"], blank=False) if not grp or p[0].startswith(grp + SEP)],
+                                f"Subject {j} identity")
+                if not id_pairs:
+                    kind = f"{grp} identities" if grp else "identities"
+                    raise ValueError(f"Subject {j} is set to vary its identity"
+                                     + (f" among {grp} options" if grp else "")
+                                     + f", but prompt_options.json has no {kind}. Pick an identity for Subject {j}, "
+                                     + (f"or add {grp} identities to the options file." if grp else "or add identities to the options file."))
                 varied.append(ik)
             else:
                 id_pairs = [(cur, 1.0)]
@@ -337,15 +373,16 @@ class H3PromptBuilder:
                     return [("", 1.0)]  # unused subject stays off
                 if attr_var[a]:
                     t = ident.split(SEP)[0] if SEP in ident else ""
-                    return live([p for p in flat_pairs(S.get(a, {})) if not p[0] or not t or p[0].startswith(t + SEP)])
+                    return live([p for p in flat_pairs(S.get(a, {})) if not p[0] or not t or p[0].startswith(t + SEP)],
+                                f"Subject {j} {a}")
                 return [(kw.get(k, ""), 1.0)]
 
             if not step:
-                ident = wpick(id_pairs) if id_var else cur
+                ident = wpick(id_pairs, f"Subject {j} identity") if id_var else cur
                 kw[ik] = ident
                 for a in SUBJ_ATTRS:
                     if attr_var[a] or not ident:
-                        kw[f"subj{j}_{a}"] = wpick(attr_pairs(ident, a))
+                        kw[f"subj{j}_{a}"] = wpick(attr_pairs(ident, a), f"Subject {j} {a}")
             else:
                 per_id = [(ident, [attr_pairs(ident, a) for a in SUBJ_ATTRS]) for ident, _ in id_pairs]
                 counts = []
@@ -380,10 +417,11 @@ class H3PromptBuilder:
         for k, pairs in order:
             if k in kw and (kw[k] == RANDOM or everything):
                 varied.append(k)
+                what = field_label(k)
                 if not step:
-                    kw[k] = wpick(pairs)
+                    kw[k] = wpick(pairs, what)
                 else:
-                    pairs = live(pairs)
+                    pairs = live(pairs, what)
 
                     def apply(idx, k=k, pairs=pairs):
                         kw[k] = pairs[idx][0]
@@ -643,6 +681,10 @@ class H3PromptBuilder:
                 sentences.append(ex)
             if len(sentences) > 4:
                 raise ValueError("overall_soundscape allows at most 4 sentences")
+            said = len(sentences) - (1 if ex else 0) + sentence_count(ex)
+            if said > 4:  # the extra box can hold several sentences on its own
+                notes.append((True, f"overall_soundscape has {said} sentences; H3 takes at most 4. "
+                                    "Shorten the extra sentence or clear a sound."))
             snd = " ".join(sentences) or "N/A"
         if kw.get("no_music"):
             mus = "N/A"

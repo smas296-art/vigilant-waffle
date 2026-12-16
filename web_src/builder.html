@@ -479,7 +479,7 @@ function build(){
         sel(`subj${j}_position`,POSITIONS,"position"),sel(`subj${j}_voice`,cfg.voices||["(none)"],"voice (first spoken line)")),
       h("div",{class:"sec"},"Source · image modes and Full reference"),
       h("div",{class:"grid",id:"refrow"+j},sel(`subj${j}_source`,SRC,"source"),sel(`subj${j}_retention`,RET,"retention")));
-    const clr=h("button",{type:"button",class:"mini",title:"Clear this subject",onclick:()=>{["identity","appearance","attire","state","prop"].forEach(a=>$(`subj${j}_${a}`).value="");filterSubj(j);render();toast(`Subject ${j} cleared`)}},svg("trash"));
+    const clr=h("button",{type:"button",class:"mini",title:"Clear this subject",onclick:()=>{["identity","appearance","attire","state","prop"].forEach(a=>$(`subj${j}_${a}`).value="");[...locks].filter(id=>new RegExp(`^(s\\d+_)?subj${j}_`).test(id)).forEach(id=>locks.delete(id));paintLocks();filterSubj(j);render();toast(`Subject ${j} cleared`)}},svg("trash"));
     const c=h("div",{class:"card subj",id:"sc"+j},h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{},`Subject ${j}`,h("span",{class:"pill off",style:"margin-left:8px"},"S"+j)),h("div",{class:"prev",id:"prev"+j})),dice(),clr,h("button",{type:"button",class:"mini chv",title:"Collapse",onclick:()=>c.classList.toggle("col")},svg("chev"))),body);
     psb.append(c);
   }
@@ -610,7 +610,7 @@ function compose(){
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
     shots.push(`[Shot ${i}] `+parts.filter(Boolean).join(" "));
   }
-  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
+  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);else{const ex=v("exsnd").trim(),said=ss.length-(ex?1:0)+sentenceCount(ex);if(said>4)W.push(["audio",`overall_soundscape has ${said} sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound.`])}snd=ss.join(" ")||"N/A"}
   checkText("Extra soundscape",v("exsnd"),W,"audio");
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A"}
   const desc=shots.join(" "),blocks=[];let plain;
@@ -641,6 +641,7 @@ function compose(){
     blocks.push({k:"subject_definitions",t:defs.join(" ")||"N/A"},{k:"summary",t:`[${tasks.join(" + ")}] A ${dur.toFixed(1)}-second video in ${n} shot(s)`+(labs?` featuring ${labs}`:"")+(e1?`, ${e1}`:"")+"."},{k:"retention_analysis",t:ret.join(" ")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+": "+b.t).join("\n");
   }
+  varyNotes(W);
   return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh};
 }
 
@@ -707,8 +708,22 @@ function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(()=
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]));paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]));paintUndo();toast("Redone","redo")}
+/* twins of sentence_count and field_label in h3_core.py */
+const sentenceCount=t=>{t=t.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g,"");return t?t.split(/[.!?]+[ \t\r\n]+/).filter(x=>/[^ \t\r\n]/.test(x)).length:0};
+const fieldLabel=k=>{let m=k.match(/^s(\d+)_(?:subj(\d+)_)?(.+)$/);if(m)return`Shot ${m[1]} `+(m[2]?`Subject ${m[2]} `:"")+m[3].replaceAll("_"," ");m=k.match(/^subj(\d+)_(.+)$/);if(m)return`Subject ${m[1]} ${m[2].replaceAll("_"," ")}`;for(const[p,n]of[["snd_","soundscape "],["mus_","music "]])if(k.startsWith(p))return n+k.slice(p.length).replaceAll("_"," ");return k.replaceAll("_"," ")};
+/* embedded: a field marked to vary that the node can't draw from stops the run, so say so here with the node's words */
+function varyNotes(W){if(!EMBED)return;
+  for(const id of locks){const s=$(id);if(!s||s.tagName!=="SELECT")continue;
+    const sm=id.match(/^(?:s(\d+)_)?subj(\d+)_/);if(sm&&!v(`subj${sm[2]}_identity`))continue;
+    const m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)continue;
+    const tab=/^s\d+_/.test(id)?"shots":/^subj\d+_/.test(id)?"subjects":"audio";let o=[...s.options];
+    const ij=id.match(/^subj(\d+)_identity$/);
+    if(ij){const j=ij[1],keep=["appearance","attire","state","prop"].map(a=>`subj${j}_${a}`).find(x=>!locks.has(x)&&v(x).includes(SEP)),grp=keep?v(keep).split(SEP)[0]:"";
+      o=o.filter(x=>x.value&&(!grp||x.value.startsWith(grp+SEP)));
+      if(!o.length){W.push([tab,`Subject ${j} is set to vary its identity${grp?` among ${grp} options`:""}, but prompt_options.json has no ${grp?grp+" ":""}identities. Pick an identity for Subject ${j}, or add ${grp?grp+" ":""}identities to the options file.`]);continue}}
+    if(o.length&&o.every(x=>!(+(x.dataset.w??1)>0))){const L=fieldLabel(id);W.push([tab,`Every option for ${L} has weight 0 in prompt_options.json, so a run can't pick one. Give one option a weight above 0, or stop varying ${L}.`])}}}
 function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));if(!o.length)return;
-  const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0){s.value=o[Math.floor(Math.random()*o.length)].value;return}
+  const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0)return;
   let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
   const root=scope||$("panels");
@@ -728,13 +743,13 @@ function closeDrawer(){$("drawer").classList.remove("on");$("scrim").classList.r
 function fmtBatch(arr,f){return f==="json"?JSON.stringify(arr,null,2):f==="num"?arr.map((p,i)=>`${i+1}.\n${p}`).join("\n\n"):f==="line"?arr.map(p=>p.replace(/\n/g,"\\n")).join("\n"):arr.join("\n\n---\n\n")}
 function comboSpace(){
   const ms=cfg.subjects.max_subjects,match=v("matchType")!==false,dims=[];
-  const live=os=>{const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+  const live=os=>os.filter(o=>+(o.dataset.w??1)>0);
   const ok=s=>{if(locks.has(s.id))return false;const m=s.id.match(/^s(\d+)_/);return!(m&&+m[1]>ui.shots)};
   for(const j of range(ms)){
     const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)continue;
     const attrs=["appearance","attire","state","prop"].map(a=>$(`subj${j}_${a}`));
     let ids=[cur];
-    if(ok(idS)){const fx=attrs.find(s=>locks.has(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
+    if(ok(idS)){const fx=attrs.find(s=>locks.has(s.id)&&s.value),grp=fx&&match?fx.value.split(SEP)[0]:"";ids=live([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)));if(!ids.length)ids=[cur]}
     const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])}));
     const counts=per.map(p=>p.lists.reduce((a,l)=>a*BigInt(Math.max(1,l.length)),1n));
     dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));attrs[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});

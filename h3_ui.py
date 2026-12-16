@@ -18,6 +18,16 @@ RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_
 EMPTY_NOTE = "Open the editor to set things up."
 
 
+SUBJ_RE = re.compile(r"^(?:s\d+_)?subj(\d+)_")
+
+
+def off_subject(key, kw):
+    """A field of a subject slot that has no identity. The editor shows such a subject as absent and never draws
+    one, so a vary mark left on it (for example after Clear) must not bring someone in at run time."""
+    m = SUBJ_RE.match(key)
+    return bool(m) and not kw.get(f"subj{m.group(1)}_identity")
+
+
 def map_id(k):
     """Builder field id -> classic input name, or None for builder-only fields."""
     if k in DROP:
@@ -84,7 +94,7 @@ def state_to_kwargs(state, c):
             kw[key] = convert(key, v)
     for k in vary:
         key = map_id(k) if isinstance(k, str) else None
-        if key in randomizable:
+        if key in randomizable and not off_subject(key, kw):
             kw[key] = core.RANDOM
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
     shots = min(max(int(num(u.get("shots"), 1)), 1), c["max_shots"])
