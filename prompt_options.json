@@ -331,6 +331,7 @@
   "cast": {
     "age": ["", "teenage", "twenty-something", "thirty-something", "middle-aged", "sixty-something", "elderly"],
     "build": ["", "slim", "athletic", "stocky", "broad-shouldered", "heavyset", "slight"],
+    "proportions": [""],
     "hair": ["", "short black hair", "long dark hair", "curly red hair", "shoulder-length blonde hair", "grey hair", "braided hair", "a shaved head", "a short beard"],
     "mood": ["", "cheerful", "nervous", "tired", "serious", "relaxed", "irritated"],
     "palette": ["", "dark tones", "bright colours", "earth tones", "pastel colours", "black and white"],

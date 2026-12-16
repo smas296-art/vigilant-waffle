@@ -731,12 +731,12 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
-let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false;
+let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false,OLD2=false;  // OLD2: saved with wording 2 (paintOld)
 let WIRED={length:false,seconds:false,width:false,height:false};  // which of the node's sockets are connected (embedded only)
-/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = this editor's. A number, or
-   text that is one as both languages read it (WORDING_RE): 2 from 2 up, else 1. */
-const WORDING=2,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
-  wordingOf=w=>(typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN)>=2?2:1;
+/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = the redesign's, 3 = this editor's
+   (the body first: look2). A number, or text that is one as both languages read it (WORDING_RE): 3 from 3 up, 2 from 2 up, else 1. */
+const WORDING=3,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
+  wordingOf=w=>{const n=typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN;return n>=3?3:n>=2?2:1};
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
 const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch",person:1};
@@ -977,7 +977,7 @@ const flat=g=>flatP(g).map(p=>p[0]);
    h3_packs.merged() does for the node, so the preview and a run draw from the same list. A list is fetched when something
    needs it: a picker opening, a dice mark, Vary all, Shuffle, Preview a run, or a saved value the options file lacks. */
 const CAT_RES=[[/^s[0-9]+_subj[0-9]+_action$/,()=>"subjects.action"],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
-  [/^subj[0-9]+_(age|build|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
+  [/^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
   [/^s[0-9]+_([a-z_]+)$/,m=>"fields."+m[1]],[/^snd_([a-z_]+)$/,m=>"soundscape."+m[1]],[/^mus_([a-z_]+)$/,m=>"music."+m[1]],
   [/^extras_who$/,()=>"cast.extras"],[/^extras_doing$/,()=>"cast.extras_doing"],[/^relation$/,()=>"cast.relations"],[/^formation$/,()=>"cast.formations"]];
 const catOf=id=>{if(typeof id!=="string")return null;for(const[r,f]of CAT_RES){const m=id.match(r);if(m)return f(m)}return null};  // h3_packs.category_of
@@ -1451,6 +1451,7 @@ function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(
    CAST: what prompt_options.json "cast" holds when the file has no such key (an older file), list by list. */
 const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged","sixty-something","elderly"],
   build:["","slim","athletic","stocky","broad-shouldered","heavyset","slight"],
+  proportions:[""],  // how the body is put together, written right after who someone is ("with very long legs and a short torso")
   hair:["","short black hair","long dark hair","curly red hair","shoulder-length blonde hair","grey hair","braided hair","a shaved head","a short beard"],
   mood:["","cheerful","nervous","tired","serious","relaxed","irritated"],
   palette:["","dark tones","bright colours","earth tones","pastel colours","black and white"],
@@ -1461,7 +1462,7 @@ const CAST={age:["","teenage","twenty-something","thirty-something","middle-aged
   /* how the people who first appear together know each other, and how they are arranged (vals "relation", "formation") */
   relations:["","old friends","strangers","siblings","coworkers","rivals","neighbours","a couple","a parent and child","a teacher and student"],
   formations:["","side by side","facing each other","seated around a table","walking together","standing in a line"]};
-const CAST_FIELDS=["age","build","hair","mood","palette","marks","accent"],HUMAN="human";  // subj{j}_*: people only
+const CAST_FIELDS=["age","build","proportions","hair","mood","palette","marks","accent"],HUMAN="human";  // subj{j}_*: people only
 const SHORT_ORDER=["position","attire","hair","appearance","age"];  // what may tell two of the same kind apart, in this order
 const NUM_WORDS=["two","three","four","five","six","seven","eight","nine"];
 /* a list of "cast" as [option, weight] pairs (a list, or {option: weight}); the built-in one when the file has none */
@@ -1472,7 +1473,7 @@ const isHuman=j=>{const x=v(`subj${j}_identity`);return typeof x==="string"&&x.s
 /* one of the CAST_FIELDS of subject j: "" for anyone who is not a person, whatever the field holds */
 const castVal=(j,a)=>isHuman(j)?trim(v(`subj${j}_${a}`)):"";
 /* ---- the cast's own dice (h3_core CAST_ATTRS, resolve) ----
-   The CAST_FIELDS that have dice: the accent has none, nor have the extras, the relation, the formation or a position. */
+   The CAST_FIELDS that have dice: the proportions and the accent have none, nor have the extras, the relation, the formation or a position. */
 const CAST_ATTRS=["age","build","hair","mood","palette","marks"],CAST_DICE=/^subj(\d+)_(age|build|hair|mood|palette|marks)$/;
 const PIC_UNWRITTEN=["build","marks","palette"];  // never written for someone who is in an input picture, so never drawn for them
 const SUBJ_ATTRS=["appearance","attire","state","prop"],humanId=x=>typeof x==="string"&&x.startsWith(HUMAN+SEP);
@@ -1506,8 +1507,21 @@ function core2(j){const id=strip(v(`subj${j}_identity`)),said=(x,t)=>!!x&&` ${t}
   return[age,castVal(j,"build"),look,id].filter(Boolean).join(" ")}
 /* what stays the same about someone described in words:
    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones */
+/* Someone with a build or proportions (hasBody): the body first, then the hair, then what they wear, said to fit that build:
+   a heavyset woman with a barrel chest and thin legs, with short black hair, in a long red wool coat, with round glasses,
+   dressed in dark tones, the clothes fitted to that build */
+const FITTED="the clothes fitted to that build",LOOK_PILE=4;
+const hasBody=j=>!!(castVal(j,"build")||castVal(j,"proportions"));
+/* the body of someone, as each later shot says it again: heavyset, with a barrel chest and thin legs */
+const body3=j=>{const b=castVal(j,"build"),p=castVal(j,"proportions");return[b,p?"with "+p:""].filter(Boolean).join(", ")};
+/* the note for someone with a body set whose look carries LOOK_PILE details or more besides, or "" */
+function lookNote(j){if(!hasBody(j))return"";
+  const n=["appearance","attire"].filter(a=>strip(v(`subj${j}_${a}`))).length+["hair","marks","palette"].filter(a=>castVal(j,a)).length;
+  return n<LOOK_PILE?"":`Subject ${j} has ${n} look details on top of their build, so H3 may soften the build behind them. Two or three keep it firmest.`}
 function look2(j){const[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a)),attire=strip(v(`subj${j}_attire`));
   let t=art2(core2(j));
+  if(hasBody(j)){const p=castVal(j,"proportions");if(p)t+=" with "+p;
+    return t+[hair?"with "+hair:"",attire,marks?"with "+marks:"",palette?"dressed in "+palette:"",attire||palette?FITTED:""].filter(Boolean).map((x,q)=>(p||q?", ":" ")+x).join("")}
   if(attire)t+=" "+attire;
   if(hair)t+=" with "+hair;
   return t+[marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
@@ -1592,8 +1606,10 @@ function refDefinition(j,sheet=false){const src=v(`subj${j}_source`),pos=detailO
   return`the ${core2(j)} ${where}`+[strip(v(`subj${j}_attire`)),hair?"with "+hair:"",marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
 /* -> [who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the frame, then what is
    of the moment].  the woman in a long red wool coat; [on the left of the frame, smiling faintly] */
-function refFirst(j){const attire=strip(v(`subj${j}_attire`)),pos=detailOf(j,"position");
-  return[`the ${core2(j)}`+(attire?" "+attire:""),(pos?[`${pos} of the frame`]:[]).concat(live2(j))]}
+/* Someone with a body set: the heavyset woman with a barrel chest and thin legs, in a long red wool coat, the clothes fitted to that build */
+function refFirst(j){const attire=strip(v(`subj${j}_attire`)),pos=detailOf(j,"position"),more=(pos?[`${pos} of the frame`]:[]).concat(live2(j));
+  if(hasBody(j)){const p=castVal(j,"proportions");return[`the ${core2(j)}`+(p?" with "+p:"")+(attire?(p?", ":" ")+attire+", "+FITTED:""),more]}
+  return[`the ${core2(j)}`+(attire?" "+attire:""),more]}
 /* the note of a subject's retention line: the shots they are in; for someone who is in none, the shots they speak in */
 const shotsNote=(shots,voice=[])=>shots.length?"appears in "+shots.map(i=>`[Shot ${i}]`).join(", "):voice.length?"voice only, "+voice.map(i=>`[Shot ${i}]`).join(", "):"not in any shot";
 /* the line before [Shot 1]: the clip's style in words, and the style pictures' labels. "" with neither. A style said with "in" ("in the
@@ -1689,7 +1705,7 @@ function extrasSentence(pic,others,shot=1,picShot=1){const who=trim(v("extras_wh
    prompt while nobody is there, and belong to whoever is picked next. Remove also takes the slot out of every line and every
    "toward", so whoever is added there later inherits nothing. */
 const pcOf=j=>(j-1)%6+1;  // the colour class p1..p6 of a slot
-const CAST_LABEL={age:"Age",build:"Build",hair:"Hair",marks:"Marks",palette:"Colours",mood:"Mood",accent:"Accent"},MORE_ROWS=["age","build","hair","marks","palette","mood","accent"];  // the rows under "More details", accent after the voice
+const CAST_LABEL={age:"Age",build:"Build",proportions:"Proportions",hair:"Hair",marks:"Marks",palette:"Colours",mood:"Mood",accent:"Accent"},MORE_ROWS=["age","build","proportions","hair","marks","palette","mood","accent"];  // the rows under "More details", accent after the voice
 const PERSON_LABEL={human:{appearance:"Look",attire:"Wardrobe",state:"Expression",prop:"Holding"},other:{appearance:"Look",attire:"Coat or finish",state:"Manner",prop:"Carrying"}};
 let castOpen=new Set(),castType={},castSeen={};  // cards opened by hand, the type each "who" row shows, the identity it showed last; none saved
 const personIds=j=>{const re=new RegExp(`^(?:s[0-9]+_)?subj${j}_`);return Object.keys(FRESH).filter(id=>re.test(id)&&$(id))};
@@ -1752,7 +1768,7 @@ function removePerson(j){commit();const id=strip(v(`subj${j}_identity`)),[solo,j
    Applying sets every field of CHAR_KEYS on the person (what the character leaves out goes back to its default) in one
    undo step and one render(), and holds them: inside ComfyUI their "vary" marks are taken off, on its own they are locked,
    so no run and no Shuffle redraws a saved character. A value the options file lacks is kept and flagged (putVal). */
-const CHAR_KEYS=["identity","appearance","attire","state","prop","age","build","hair","mood","palette","marks","voice","accent"],
+const CHAR_KEYS=["identity","appearance","attire","state","prop","age","build","proportions","hair","mood","palette","marks","voice","accent"],
   CH_MAX=200,CH_BYTES=256*1024,CH_NAME=60,CH_VAL=200,CH_WAIT=4000,CK="h3pb.characters",CK_EMBED="h3pb.characters.comfy-fallback";
 const CH={list:[],mode:"local",ready:false,busy:0,bad:null,badSent:false,open:false,undo:null,msg:"",ren:-1,n:0,wait:0,putT:0,moving:false,kept:true,fell:false};
 const charName=x=>typeof x==="string"?[...x.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g," ").replace(/\s+/g," ").trim()].slice(0,CH_NAME).join("").trim():"";
@@ -2544,6 +2560,9 @@ function compose(frames=real().frames){
     if(k){const[t,placed]=picItem(j,slots),ex=live2(j);  // by the short name, so that two of a kind are told apart from the first mention on
       return[t+(placed?` of <Picture ${k}>`:` shown in <Picture ${k}>`)+ex.map(x=>", "+x).join(""),ex.length>0]}
     let t=full2(j),c=t.includes(", ")||t.includes(" in the ");if(pos){t+=`, ${pos} of the frame`;c=true}return[t,c]};
+  /* someone whose body is described in words, not taken from an input picture or a reference source (h3_core worded()) */
+  const worded=j=>{const s=v(`subj${j}_source`);return!picOf(j)&&!(ref&&typeof s==="string"&&(s.startsWith("Picture")||s.startsWith("Video")))};
+  for(const j of slots){const m=worded(j)?lookNote(j):"";if(m)W.push(["subjects",m])}  // a pile of look details on top of a body set in words
   if(!ref)for(const m of sameNameNotes(slots))W.push(["subjects",m]);  // the short names carry any detail that tells two apart, not only a position
   for(let a=0;a<(ref?slots.length:0);a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`)),pa=posOf(A),pb=posOf(b);
     if(id!==strip(v(`subj${b}_identity`))||(pa&&pb&&pa!==pb))continue;let where="";
@@ -2561,7 +2580,7 @@ function compose(frames=real().frames){
     const pv=k=>{const x=g(k);return x===AS_PIC?"":x};
     let env=[pv("setting"),pv("time_of_day"),g("weather"),pv("atmosphere"),pv("lighting")].filter(Boolean).join(", ");env=env?env+".":"";
     const comp=pv("composition"),style=pv("style"),subs=[];if(i===1)style1=style;
-    const present=slots.filter(j=>v(`s${i}_subj${j}_here`)),named=new Set(),bare=[];  // who this shot names; the names of those it has nothing new to say about
+    const present=slots.filter(j=>v(`s${i}_subj${j}_here`)),named=new Set(),bare=[],before=new Set(intro);  // before: who an earlier shot has named, whose body this shot says again  // who this shot names; the names of those it has nothing new to say about
     /* one sentence for those who first appear together, ahead of their own sentences */
     if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
       const items=members.map(j=>{const pos=posOf(j);return mark(k?picItem(j,slots)[0]:full2(j)+(pos?`, ${pos} of the frame`:""),j)});
@@ -2572,7 +2591,8 @@ function compose(frames=real().frames){
       subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),words[0],words[1]));
       for(const j of members){intro.add(j);named.add(j);if(k)fresh.add(j)}}
     for(const j of present){
-      const known=intro.has(j),[t,c]=nameOf(j);let act=strip(g(`subj${j}_action`));
+      const known=intro.has(j);let[t,c]=nameOf(j),act=strip(g(`subj${j}_action`));
+      if(before.has(j)&&hasBody(j)&&worded(j)){t+=", still "+body3(j);c=true}  // the body again, in every later shot
       if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
@@ -2958,7 +2978,7 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
-  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
+  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|proportions|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
     if((m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))||!choiceOk(k,vals[k]))delete vals[k]}
   return{...s,vals}}
 /* h3_ui.choice_ok: false for a reference field whose value is not one it can hold (a hand-edited state): a subject's source, a
@@ -3172,7 +3192,7 @@ function cleanState(st){
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
-  OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
+  OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;OLD2=EMBED&&!!cs&&wordingOf(state.wording)===2;paintOld();
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample})}
   else startIntro();
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());paintPacks();
@@ -3186,7 +3206,12 @@ function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,va
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */
 const OLD_TEXT="Saved with the earlier wording. Save to node switches this node to the new format; Cancel leaves it as it is.";
-function paintOld(){const e=$("oldNote");e.hidden=!OLD;if(!OLD)return;if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"));
+/* A node saved with wording 2 runs with it until Save. Its text differs from this preview only for a person with a build set,
+   so only then does the note say so. */
+const OLD2_TEXT="Saved before builds were written first. The node keeps its earlier text for people with a build until Save; Save switches it to the text shown here.";
+function paintOld(){const e=$("oldNote"),two=!OLD&&OLD2&&castSlots().some(j=>strip(v(`subj${j}_identity`))&&hasBody(j));e.hidden=!OLD&&!two;if(e.hidden)return;
+  if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"));
+  if(two){e.querySelector("span").textContent=OLD2_TEXT;return}
   const R=real(),w=R.on("length")?"length":R.on("seconds")?"seconds":"",n=ui.shots;let more="";
   if(w&&n>1){const ps=range(n).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,n)),a=cutTenths(ui.len,ps),b=cutTenths(R.frames,ps),
       head=` The ${w} input is wired: this node's cut times were set in seconds for its own ${ui.len} frames. After Save they are shares of the clip, so `;
@@ -3198,7 +3223,7 @@ function saveToNode(){
   const R=real(),st=stateForSave(),dur=((R.known?R.frames:ui.len)/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
   st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
-  LOADED=JSON.stringify(stateForSave());OLD=false;paintOld();$("saveErr").hidden=true;toHost({type:"h3pb:save",state:st});
+  LOADED=JSON.stringify(stateForSave());OLD=OLD2=false;paintOld();$("saveErr").hidden=true;toHost({type:"h3pb:save",state:st});
 }
 function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;toHost({type:"h3pb:cancel"})}
 /* ComfyUI answered a Save with "this node is gone" (an undo there while this editor was open can do that). Nothing was written;

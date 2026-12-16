@@ -178,11 +178,17 @@ def wording_number(value):
     return float(value.strip(" \t\n\r")) if isinstance(value, str) and WORDING_RE.fullmatch(value) else None
 
 
+WORDING_MAX = 3  # the newest wording version build() knows
+
+
 def wording_of(value):
-    """The wording version of a saved state: 1 is the text as it was before the redesign, 2 the redesign's rules.
-    Missing, non-numeric or below 2 means 1; above 2 (a newer editor) is read as 2. The editor's wordingOf() is the same."""
+    """The wording version of a saved state: 1 is the text as it was before the redesign, 2 the redesign's rules, 3 the
+    body-first rules (body3). Missing, non-numeric or below 2 means 1; 2 up to 3 means 2; 3 and above (above 3: a newer
+    editor) is read as 3. The editor's wordingOf() is the same."""
     n = wording_number(value)
-    return 2 if n is not None and n >= 2 else 1  # NaN compares false
+    if n is None or not n >= 2:  # NaN compares false
+        return 1
+    return 3 if n >= 3 else 2
 
 
 # --- wording 2 (the redesign): the guide's alignment lines; prompt_options.json "headers_v2" overrides them ---
@@ -470,6 +476,8 @@ def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, 
 # What prompt_options.json "cast" holds when the file has no such key (an older file), list by list.
 CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-aged", "sixty-something", "elderly"],
         "build": ["", "slim", "athletic", "stocky", "broad-shouldered", "heavyset", "slight"],
+        # wording 3: how the body is put together, written right after who someone is ("with very long legs and a short torso")
+        "proportions": [""],
         "hair": ["", "short black hair", "long dark hair", "curly red hair", "shoulder-length blonde hair", "grey hair", "braided hair",
                  "a shaved head", "a short beard"],
         "mood": ["", "cheerful", "nervous", "tired", "serious", "relaxed", "irritated"],
@@ -483,8 +491,8 @@ CAST = {"age": ["", "teenage", "twenty-something", "thirty-something", "middle-a
         "relations": ["", "old friends", "strangers", "siblings", "coworkers", "rivals", "neighbours", "a couple", "a parent and child",
                       "a teacher and student"],
         "formations": ["", "side by side", "facing each other", "seated around a table", "walking together", "standing in a line"]}
-CAST_FIELDS = ("age", "build", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
-# the CAST_FIELDS that have dice (wording 2). The accent has none, nor have the extras, the relation, the formation or a position.
+CAST_FIELDS = ("age", "build", "proportions", "hair", "mood", "palette", "marks", "accent")  # subj{j}_*: people only
+# the CAST_FIELDS that have dice (wording 2). The proportions and the accent have none, nor have the extras, the relation, the formation or a position.
 CAST_ATTRS = ("age", "build", "hair", "mood", "palette", "marks")
 PIC_UNWRITTEN = ("build", "marks", "palette")  # never written for someone who is in an input picture, so never drawn for them
 HUMAN = "human"
@@ -564,12 +572,38 @@ def core2(kw, j):
     return " ".join(x for x in (age, cast_val(kw, j, "build"), look, ident) if x)
 
 
-def look2(kw, j):
+FITTED = "the clothes fitted to that build"  # wording 3: closes the look of someone with a body set, when they wear something
+
+
+def has_body(kw, j, w):
+    """Wording 3: subject j is a person with a build or proportions set, so their body leads their look (look2)."""
+    return w >= 3 and bool(cast_val(kw, j, "build") or cast_val(kw, j, "proportions"))
+
+
+def body3(kw, j):
+    """Wording 3: the body of someone, as each later shot says it again: heavyset, with a barrel chest and thin legs"""
+    build, prop = cast_val(kw, j, "build"), cast_val(kw, j, "proportions")
+    return ", ".join(x for x in (build, "with " + prop if prop else "") if x)
+
+
+def look2(kw, j, w=2):
     """What stays the same about someone described in words:
-    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones"""
+    a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, dressed in dark tones
+    Wording 3, for someone with a build or proportions (has_body): the body first, then the hair, then what they wear, which
+    is said to fit that build, so that picks of clothes and marks add to the body instead of standing in for it:
+    a heavyset woman with a barrel chest and thin legs, with short black hair, in a long red wool coat, with round glasses,
+    dressed in dark tones, the clothes fitted to that build
+    Anyone else keeps the wording 2 text."""
     hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
     t = art2(core2(kw, j))
     attire = strip(kw.get(f"subj{j}_attire", ""))
+    if has_body(kw, j, w):
+        prop = cast_val(kw, j, "proportions")
+        if prop:
+            t += " with " + prop
+        feats = ("with " + hair if hair else "", attire, "with " + marks if marks else "", "dressed in " + palette if palette else "",
+                 FITTED if attire or palette else "")
+        return t + "".join((", " if prop or q else " ") + x for q, x in enumerate(x for x in feats if x))
     if attire:
         t += " " + attire
     if hair:
@@ -577,10 +611,24 @@ def look2(kw, j):
     return t + "".join(", " + x for x in ("with " + marks if marks else "", "dressed in " + palette if palette else "") if x)
 
 
-def full2(kw, j):
+def full2(kw, j, w=2):
     """The full first mention of someone described in words: what stays the same, then what is of the moment:
     a middle-aged tall woman in a long red wool coat with short black hair, with round glasses, smiling faintly"""
-    return look2(kw, j) + "".join(", " + x for x in live2(kw, j))
+    return look2(kw, j, w) + "".join(", " + x for x in live2(kw, j))
+
+
+LOOK_PILE = 4  # wording 3: this many look details or more on someone with a body set gets a note (look_note)
+
+
+def look_note(kw, j, w):
+    """Wording 3: the note for someone with a build or proportions whose look carries LOOK_PILE details or more besides, or ''."""
+    if not has_body(kw, j, w):
+        return ""
+    n = sum(1 for a in ("appearance", "attire") if strip(kw.get(f"subj{j}_{a}", ""))) + sum(1 for a in ("hair", "marks", "palette") if cast_val(kw, j, a))
+    if n < LOOK_PILE:
+        return ""
+    return (f"Subject {j} has {n} look details on top of their build, so H3 may soften the build behind them. "
+            "Two or three keep it firmest.")
 
 
 # ---- Full reference (wording 2), after MiniMax's ref-en.txt. Each function here has a twin of the same name in web_src/builder.html. ----
@@ -711,7 +759,7 @@ def retention_of(kw, j):
     return mk if isinstance(mk, str) and mk in RETENTION else "fully_preserved"
 
 
-def ref_definition(kw, j, sheet=False):
+def ref_definition(kw, j, sheet=False, w=2):
     """What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as
     the source and a look kept from it (fully or partly): who they are in it, then what to follow. sheet: that picture is a
     reference sheet (a position means nothing across its panels). Attributes taken over, or a loose reference: the person in
@@ -723,10 +771,10 @@ def ref_definition(kw, j, sheet=False):
       a man in a formal black suit, taking selected attributes from <Picture 1>  /  a man, loosely based on <Video 1>"""
     src, pos = kw.get(f"subj{j}_source", "(none)"), detail_of(kw, j, "position")
     if not isinstance(src, str) or not src.startswith(("Picture", "Video")):
-        return look2(kw, j) + (f", {pos} of the frame" if pos else "")
+        return look2(kw, j, w) + (f", {pos} of the frame" if pos else "")
     loose = REF_LOOSE.get(retention_of(kw, j))
     if loose:
-        return look2(kw, j) + (f", {pos} of the frame" if pos else "") + ", " + subst(loose, {"src": f"<{src}>"})
+        return look2(kw, j, w) + (f", {pos} of the frame" if pos else "") + ", " + subst(loose, {"src": f"<{src}>"})
     where = f"across the panels of <{src}>" if sheet else f"{pos} of <{src}>" if pos else f"in <{src}>"
     hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
     feats = (strip(kw.get(f"subj{j}_attire", "")), "with " + hair if hair else "", "with " + marks if marks else "",
@@ -734,11 +782,18 @@ def ref_definition(kw, j, sheet=False):
     return f"the {core2(kw, j)} {where}" + "".join(", " + x for x in feats if x)
 
 
-def ref_first(kw, j):
+def ref_first(kw, j, w=2):
     """-> (who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the
-    frame, then what is of the moment).  the woman in a long red wool coat; [on the left of the frame, smiling faintly]"""
+    frame, then what is of the moment).  the woman in a long red wool coat; [on the left of the frame, smiling faintly]
+    Wording 3, for someone with a body set: the heavyset woman with a barrel chest and thin legs, in a long red wool coat,
+    the clothes fitted to that build"""
     attire, pos = strip(kw.get(f"subj{j}_attire", "")), detail_of(kw, j, "position")
-    return f"the {core2(kw, j)}" + (" " + attire if attire else ""), ([f"{pos} of the frame"] if pos else []) + live2(kw, j)
+    more = ([f"{pos} of the frame"] if pos else []) + live2(kw, j)
+    if has_body(kw, j, w):
+        prop = cast_val(kw, j, "proportions")
+        t = f"the {core2(kw, j)}" + (" with " + prop if prop else "")
+        return t + ("" if not attire else (", " if prop else " ") + attire + ", " + FITTED), more
+    return f"the {core2(kw, j)}" + (" " + attire if attire else ""), more
 
 
 def shots_note(shots, voice=()):
@@ -1533,8 +1588,13 @@ class H3PromptBuilder:
                 return short2(kw, j, slots)
             return " ".join(x for x in ("the", strip(kw.get(f"subj{j}_identity", "")), pos_of(j)) if x)
 
+        def worded(j):
+            """Wording 3: subject j's body is described in words, not taken from an input picture or a reference source."""
+            src = kw.get(f"subj{j}_source", "(none)")
+            return not pic_of(j) and not (ref and isinstance(src, str) and src.startswith(("Picture", "Video")))
+
         def describe(j):
-            return full2(kw, j) if W >= 2 else desc_full(j)
+            return full2(kw, j, W) if W >= 2 else desc_full(j)
 
         def name(j, own=True):
             """(text, comma before the verb): <Subject N> in Full reference; otherwise the first mention once per
@@ -1542,7 +1602,7 @@ class H3PromptBuilder:
             if ref:
                 if W >= 2 and own and j not in introduced:  # the label is described where it first appears (guide 5.3)
                     introduced.add(j)
-                    who, more = ref_first(kw, j)
+                    who, more = ref_first(kw, j, W)
                     return f"<Subject {label_of[j]}>" + "".join(", " + x for x in [who] + more), True
                 return f"<Subject {label_of[j]}>", False
             if j in introduced:
@@ -1568,6 +1628,8 @@ class H3PromptBuilder:
             return t, comma
 
         if level != CHECKS[2]:
+            if W >= 3:  # a pile of look details on top of a body set in words
+                notes += [(False, m) for m in (look_note(kw, j, W) for j in slots if worded(j)) if m]
             if W >= 2 and not ref:  # the short names carry any detail that tells two apart, not only a position
                 notes += [(True, m) for m in same_name_notes(kw, slots)]
             for a_i, a in enumerate(slots if W < 2 or ref else []):
@@ -1630,13 +1692,14 @@ class H3PromptBuilder:
             env = (env + ".") if env else ""
             subs = []
             present = [j for j in slots if g(f"subj{j}_here")]
+            before = set(introduced)  # wording 3: who an earlier shot has named, whose body this shot says again
             named, bare = set(), []  # wording 2: who this shot names; the names of those it has nothing new to say about
             if W >= 2 and not ref:  # one sentence for those who first appear together, ahead of their own sentences
                 for k, members in intro_groups(present, introduced, pic_of):
                     items = []
                     for j in members:
                         pos = pos_of(j)
-                        items.append(pic_item(kw, j, slots)[0] if k else full2(kw, j) + (f", {pos} of the frame" if pos else ""))
+                        items.append(pic_item(kw, j, slots)[0] if k else full2(kw, j, W) + (f", {pos} of the frame" if pos else ""))
                     words = []  # the relation and the formation: in the clip's first group sentence, when its size fits
                     for kind, x in ([] if grouped else group_words(kw)):
                         ok = not x or group_fits(kind, x, len(members))
@@ -1652,6 +1715,8 @@ class H3PromptBuilder:
             for j in present:
                 known = j in introduced
                 txt, comma = name(j)
+                if j in before and has_body(kw, j, W) and worded(j):  # wording 3: the body again, in every later shot
+                    txt, comma = txt + ", still " + body3(kw, j), True
                 act = strip(g(f"subj{j}_action"))
                 if "the other subject" in act:
                     who, tgt, others = None, g(f"subj{j}_target") or "(auto)", [k for k in present if k != j]
@@ -1847,7 +1912,7 @@ class H3PromptBuilder:
             return finish("\n\n".join(blocks))
 
         if W >= 2:
-            return finish(self.ref_sections(kw, slots, shot_count, shots, style1, secs(dur, "0.1"), snd, mus, notes, checking, nums))
+            return finish(self.ref_sections(kw, slots, shot_count, shots, style1, secs(dur, "0.1"), snd, mus, notes, checking, nums, W))
 
         # ref2va: six sections
         defs, ret = [], []
@@ -1924,7 +1989,7 @@ class H3PromptBuilder:
         return finish("\n".join(out))
 
     @staticmethod
-    def ref_sections(kw, slots, shot_count, shots, style, seconds, snd, mus, notes, checking, nums=None):
+    def ref_sections(kw, slots, shot_count, shots, style, seconds, snd, mus, notes, checking, nums=None, w=2):
         """Wording 2: the six sections of Full reference in MiniMax's layout (ref-en.txt): each label on its own line, its
         content below it, a blank line between sections; one definition and one retention line per label. The order of
         both: the cast, the style pictures, the frame pictures, the videos, the audio (as the reference node numbers it).
@@ -1942,7 +2007,7 @@ class H3PromptBuilder:
             here = [i for i in range(1, shot_count + 1) if kw.get(f"s{i}_subj{j}_here")]
             spoke = [i for i in range(1, shot_count + 1) if any(j in ids for _, ids, _ in lines[i])]  # heard, if not seen
             sheet = src.startswith("Picture") and pic_role[int(src.split()[1])].startswith("reference sheet")
-            defs.append(f"{lab} is {ref_definition(kw, j, sheet)}.")
+            defs.append(f"{lab} is {ref_definition(kw, j, sheet, w)}.")
             if src.startswith(("Picture", "Video")):  # someone described in words keeps nothing from a reference: no line
                 if isinstance(mk, str) and mk not in RETENTION and checking:
                     notes.append((False, f'{lab} has the retention marker "{mk}", which isn\'t one of the guide\'s four, so fully_preserved is used.'))

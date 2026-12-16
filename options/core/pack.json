@@ -27,6 +27,7 @@
     "music.dynamics.json",
     "cast.age.json",
     "cast.build.json",
+    "cast.proportions.json",
     "cast.hair.json",
     "cast.mood.json",
     "cast.palette.json",
@@ -291,6 +292,7 @@
     "cast": {
       "age": "@cast.age",
       "build": "@cast.build",
+      "proportions": "@cast.proportions",
       "hair": "@cast.hair",
       "mood": "@cast.mood",
       "palette": "@cast.palette",

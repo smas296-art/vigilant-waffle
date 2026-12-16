@@ -23,7 +23,7 @@ P = core.packs_mod
 INDEX = P.index()
 SEP = core.SEP
 LIB = core.cfg_for(["library"])
-GEN = core.cfg_for(["general"])  # what a new node draws from
+GEN = core.cfg_for(["general", "bodies"])  # what a new node draws from
 N_SETTING = len(GEN["fields"]["setting"]) + 1  # manual plain backdrop
 WITH_LIB = {"v": 1, "vals": {}, "packs": ["library"]}  # a node with only the niche library on
 
@@ -70,10 +70,10 @@ def open_picker(fr, id):
 def test_a_new_node_opens_without_fetching_a_list(page, base):
     fr = open_packs(page, base, {})
     assert page.evaluate("catReqs") == []
-    assert fr.evaluate("[...packsOn]") == ["general"]  # a new node has the general pack on, the library off
+    assert fr.evaluate("[...packsOn]") == ["general", "bodies"]  # a new node has the general and bodies packs on, the library off
     assert fr.evaluate("$('s1_setting').options.length") == 2 + len(core.cfg()["fields"]["setting"])  # picture, plain backdrop and core
     st_ = saved(page, fr)
-    assert st_["packs"] == ["general"]
+    assert st_["packs"] == ["general", "bodies"]
 
 
 def test_opening_a_field_fetches_its_list_only(page, base):
@@ -327,7 +327,7 @@ def test_a_list_that_cannot_be_fetched_leaves_the_built_in_options(page, base):
 def test_standalone_fetches_from_docs_options(page, base):
     page.goto(base + "/docs/index.html")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
-    assert page.evaluate("[...packsOn]") == ["general"]
+    assert page.evaluate("[...packsOn]") == ["general", "bodies"]
     open_picker(page, "s1_style")
     assert page.evaluate("PKR.os.length") == len(GEN["fields"]["style"])
     page.goto(base + "/docs/index.html?packs=")

@@ -12,6 +12,13 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 - `"default": false` in a pack's `pack.json` keeps it off for new nodes.
 - Seven indie film packs (418 options), off for a new node: shot grammar, lighting setups, low-budget locations, film
   looks, weather and atmosphere, wardrobe and props, and genre kits.
+- Wording 3: a person's body holds up under clothes and cosmetics. When a build or proportions are set, the build and
+  proportions come right after who they are, then the hair, then what they wear, closed by "the clothes fitted to that
+  build"; every later shot says the body again ("The woman, still heavyset, with a barrel chest and thin legs, ...");
+  someone with a build and four or more look details gets a note. People with no build set read as before. Nodes saved
+  with wording 2 keep their text until they are saved again (the editor says so when it matters).
+- A **Proportions** row under More details, and the **bodies** pack (on for a new node): 18 stronger builds, 24
+  proportions for people, and 14 body shapes for animals and creatures.
 
 ### Changed
 - The **library** pack is now "niche extras" and is off for a new node. A node saved with it on keeps it on.
