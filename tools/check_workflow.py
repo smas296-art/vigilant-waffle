@@ -4,7 +4,9 @@
 
 Reports links whose two ends disagree, duplicate or out-of-range ids, mismatched socket types, and, for node
 types it knows, a widgets_values list of the wrong length (the frontend restores widgets by position, so a
-wrong count shifts every value after it). Prints nothing and exits 0 when the file is sound."""
+wrong count shifts every value after it). For a workflow saved as an app it also reports an input or an output
+on a node that is not there, and, for node types it knows, an input the node has no widget for.
+Prints nothing and exits 0 when the file is sound."""
 import json
 import sys
 
@@ -20,8 +22,18 @@ KNOWN = {
 }
 
 
+# Widgets a frontend extension adds to a node: they hold no value in the file, but ComfyUI's App Mode can list them as
+# an app's inputs. js/h3_builder.js adds the builder's prompt card and its button.
+ADDED = {"H3PromptBuilderUI": ["h3pb_summary", "Edit prompt…"]}
+
+
 def known_widgets():
     return {k: list(v) for k, v in KNOWN.items()}
+
+
+def app_widgets():
+    """For the node types the checker knows: every widget name ComfyUI's App Mode can list as an input."""
+    return {k: list(v) + (["control_after_generate"] if "seed" in v else []) + ADDED.get(k, []) for k, v in KNOWN.items()}
 
 
 def widget_count(names):
@@ -32,6 +44,40 @@ def _types_fit(a, b):
     if not a or not b or a == "*" or b == "*":
         return True
     return bool(set(str(a).split(",")) & set(str(b).split(",")))
+
+
+def _app_node(stored):
+    """The node an app's input or output is stored under: a node id, or the frontend's own widget id,
+    "graph id:node id:widget name" (frontend 1.59.15, src/stores/appModeStore.ts)."""
+    if isinstance(stored, str) and ":" in stored:
+        parts = stored.split(":")
+        stored = parts[1] if len(parts) >= 3 else None
+    try:
+        return int(stored)
+    except (TypeError, ValueError):
+        return None
+
+
+def _app_problems(data, nodes, known):
+    """extra.linearData of a workflow saved as an app: {"inputs": [[node, widget name, optional settings]...], "outputs": [node...]}."""
+    if not isinstance(data, dict):
+        return ["extra.linearData should hold the app's inputs and outputs"]
+    probs = []
+    widgets = {k: v for k, v in app_widgets().items() if k in known}
+    for k, entry in enumerate(data.get("inputs") or []):
+        if not isinstance(entry, list) or len(entry) not in (2, 3) or not isinstance(entry[1], str):
+            probs.append(f"app input {k} should be [node, widget name]: it is {entry!r}")
+            continue
+        nid = _app_node(entry[0])
+        n = nodes.get(nid)
+        if n is None:
+            probs.append(f"app input {k} ('{entry[1]}') is on node {entry[0] if nid is None else nid}, which doesn't exist")
+        elif n.get("type") in widgets and entry[1] not in widgets[n["type"]]:
+            probs.append(f"app input {k}: node {nid} ({n['type']}) has no widget '{entry[1]}'")
+    for k, out in enumerate(data.get("outputs") or []):
+        if _app_node(out) not in nodes:
+            probs.append(f"app output {k} is node {out}, which doesn't exist")
+    return probs
 
 
 def check_workflow(wf, known):
@@ -87,6 +133,10 @@ def check_workflow(wf, known):
             want, got = widget_count(known[n["type"]]), len(n.get("widgets_values") or [])
             if want != got:
                 probs.append(f"node {nid} ({n['type']}) has {got} widgets_values; its definition has {want}")
+
+    app = (wf.get("extra") or {}).get("linearData")
+    if app is not None:
+        probs += _app_problems(app, nodes, known)
 
     if nodes and wf.get("last_node_id", 0) < max(nodes):
         probs.append(f"last_node_id {wf.get('last_node_id')} is below the largest node id {max(nodes)}")

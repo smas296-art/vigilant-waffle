@@ -2,6 +2,9 @@
 wired in, the official model files, and bypassed Load Video / Get Video Components / Load Audio nodes ready
 for when you have a video or audio reference.
 
+Also writes examples/ref2va_builder.app.json: the same graph saved as an app, which ComfyUI opens in App Mode
+with the builder's prompt card, the picture and the noise seed as its inputs and the saved video as its output.
+
     python tools/make_example_workflow.py
 
 The builder's saved settings below came from the editor's Save button (Full reference, the worked-example
@@ -17,6 +20,7 @@ import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "examples", "ref2va_builder.json")
+APP_OUT = os.path.join(ROOT, "examples", "ref2va_builder.app.json")
 HF = "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/"
 STATE = json.loads(r"""{
  "v": 1,
@@ -491,9 +495,33 @@ def build():
     return g.workflow()
 
 
+def build_app():
+    """The example as ComfyUI saves it from "Build an app" (frontend 1.59.15, src/stores/appModeStore.ts and
+    workflowSchema.ts): extra.linearMode opens it in App Mode, extra.linearData lists its inputs and outputs. An input is
+    [node id, widget name], the form every frontend with App Mode reads; 1.59 rewrites it to its own widget ids when
+    it next saves the file. The builder's input is its prompt card, the widget js/h3_builder.js adds as "h3pb_summary".
+    Nothing of a bypassed node is listed: it would do nothing in the app.
+
+    App Mode lists an input by its label. The card names itself "Prompt". The picture and the seed are named here the way
+    ComfyUI saves an input renamed in the app: as the label of the widget's own socket on the node (utils/widgetUtil.ts:
+    renameWidget; LGraphNode.configure gives it back to the widget). Neither node has another input, so no link moves."""
+    wf = build()
+    node = {n["type"]: n["id"] for n in wf["nodes"] if n["mode"] == 0}
+    for type_, widget, typ, label in (("LoadImage", "image", "COMBO", "Picture 1"), ("RandomNoise", "noise_seed", "INT", "Seed")):
+        n = next(x for x in wf["nodes"] if x["type"] == type_)
+        assert not n["inputs"], type_
+        n["inputs"] = [{"name": widget, "type": typ, "widget": {"name": widget}, "link": None, "label": label}]
+    wf["id"] = "8f3c6f1e-7a52-4c1b-9d3e-a3b000000002"
+    wf["extra"] = {**wf["extra"], "linearMode": True, "linearData": {
+        "inputs": [[node["H3PromptBuilderUI"], "h3pb_summary"], [node["LoadImage"], "image"], [node["RandomNoise"], "noise_seed"]],
+        "outputs": [node["SaveVideo"]]}}
+    return wf
+
+
 if __name__ == "__main__":
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(build(), f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    print("wrote", os.path.relpath(OUT, ROOT))
+    for path, wf in ((OUT, build()), (APP_OUT, build_app())):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(wf, f, indent=1, ensure_ascii=False)
+            f.write("\n")
+        print("wrote", os.path.relpath(path, ROOT))

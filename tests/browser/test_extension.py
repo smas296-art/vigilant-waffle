@@ -85,14 +85,14 @@ def test_edit_save_round_trip(page, base):
     st = json.loads(page.evaluate("n.widget('builder_state').value"))
     assert st["v"] == 1 and st["vals"]["s1_weather"] == "in heavy rain", st["vals"].get("s1_weather")
     assert page.evaluate("n.dirty") >= 1
-    assert st["summary"] in face(page), face(page)
+    assert st["summary"].startswith("t2va · ") and face(page).startswith("Text only · "), (st["summary"], face(page))
 
 
 def test_reopen_restores_summary_and_editor(page, base):
     load(page, base)
     page.evaluate(f"window.n=createNode(); n.configure({{widgets_values:[{json.dumps(json.dumps(SAVED))},7,'x','warn']}})")
     text = face(page)
-    assert SAVED["summary"] in text and "For the target video" in text, text
+    assert "First frame · 10.13 s · 2 shots · no subjects" in text and "For the target video" in text, text
     page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
     fr = builder_frame(page)
     assert fr.evaluate("document.getElementById('s1_weather').value") == "in thick fog"
@@ -1104,7 +1104,8 @@ def test_save_after_undo_reaches_the_live_node(page, base):
     state = json.loads(page.evaluate("__app.graph.getNodeById(n.id).widget('builder_state').value"))
     assert state["vals"]["s1_weather"] == "in heavy rain", state["vals"]
     assert page.evaluate("n.widget('builder_state').value") == stale  # nothing went to the node that is in no graph
-    assert state["summary"] in face(page) and page.evaluate("document.querySelectorAll('.node').length") == 1, face(page)
+    assert state["summary"].startswith("t2va · ") and face(page).startswith("Text only · "), (state["summary"], face(page))
+    assert page.evaluate("document.querySelectorAll('.node').length") == 1
     assert page.evaluate("__app.graph.getNodeById(n.id).dirty") >= 1
     # a fix asked for after the undo is made on the live node as well
     fix_workflow(page, base, ["prompt"])
@@ -1349,6 +1350,495 @@ def test_unreadable_characters_file_is_set_aside(page, base):
         assert user_file(page, CHAR_ASIDE) == bad and [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Ada"]
         save_character(fr, "Bea", 2)
         assert user_file(page, CHAR_ASIDE) == bad and len(json.loads(user_file(page))["characters"]) == 2  # set aside once
+
+
+# ---------- the prompt card: the saved prompt at a glance, on the node and in an app ----------
+REF = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "len": 124, "lenMode": "preset", "shots": 1},
+       "vals": {"subj1_identity": "the woman"}, "vary": [], "summary": "ref2va · 5.17s · 1 shot(s) · 1 subject(s)",
+       "preview": "subject_definitions:\n<Subject 1> is the woman in <Picture 1>, in a long red wool coat.\n\nsummary:\n"
+                  "[reference generation] The target video shows <Subject 1> walking through a misty pine forest at dawn, "
+                  "in one slow tracking shot.\n\ndetailed_description:\n[Shot 1] 0.00 to 5.17 seconds: she walks",
+       "warnings": 0}
+PANEL = "document.querySelector('.node .h3pb-face')"
+FRAMES = "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1)))))"
+
+
+def card_node(page, base, state=REF):
+    """One builder node holding `state`: window.n."""
+    load(page, base)
+    page.evaluate("st=>{window.n=createNode(); n.configure({widgets_values:[JSON.stringify(st),0,'x','warn']})}", state)
+
+
+def card_state(page, state):
+    page.evaluate("st=>n.configure({widgets_values:[JSON.stringify(st),0,'x','warn']})", state)
+
+
+def headline(page):
+    return page.evaluate(f"{PANEL}.querySelector('.h3pb-s').textContent")
+
+
+def test_card_headline_is_in_plain_words(page, base):
+    """The saved summary is the editor's short code line. The card says the same in the editor's own words."""
+    card_node(page, base)
+    for summary, want in [
+        ("ref2va · 5.17s · 1 shot(s) · 1 subject(s)", "Full reference · 5.17 s · 1 shot · 1 subject"),
+        ("i2va · 10.13s · 2 shot(s) · 0 subject(s)", "First frame · 10.13 s · 2 shots · no subjects"),
+        ("t2va · 5.17s · 3 shot(s) · 2 subject(s) · 4 vary", "Text only · 5.17 s · 3 shots · 2 subjects · 4 vary per run"),
+        ("fl2va · 20.04s · 1 shot(s) · 1 subject(s)", "First + last · 20.04 s · 1 shot · 1 subject"),
+        ("l2va · 5s · 1 shot(s) · 0 subject(s)", "Last frame · 5 s · 1 shot · no subjects"),
+        # what the card does not know is shown as it was saved
+        ("zz9 · about 5s · 1 shot(s) · hello", "zz9 · about 5s · 1 shot · hello"),
+        ("one of a kind", "one of a kind"),
+        ("", "Saved settings"),
+        (7, "Saved settings"),
+        ({"a": 1}, "Saved settings"),
+    ]:
+        card_state(page, dict(REF, summary=summary))
+        assert headline(page) == want, (summary, headline(page))
+    card_state(page, {k: v for k, v in REF.items() if k != "summary"})
+    assert headline(page) == "Saved settings"
+    # the name of the mode stands on its own, so an app can show it as the card's title
+    card_state(page, REF)
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-s .h3pb-m').textContent") == "Full reference"
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-s .h3pb-f').textContent") == "5.17 s · 1 shot · 1 subject"
+
+
+def test_card_names_modes_as_the_editor_does(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    modes = fr.evaluate("MODES")
+    close_editor(page, fr)
+    assert len(modes) == 5, modes
+    for code, name in modes:
+        card_state(page, dict(REF, summary=f"{code} · 5.17s · 1 shot(s) · 1 subject(s)"))
+        assert page.evaluate(f"{PANEL}.querySelector('.h3pb-m').textContent") == name, (code, name)
+
+
+def test_card_warnings_sit_beside_the_headline(page, base):
+    card_node(page, base, dict(REF, warnings=3))
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w').textContent") == "3 warnings"
+    assert "warning" not in headline(page)
+    card_state(page, dict(REF, warnings=1))
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w').textContent") == "1 warning"
+    for none in (0, "many", None, -2):
+        card_state(page, dict(REF, warnings=none))
+        assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w')") is None, none
+
+
+def excerpt(page):
+    return page.evaluate(f"""(()=>{{const p={PANEL}.querySelector('.h3pb-p');
+      return {{keys:[...p.querySelectorAll('.h3pb-k')].map(e=>e.textContent), tags:[...p.querySelectorAll('.h3pb-t')].map(e=>e.textContent),
+               text:p.textContent, shown:p.innerText, kinds:[...new Set([...p.querySelectorAll('*')].map(e=>e.tagName))].sort()}}}})()""")
+
+
+def test_card_excerpt_picks_out_sections_and_labels(page, base):
+    """The start of the prompt, with the prompt's own section names and its <Subject 1> / [Shot 1] labels picked out."""
+    card_node(page, base)
+    got = excerpt(page)
+    assert got["keys"] == ["subject definitions", "summary", "detailed description"], got
+    assert got["tags"] == ["<Subject 1>", "<Picture 1>", "<Subject 1>", "[Shot 1]"], got
+    assert "is the woman in <Picture 1>, in a long red wool coat." in got["text"], got
+    assert "[reference generation] The target video shows <Subject 1> walking" in got["text"], got
+    assert got["kinds"] == ["SPAN"], got
+    # on a node the few lines there are go to the prompt's words, not to its section names
+    assert "subject definitions" not in got["shown"] and got["shown"].startswith("<Subject 1> is the woman"), got
+    # the older layout has a section's text on the line of its name
+    card_state(page, dict(REF, preview="subject_definitions: <Subject 1> is a fox.\nsummary: [text to video] A fox runs.\nretention_analysis: N/A"))
+    got = excerpt(page)
+    assert got["keys"] == ["subject definitions", "summary", "retention analysis"], got
+    assert got["shown"].startswith("<Subject 1> is a fox. [text to video] A fox runs."), got
+    # the editor saves the first 240 characters: a section name that the cut left in two, or with nothing under it, is not shown
+    for tail in ("retention_analy", "retention_analysis:"):
+        cut = "summary:\n" + "w" * (240 - 11 - len(tail)) + "\n\n" + tail
+        assert len(cut) == 240
+        card_state(page, dict(REF, preview=cut))
+        got = excerpt(page)
+        assert got["keys"] == ["summary"] and "retention" not in got["text"] and got["text"].endswith("w …"), (tail, got)
+    card_state(page, dict(REF, preview="summary:\nA fox runs.\n\nretention_analysis:"))  # not cut: it is what the prompt says
+    assert excerpt(page)["keys"] == ["summary", "retention analysis"]
+    # a line that only looks like a section name is the user's own text
+    card_state(page, dict(REF, preview="note: keep it short\nsummary_of_it: x\nFor the target video, at 0.00 seconds"))
+    got = excerpt(page)
+    assert got["keys"] == [] and "note: keep it short" in got["shown"] and "summary_of_it: x" in got["shown"], got
+
+
+def test_card_excerpt_is_text_only(page, base):
+    """A saved prompt is somebody's text: nothing in it becomes part of the page."""
+    evil = "<img src=x onerror=window.pwned=1><script>window.pwned=2</script><Subject 1><b>bold</b>\nsummary:\n<style>*{display:none}</style>[Shot 1]"
+    card_node(page, base, dict(REF, preview=evil, summary=EVIL))
+    got = excerpt(page)
+    assert got["kinds"] == ["SPAN"], got
+    assert "<img src=x onerror=window.pwned=1>" in got["text"] and "<b>bold</b>" in got["text"] and "<style>*{display:none}</style>" in got["text"], got
+    assert got["tags"] == ["<Subject 1>", "[Shot 1]"], got
+    assert EVIL in headline(page)
+    assert page.evaluate(f"{PANEL}.querySelectorAll('img, script, b, style').length") == 0
+    assert page.evaluate("window.pwned") is None
+    # a preview that is not text, or is missing, leaves the excerpt empty
+    for bad in (7, {"a": 1}, ["x"], None):
+        card_state(page, dict(REF, preview=bad))
+        assert excerpt(page)["text"] == "", bad
+    # a preview the editor cut at its limit says that there is more
+    card_state(page, dict(REF, preview="word " * 48))
+    assert len("word " * 48) == 240 and excerpt(page)["text"].endswith("word …")
+    card_state(page, dict(REF, preview="word " * 20))
+    assert excerpt(page)["text"].endswith("word")
+
+
+LINES = f"""(()=>{{const f={PANEL}, x=f.querySelector('.h3pb-p .h3pb-x'), line=parseFloat(getComputedStyle(x).lineHeight);
+  const fr=f.getBoundingClientRect(), xr=x.getBoundingClientRect(), cs=getComputedStyle(f);
+  return {{lines:xr.height/line, below:xr.bottom-(fr.bottom-parseFloat(cs.paddingBottom)-parseFloat(cs.borderBottomWidth)), height:fr.height}}}})()"""
+
+
+def test_card_shows_whole_lines_only(page, base):
+    """Whatever height ComfyUI gives the card, the excerpt is a whole number of lines that ends inside it."""
+    card_node(page, base, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    seen = {}
+    for h in (74, 83, 90, 99, 106, 140, 240):
+        page.evaluate(f"{PANEL}.style.height='{h}px'")
+        page.evaluate(FRAMES)
+        m = page.evaluate(LINES)
+        assert abs(m["height"] - h) < 0.5, (h, m)
+        assert m["lines"] >= 1 and abs(m["lines"] - round(m["lines"])) < 0.02, (h, m)
+        assert m["below"] <= 0.5, (h, m)
+        seen[h] = round(m["lines"])
+    assert seen[74] < seen[106] < seen[240], seen
+    # more room than the words need: the lines the words take, and no more
+    card_state(page, dict(REF, preview="Just one short line."))
+    page.evaluate(FRAMES)
+    assert round(page.evaluate(LINES)["lines"]) == 1
+    # and back again when the prompt grows
+    card_state(page, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    page.evaluate(FRAMES)
+    assert round(page.evaluate(LINES)["lines"]) == seen[240], (page.evaluate(LINES), seen)
+
+
+def test_card_has_a_height_of_its_own_where_comfyui_gives_none(page, base):
+    """Nodes 2.0 lays a node out by what is in it (frontend 1.59: WidgetGrid.vue gives a DOM widget an "auto" row, which
+    stretches when the node is made taller). There the card asks for three lines of the prompt however long the prompt is,
+    takes more when the node is made taller, and gives the room back when it is made smaller again."""
+    card_node(page, base, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    page.evaluate(FRAMES)
+    own = page.evaluate(LINES)
+    assert round(own["lines"]) == 3 and own["below"] <= 0.5, own
+    page.evaluate(f"""(()=>{{const row=document.createElement('div');row.id='row';row.style.cssText='display:flex;flex-direction:column;height:200px';
+      document.querySelector('.node').append(row);row.append({PANEL});{PANEL}.style.flex='1 1 0%'}})()""")
+    page.evaluate(FRAMES)
+    tall = page.evaluate(LINES)
+    assert tall["height"] == 200 and round(tall["lines"]) == 5 and tall["below"] <= 0.5, tall
+    page.evaluate("document.getElementById('row').style.height='auto'")
+    page.evaluate(FRAMES)
+    back = page.evaluate(LINES)
+    assert abs(back["height"] - own["height"]) < 0.5 and round(back["lines"]) == 3, (back, own)
+    # a prompt of one line asks for one line
+    card_state(page, dict(REF, preview="Just one short line."))
+    page.evaluate(FRAMES)
+    one = page.evaluate(LINES)
+    assert round(one["lines"]) == 1 and one["height"] < own["height"], (one, own)
+
+
+def test_panel_is_listed_as_prompt(page, base):
+    """ComfyUI's App Mode lists an input by its label, then its name. The name stays: saved apps point at it."""
+    load(page, base)
+    got = page.evaluate("(()=>{const n=createNode();const w=n.widgets.find(x=>x.element);return [w.name,w.label]})()")
+    assert got == ["h3pb_summary", "Prompt"], got
+
+
+def into_app(page, kind="app-mode-widget-item"):
+    """What ComfyUI's App Mode does with a DOM widget (frontend 1.59: AppModeWidgetList.vue, WidgetDOM.vue): the element
+    moves out of the node into the app's list of inputs. window.card is the card, window.item its place in the list."""
+    page.evaluate("""kind=>{window.card=document.querySelector('.h3pb-face');
+      const item=document.createElement('div'); item.dataset.testid=kind; item.style.cssText='width:302px';
+      const slot=document.createElement('div'); slot.style.cssText='display:flex;flex-direction:column;padding:4px 12px';
+      item.append(slot); document.body.append(item); slot.replaceChildren(card); window.item=item}""", kind)
+
+
+def test_card_knows_when_it_is_in_an_app(page, base):
+    card_node(page, base)
+    assert page.evaluate(f"{PANEL}.dataset.ctx") == "node"
+    for kind in ("app-mode-widget-item", "builder-widget-item"):
+        into_app(page, kind)
+        assert page.evaluate("card.dataset.ctx") == "app", kind
+        page.evaluate("document.querySelector('.node').append(card); item.remove()")
+        assert page.evaluate("card.dataset.ctx") == "node", kind
+    # the app's list of inputs is marked three ways (each input: a test id and its key; the list: a test id). Any one is
+    # enough, should a later ComfyUI drop another.
+    for mark in ("item.dataset.widgetKey='1:h3pb_summary'", "item.dataset.testid='linear-widgets'"):
+        page.evaluate(f"(()=>{{const item=document.createElement('div');{mark};document.body.append(item);item.append(card);window.item=item}})()")
+        assert page.evaluate("card.dataset.ctx") == "app", mark
+        page.evaluate("document.querySelector('.node').append(card); item.remove()")
+        assert page.evaluate("card.dataset.ctx") == "node", mark
+
+
+def test_card_in_an_app_has_its_own_edit_button(page, base):
+    card_node(page, base)
+    # on a node the button under the card is ComfyUI's, and the card shows none of its own
+    assert page.evaluate(f"(()=>{{const b={PANEL}.querySelector('button');return !!b&&b.getClientRects().length===0}})()")
+    into_app(page)
+    btn = page.locator(".h3pb-face button")
+    assert btn.is_visible() and btn.inner_text().strip() == "Edit prompt"
+    assert 30 <= btn.bounding_box()["height"] <= 34, btn.bounding_box()
+    # a real button: the keyboard reaches it, and it opens the editor once
+    btn.focus()
+    page.keyboard.press("Enter")
+    fr = builder_frame(page)
+    assert page.evaluate("document.querySelectorAll('#h3pb-overlay').length") == 1
+    close_editor(page, fr)
+    # a click anywhere on the card does the same
+    page.click(".h3pb-face .h3pb-s")
+    close_editor(page, builder_frame(page))
+    # an empty card has the button too: it is the way in
+    load(page, base)
+    page.evaluate("window.n=createNode()")
+    into_app(page)
+    assert page.locator(".h3pb-face button").is_visible() and "No prompt yet" in page.evaluate("card.innerText")
+    # on a phone ComfyUI's own inputs are 40 px tall
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.locator(".h3pb-face button").bounding_box()["height"] >= 40
+
+
+def test_card_in_an_app_has_room_for_the_prompt(page, base):
+    card_node(page, base)
+    into_app(page)
+    page.evaluate(FRAMES)
+    got = page.evaluate("""(()=>{const p=card.querySelector('.h3pb-p'), box=e=>e.getBoundingClientRect();
+      return {keys:[...p.querySelectorAll('.h3pb-k')].filter(e=>e.getClientRects().length).map(e=>e.textContent), more:p.classList.contains('h3pb-more'),
+              over:p.scrollHeight>p.clientHeight+1, stacked:box(card.querySelector('.h3pb-m')).bottom<=box(card.querySelector('.h3pb-f')).top+0.5,
+              sources:card.querySelector('.h3pb-l').getClientRects().length, lines:p.clientHeight/parseFloat(getComputedStyle(p).lineHeight)}})()""")
+    assert got["keys"] == ["subject definitions", "summary", "detailed description"], got  # the section names are shown here
+    assert got["stacked"], got  # the mode is the card's title, the figures stand under it
+    assert got["sources"] == 0, got  # "this node" says nothing in an app
+    assert got["lines"] >= 6 and got["over"] and got["more"], got  # more of the prompt than on a node; a long one fades out
+    # a short prompt has nothing to fade
+    card_state(page, dict(REF, preview="summary:\nA fox runs."))
+    page.evaluate(FRAMES)
+    assert page.evaluate("card.querySelector('.h3pb-p').classList.contains('h3pb-more')") is False
+    # back on a node it is the short card again
+    page.evaluate("document.querySelector('.node').append(card); item.remove()")
+    card_state(page, REF)
+    page.evaluate(FRAMES)
+    assert page.evaluate("card.querySelector('.h3pb-k').getClientRects().length") == 0
+    assert page.evaluate("card.querySelector('.h3pb-l').getClientRects().length") == 1
+
+
+def test_card_in_an_app_names_a_wired_source(page, base):
+    """A length or a size that comes from another node is said in an app too: it is why the editor's own figure is not the one used."""
+    workflow(page, base, REF)
+    page.evaluate("link(w.seconds,0,n,'seconds')")
+    into_app(page)
+    assert page.evaluate("card.querySelector('.h3pb-l').getClientRects().length") == 1
+    assert "'Float (Duration)' (seconds input)" in page.evaluate("card.querySelector('.h3pb-l').innerText")
+
+
+def test_sources_line_is_kept_true_without_a_redraw(page, base):
+    """Under ComfyUI's Nodes 2.0, and in an app, the canvas never draws the node (no onDrawForeground): the card looks for itself."""
+    load(page, base)
+    page.evaluate("""(()=>{window.__timers=new Set();const si=window.setInterval,ci=window.clearInterval;
+      window.setInterval=(...a)=>{const id=si(...a);__timers.add(id);return id};window.clearInterval=id=>{__timers.delete(id);ci(id)}})()""")
+    page.evaluate(f"window.w=h3Workflow(); window.n=w.builder; n.configure({{widgets_values:[{json.dumps(json.dumps(REF))},0,'x','warn']}})")
+    page.evaluate("link(w.seconds,0,n,'seconds')")
+    line = "document.querySelector('.h3pb-face .h3pb-l').textContent"
+    assert "'Float (Duration)' (seconds input)" in page.evaluate(line)
+    # a source renamed: no connection event reaches the builder's node
+    page.evaluate("w.seconds.title='Clip seconds'")
+    page.wait_for_function(line + ".includes(\"'Clip seconds' (seconds input)\")", timeout=5000)
+    # a source bypassed hands nothing on, as when queued
+    page.evaluate("w.seconds.mode=4")
+    page.wait_for_function(line + ".includes('length: this node')", timeout=5000)
+    assert page.evaluate("document.querySelector('.h3pb-face').classList.contains('h3pb-wired')") is False
+    # moved into an app's list of inputs the card is right at once, not a moment later
+    page.evaluate("w.seconds.mode=0; w.seconds.title='Seconds'")
+    into_app(page)
+    assert "'Seconds' (seconds input)" in page.evaluate(line)
+    # a card that is on no page looks at nothing, and starts again when it is back
+    assert page.evaluate("__timers.size") == 1
+    page.evaluate("card.remove()")
+    assert page.evaluate("__timers.size") == 0
+    page.evaluate("document.querySelector('.node').append(card)")
+    assert page.evaluate("__timers.size") == 1
+
+
+def test_empty_and_unreadable_cards_say_what_to_do(page, base):
+    load(page, base)
+    page.evaluate("window.n=createNode()")
+    text = page.evaluate(f"{PANEL}.innerText")
+    assert "No prompt yet" in text and "Open the editor to set things up." in text, text
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-p')") is None
+    page.evaluate("n.configure({widgets_values:['{oops',0,'x','warn']})")
+    text = page.evaluate(f"{PANEL}.innerText")
+    assert "builder_state isn't valid JSON" in text and "press Save" in text, text
+
+
+# ---------- the editor's window ----------
+ON = "document.getElementById('h3pb-overlay')?.classList.contains('h3pb-on')===true"
+# the settings the editor asks ComfyUI for are kept back until __release(): window.__asked says that it has asked
+HOLD = """(()=>{const f=__api.fetchApi.bind(__api); window.__asked=false; window.__hold=new Promise(r=>window.__release=r);
+  __api.fetchApi=async(route,o)=>{if(route==='/h3pb/config'){window.__asked=true;await window.__hold}return f(route,o)}})()"""
+# the window has stopped moving (its waiting mark pulses for as long as it is shown, and is not asked)
+STILL = "Promise.all(['#h3pb-overlay','#h3pb-overlay .h3pb-win'].flatMap(s=>document.querySelector(s).getAnimations()).map(a=>a.finished)).then(()=>1)"
+EDIT = "n.widgets.find(x=>x.type==='button').callback()"
+
+
+def test_editor_opens_in_comfyuis_theme(page, base):
+    """ComfyUI's page is light or dark. The editor, left on its "auto" theme, follows the page and not the system."""
+    for bg, want, system in (("rgb(23, 23, 24)", "dark", "light"), ("#ffffff", "light", "dark"), ("#202020", "dark", "light"), ("rgb(233, 233, 233)", "light", "dark")):
+        page.emulate_media(color_scheme=system)
+        card_node(page, base)
+        page.evaluate("bg=>{document.body.style.background=bg}", bg)
+        fr = open_editor(page)
+        assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") == want, bg
+        assert fr.evaluate("document.documentElement.dataset.theme") == want, bg
+        assert fr.evaluate("theme") == "auto", bg  # the editor's own setting is not touched
+        dark = fr.evaluate("(()=>{const [r,g,b]=getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number);return r+g+b<384})()")
+        assert dark is (want == "dark"), bg
+        close_editor(page, fr)
+    # a page that does not say (no background of its own) leaves the editor to the system's setting, as before
+    card_node(page, base)
+    fr = open_editor(page)
+    assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") is None
+    assert fr.evaluate("document.documentElement.dataset.theme") == "auto"
+    # light or dark chosen in the editor itself wins over ComfyUI's
+    fr.click("#themeBtn")
+    assert fr.evaluate("theme") == "light"
+    close_editor(page, fr)
+    page.evaluate("document.body.style.background='rgb(23, 23, 24)'")
+    fr = open_editor(page)
+    assert fr.evaluate("document.documentElement.dataset.theme") == "light"
+    assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") == "light"  # the window waits in that colour too
+
+
+def test_editor_window_shows_when_the_editor_is_ready(page, base):
+    """No flash of an empty or a half-set page: the window shows a waiting mark until the editor has the node's settings."""
+    card_node(page, base)
+    page.evaluate(HOLD)
+    page.evaluate(EDIT)
+    page.wait_for_function("window.__asked")  # the editor has loaded and asked for its settings
+    page.wait_for_timeout(300)
+    got = page.evaluate("""(()=>{const o=document.getElementById('h3pb-overlay'), f=o.querySelector('iframe'), w=o.querySelector('.h3pb-wait');
+      return {on:o.classList.contains('h3pb-on'), frame:getComputedStyle(f).opacity, wait:!!w&&w.getClientRects().length>0&&getComputedStyle(w).visibility,
+              role:o.getAttribute('role'), modal:o.getAttribute('aria-modal')}})()""")
+    assert got == {"on": False, "frame": "0", "wait": "visible", "role": "dialog", "modal": "true"}, got
+    page.evaluate("__release()")
+    page.wait_for_function(ON)
+    page.wait_for_function("getComputedStyle(document.querySelector('#h3pb-overlay iframe')).opacity==='1'")
+    assert page.evaluate("(()=>{const w=document.querySelector('#h3pb-overlay .h3pb-wait');return !w||getComputedStyle(w).visibility==='hidden'||w.getClientRects().length===0})()")
+    fr = builder_frame(page)
+    assert fr.evaluate("document.hasFocus()")  # and the keyboard is in the editor
+    close_editor(page, fr)
+
+
+def test_editor_window_can_always_be_closed(page, base):
+    """An editor page that never answers (not found, or cut off) must not shut ComfyUI behind its window."""
+    card_node(page, base)
+    page.route("**/builder.html*", lambda r: r.fulfill(status=404, content_type="text/plain", body="404: Not Found"))
+    page.evaluate(EDIT)
+    page.wait_for_selector("#h3pb-overlay iframe", state="attached")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # a click beside the window does the same
+    page.evaluate(EDIT)
+    page.wait_for_selector("#h3pb-overlay iframe", state="attached")
+    page.mouse.click(4, 4)
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # left alone, the window shows what did arrive: not a waiting mark for ever
+    page.evaluate(EDIT)
+    page.wait_for_function(ON, timeout=5000)
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # before the editor has the settings there is nothing to lose: Escape closes without a question
+    page.unroute("**/builder.html*")
+    asked = []
+    page.on("dialog", lambda d: asked.append(d.message))
+    page.evaluate(HOLD)
+    page.evaluate(EDIT)
+    page.wait_for_function("window.__asked")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    page.evaluate("__release()")
+    page.wait_for_timeout(200)
+    assert asked == [] and page.evaluate("!document.getElementById('h3pb-overlay')")
+
+
+def test_editor_window_fades_out_and_opens_again_at_once(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    page.wait_for_function(ON)
+    page.evaluate("""(()=>{window.__seen=[];new MutationObserver(()=>{const o=document.getElementById('h3pb-overlay');__seen.push(o?o.className:'gone')})
+      .observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})})()""")
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    seen = page.evaluate("__seen")
+    assert any("h3pb-out" in s for s in seen) and seen[-1] == "gone", seen
+    # opened again while the last window is still on its way out: one window, the new one
+    fr = open_editor(page)
+    page.evaluate("""new MutationObserver((_,mo)=>{const o=document.getElementById('h3pb-overlay');
+      if(o&&o.classList.contains('h3pb-out')){mo.disconnect();window.__old=o;n.widgets.find(x=>x.type==='button').callback()}})
+      .observe(document.body,{subtree:true,attributes:true,attributeFilter:['class']})""")
+    fr.click("#bCancel")
+    page.wait_for_function("window.__old&&!__old.isConnected")
+    assert page.evaluate("document.querySelectorAll('#h3pb-overlay').length") == 1
+    assert page.evaluate("!document.getElementById('h3pb-overlay').classList.contains('h3pb-out')")
+    fr = builder_frame(page)
+    fr.evaluate("document.getElementById('s1_weather').value='in heavy rain';render()")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert json.loads(page.evaluate("n.widget('builder_state').value"))["vals"]["s1_weather"] == "in heavy rain"
+    # someone who asked for less motion gets none: the window is gone at once
+    page.emulate_media(reduced_motion="reduce")
+    fr = open_editor(page)
+    page.evaluate("__seen.length=0")
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert not any("h3pb-out" in s for s in page.evaluate("__seen")), page.evaluate("__seen")
+
+
+def test_focus_goes_back_to_where_the_editor_was_opened(page, base):
+    card_node(page, base)
+    into_app(page)
+    page.locator(".h3pb-face button").focus()
+    page.keyboard.press("Enter")
+    close_editor(page, builder_frame(page))
+    assert page.evaluate("document.activeElement===card.querySelector('button')")
+    # a Save draws the card anew: the focus is on its new button
+    page.keyboard.press("Enter")
+    fr = builder_frame(page)
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert page.evaluate("document.activeElement===card.querySelector('button')")
+    # opened from ComfyUI's canvas, where nothing on the page had the focus, nothing is given it
+    page.evaluate("document.activeElement.blur()")
+    close_editor(page, open_editor(page))
+    assert page.evaluate("document.activeElement===document.body")
+
+
+def test_editor_fills_a_phone_screen(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    box = page.evaluate("(()=>{const r=document.querySelector('#h3pb-overlay iframe').getBoundingClientRect();return [r.width,r.height,innerWidth,innerHeight]})()")
+    assert box[0] < box[2] and box[1] < box[3], box  # a window on a desk
+    close_editor(page, fr)
+    page.set_viewport_size({"width": 390, "height": 844})
+    fr = open_editor(page)
+    page.evaluate(STILL)
+    box = page.evaluate("(()=>{const r=document.querySelector('#h3pb-overlay iframe').getBoundingClientRect();return [r.width,r.height]})()")
+    assert box == [390, 844], box
+    assert fr.is_visible("#bSave")
+
+
+def test_editor_opened_from_an_app_speaks_of_the_app(page, base):
+    """Whoever runs an app may never have seen a node: there the editor says Save, and names the app."""
+    card_node(page, base)
+    fr = open_editor(page)
+    assert fr.inner_text("#bSave").strip() == "Save to node" and fr.inner_text(".hdr .sub") == "MiniMax H3 · ComfyUI node"
+    close_editor(page, fr)
+    into_app(page)
+    page.click(".h3pb-face button")
+    fr = builder_frame(page)
+    assert fr.inner_text("#bSave").strip() == "Save" and fr.inner_text(".hdr .sub") == "MiniMax H3 · ComfyUI app"
+    assert "node" not in fr.get_attribute("#bSave", "title").lower()
+    fr.evaluate("document.getElementById('s1_weather').value='in heavy rain';render()")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert json.loads(page.evaluate("n.widget('builder_state').value"))["vals"]["s1_weather"] == "in heavy rain"
 
 
 if __name__ == "__main__":

@@ -7,25 +7,96 @@ const NODE = "H3PromptBuilderUI";
 const STATE = "builder_state";
 const BUILDER_URL = new URL("./builder.html?embedded=1", import.meta.url).href;
 const OVERLAY_ID = "h3pb-overlay";
-const FACE_H = 94; // summary, sources line, two lines of preview
+const FACE_H = 103; // the card's slot on a node: headline, sources line, and two whole lines of the prompt (three under Nodes 2.0)
+const OWN_LINES = 3; // of the prompt, where the card's height is its own (Nodes 2.0)
+const MAX_LINES = 12; // of the prompt, however tall the card is made
+const PREVIEW_MAX = 240; // what the editor saves of the prompt (builder.html: saveToNode)
+// the editor's own marks (builder.html: its header's clapperboard, its edit pen)
+const SLATE = ["M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m3-4 3 3M8 10v10"];
+const PEN = ["M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4"];
 
+// Colours come from ComfyUI's theme (frontend 1.59: --base-foreground …; older ones: --input-text …), so the card sits in
+// a light or a dark ComfyUI alike. The violet and the orange are the editor's, mixed towards the text colour to stay readable.
 function addStyle() {
   if (document.getElementById("h3pb-style")) return;
   const s = document.createElement("style");
   s.id = "h3pb-style";
   s.textContent = `
-.h3pb-face{box-sizing:border-box;height:100%;overflow:hidden;cursor:pointer;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
-  color:var(--input-text,#ddd);background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444);border-radius:8px;padding:8px 10px}
-.h3pb-face:hover{border-color:#2dd4bf}
-.h3pb-face .h3pb-s{font-weight:600}
-.h3pb-face .h3pb-w{color:#f0b429;font-weight:600;margin-left:6px}
-.h3pb-face .h3pb-l{color:#5eead4;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.h3pb-face .h3pb-p{opacity:.72;margin-top:4px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.h3pb-face .h3pb-e{opacity:.72;font-style:italic}
-#${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.55);
-  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
-#${OVERLAY_ID} iframe{width:96vw;height:94vh;border:0;border-radius:14px;background:#f5f4f0;box-shadow:0 30px 80px rgba(0,0,0,.6)}`;
+.h3pb-face{--h3-fg:var(--base-foreground,var(--input-text,#ddd));--h3-bg:var(--component-node-widget-background,var(--comfy-input-bg,#222));
+  --h3-mut:var(--muted-foreground,var(--descrip-text,#999));--h3-acc:color-mix(in srgb,#7a69ff 70%,var(--h3-fg));
+  --h3-tag:color-mix(in srgb,#f97316 72%,var(--h3-fg));--h3-warn:var(--warning,#f0b429);
+  display:flex;flex-direction:column;justify-content:center;gap:5px;box-sizing:border-box;height:100%;min-height:0;overflow:hidden;cursor:pointer;
+  font:12px/17px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--h3-fg);background:var(--h3-bg);border-radius:8px;padding:7px 10px;
+  outline:1px solid transparent;outline-offset:-1px;transition:outline-color .15s}
+.h3pb-face:hover{outline-color:var(--h3-acc)}
+.h3pb-top{flex:none;display:flex;align-items:center;gap:9px;min-width:0}
+.h3pb-ico{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--h3-acc);color:var(--h3-bg)}
+.h3pb-face svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.h3pb-hd{flex:1 1 0;min-width:0}
+.h3pb-s{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-dot,.h3pb-f{font-weight:400;color:color-mix(in srgb,var(--h3-fg) 72%,transparent)}
+.h3pb-dot{white-space:pre}
+.h3pb-l,.h3pb-e{font-size:11px;line-height:15px;color:var(--h3-mut)}
+.h3pb-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-wired .h3pb-l{color:var(--h3-acc)}
+.h3pb-w{flex:none;align-self:flex-start;font-size:10.5px;line-height:17px;font-weight:600;padding:0 7px;border-radius:99px;color:var(--h3-warn);
+  background:color-mix(in srgb,var(--h3-warn) 16%,transparent)}
+.h3pb-p{position:relative;flex:0 1 auto;height:calc(var(--h3pb-own,2)*16px);min-height:16px;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;
+  font:11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:color-mix(in srgb,var(--h3-fg) 76%,transparent)}
+.h3pb-long .h3pb-p{flex-grow:1}
+.h3pb-x{position:absolute;inset:0 0 auto;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:var(--h3pb-n,2)}
+.h3pb-none,.h3pb-k{display:none}
+.h3pb-t{color:var(--h3-tag)}
+.h3pb-foot{display:none}
+.h3pb-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;margin:0;padding:0 12px;border:0;border-radius:8px;
+  cursor:pointer;font:500 13px/1 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--h3-fg);
+  background:color-mix(in srgb,var(--h3-fg) 9%,transparent);transition:background-color .15s}
+.h3pb-btn:hover{background:color-mix(in srgb,var(--h3-fg) 15%,transparent)}
+.h3pb-btn:focus-visible{outline:2px solid var(--h3-acc);outline-offset:2px}
+.h3pb-face[data-ctx=app]{height:auto;justify-content:flex-start;gap:10px;padding:12px;border-radius:10px}
+.h3pb-face[data-ctx=app] .h3pb-top{gap:10px}
+.h3pb-face[data-ctx=app] .h3pb-ico{width:34px;height:34px;border-radius:9px}
+.h3pb-face[data-ctx=app] .h3pb-ico svg{width:19px;height:19px}
+.h3pb-face[data-ctx=app] .h3pb-s{font-size:13px;line-height:18px;white-space:normal}
+.h3pb-face[data-ctx=app] .h3pb-m,.h3pb-face[data-ctx=app] .h3pb-f{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-face[data-ctx=app] .h3pb-f{font-size:12px;line-height:16px;color:var(--h3-mut)}
+.h3pb-face[data-ctx=app] .h3pb-dot,.h3pb-face[data-ctx=app]:not(.h3pb-wired) .h3pb-l{display:none}
+.h3pb-face[data-ctx=app] .h3pb-l{margin-top:2px;white-space:normal}
+.h3pb-face[data-ctx=app] .h3pb-e{font-size:12px;line-height:16px}
+.h3pb-face[data-ctx=app] .h3pb-p{flex:none;height:auto;max-height:112px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--h3-fg) 12%,transparent)}
+.h3pb-face[data-ctx=app] .h3pb-x{position:static;display:block;max-height:none}
+.h3pb-face[data-ctx=app] .h3pb-k{display:block;margin-top:6px;font:600 9.5px/16px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--h3-mut)}
+.h3pb-face[data-ctx=app] .h3pb-k:first-child{margin-top:0}
+.h3pb-face[data-ctx=app] .h3pb-ln{display:block}
+.h3pb-face[data-ctx=app] .h3pb-more::after{content:"";position:absolute;inset:auto 0 0 0;height:36px;pointer-events:none;
+  background:linear-gradient(to bottom,transparent,var(--h3-bg))}
+.h3pb-face[data-ctx=app] .h3pb-foot{display:flex}
+@media (max-width:767px),(pointer:coarse){.h3pb-btn{height:40px;font-size:14px}}
+#${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(6,7,10,.6);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:h3pb-in .16s ease-out both}
+#${OVERLAY_ID} .h3pb-win{position:relative;width:min(96vw,1760px);height:94vh;border-radius:14px;overflow:hidden;background:#f3f5fa;
+  box-shadow:0 30px 80px rgba(0,0,0,.55);animation:h3pb-rise .22s cubic-bezier(.2,.8,.2,1) both}
+#${OVERLAY_ID}[data-theme=dark] .h3pb-win{background:#101319}
+@media (prefers-color-scheme:dark){#${OVERLAY_ID}:not([data-theme]) .h3pb-win{background:#101319}}
+#${OVERLAY_ID} iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none;transition:opacity .16s ease-out}
+#${OVERLAY_ID}.h3pb-on iframe{opacity:1;pointer-events:auto}
+#${OVERLAY_ID} .h3pb-wait{position:absolute;inset:0;display:grid;place-items:center;color:#5145bf}
+#${OVERLAY_ID}[data-theme=dark] .h3pb-wait{color:#adabff}
+@media (prefers-color-scheme:dark){#${OVERLAY_ID}:not([data-theme]) .h3pb-wait{color:#adabff}}
+#${OVERLAY_ID} .h3pb-wait svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+  animation:h3pb-pulse 1.1s ease-in-out infinite alternate}
+#${OVERLAY_ID}.h3pb-on .h3pb-wait{display:none}
+#${OVERLAY_ID}.h3pb-out{pointer-events:none;animation:h3pb-out .14s ease-in both}
+#${OVERLAY_ID}.h3pb-out .h3pb-win{animation:h3pb-sink .14s ease-in both}
+@media (max-width:767px){#${OVERLAY_ID} .h3pb-win{width:100vw;height:100vh;height:100dvh;border-radius:0}}
+@keyframes h3pb-in{from{opacity:0}}
+@keyframes h3pb-out{to{opacity:0}}
+@keyframes h3pb-rise{from{opacity:0;transform:translateY(10px) scale(.985)}}
+@keyframes h3pb-sink{to{transform:translateY(6px) scale(.99)}}
+@keyframes h3pb-pulse{from{opacity:.35}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#${OVERLAY_ID},#${OVERLAY_ID} *{animation:none!important;transition:none!important}}`;
   document.head.append(s);
 }
 
@@ -343,20 +414,161 @@ function sourcesLine(node) {
   return `length: ${len} · size: ${size}`;
 }
 
+function icon(paths) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// The editor saves a short code line: "ref2va · 5.17s · 1 shot(s) · 1 subject(s) · 2 vary". The card says it in the editor's
+// own words (builder.html: MODES, the Clip tab's figures, "vary per run"). A part it does not know is shown as it was saved.
+const MODE_NAMES = new Map([["t2va", "Text only"], ["i2va", "First frame"], ["fl2va", "First + last"], ["l2va", "Last frame"], ["ref2va", "Full reference"]]);
+function plainWords(part) {
+  let m;
+  if ((m = /^(\d+(?:\.\d+)?)s$/.exec(part))) return `${m[1]} s`;
+  if ((m = /^(\d+) (shot|subject)\(s\)$/.exec(part))) return m[1] === "0" ? `no ${m[2]}s` : `${m[1]} ${m[2]}${m[1] === "1" ? "" : "s"}`;
+  if ((m = /^(\d+) vary$/.exec(part))) return `${m[1]} vary per run`;
+  return part;
+}
+function headline(summary) {
+  const parts = typeof summary === "string" ? summary.split(" · ").map(p => p.trim()).filter(Boolean) : [];
+  const head = el("div", "h3pb-s");
+  head.append(el("span", "h3pb-m", parts.length ? MODE_NAMES.get(parts[0]) ?? plainWords(parts[0]) : "Saved settings"));
+  if (parts.length > 1) head.append(el("span", "h3pb-dot", " · "), el("span", "h3pb-f", parts.slice(1).map(plainWords).join(" · ")));
+  return head;
+}
+
+// The start of the prompt. Its section names (h3_core.py: ref_sections) and its <Subject 1> / [Shot 1] labels are picked out;
+// all of it is somebody's text and only ever becomes text.
+const SECTIONS = new Set(["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]);
+const LABELS = /(<(?:Subject|Picture|Video|Audio) \d+>|\[Shot \d+\])/;
+function excerpt(preview) {
+  const box = el("div", "h3pb-p h3pb-none"), words = el("span", "h3pb-x");
+  box.append(words);
+  if (typeof preview !== "string") return box;
+  const lines = preview.split("\n").map(l => l.trim());
+  const blanks = () => { while (lines.length && !lines.at(-1)) lines.pop(); };
+  blanks();
+  if (preview.length >= PREVIEW_MAX && lines.length) {
+    // the editor's cut: a section name it left in two, or with nothing under it, says nothing
+    if ([...SECTIONS].some(name => `${name}:`.startsWith(lines.at(-1)))) lines.pop();
+    blanks();
+    if (lines.length) lines.push(`${lines.pop()} …`);
+  }
+  let rows = 0;
+  for (let line of lines) {
+    const m = /^([a-z_]+):(?:\s+|$)/.exec(line);
+    if (m && SECTIONS.has(m[1])) {
+      words.append(el("span", "h3pb-k", m[1].replaceAll("_", " ")));
+      line = line.slice(m[0].length);
+    }
+    if (!line) continue;
+    const row = el("span", "h3pb-ln");
+    line.split(LABELS).forEach((piece, i) => piece && row.append(i % 2 ? el("span", "h3pb-t", piece) : piece));
+    if (rows++) words.append(" "); // on a node the lines run on as one paragraph
+    words.append(row);
+  }
+  box.classList.toggle("h3pb-none", !words.firstChild);
+  return box;
+}
+
+// The lines of the excerpt. On a node the classic canvas gives the card its height, and Nodes 2.0 lets the card have its own
+// and stretches it when the node is made taller. So the card asks for OWN_LINES of the prompt (fewer when the prompt is
+// shorter), takes the room there is, and shows the whole lines that fit: never a part of one, and what is left of the room
+// goes evenly above and below. What it asks for does not depend on what it shows, or it could not be made smaller again.
+// In an app the card is as tall as it likes: the excerpt has a few lines more, and fades out when the prompt goes on.
+function fit(face) {
+  const p = face.querySelector(".h3pb-p"), words = p?.firstElementChild;
+  if (!words || !p.getClientRects().length) return; // not on screen: it is fitted when it is
+  if (face.dataset.ctx === "app") return void p.classList.toggle("h3pb-more", p.scrollHeight > p.clientHeight + 1);
+  const line = parseFloat(getComputedStyle(p).lineHeight) || 16;
+  face.style.setProperty("--h3pb-n", MAX_LINES);
+  const has = Math.max(1, Math.min(MAX_LINES, Math.round(words.offsetHeight / line))); // the lines the excerpt runs to at this width
+  face.style.setProperty("--h3pb-own", Math.min(has, OWN_LINES));
+  face.classList.toggle("h3pb-long", has > OWN_LINES);
+  face.style.setProperty("--h3pb-n", Math.max(1, Math.min(has, Math.floor((p.clientHeight + 0.5) / line))));
+}
+
+// The card is an element of its own so that it knows where ComfyUI puts it, and with what room. ComfyUI's App Mode moves
+// a widget's element out of the node into the app's list of inputs, and back when the app is left. Frontend 1.59 marks that
+// list three ways (AppModeWidgetList.vue: each input has a test id and its key; LinearControls.vue: the list has a test
+// id). Any one of them says "app"; with none, the card is the short one it is on a node, which works anywhere.
+const APP_INPUT = '[data-testid="app-mode-widget-item"],[data-testid="builder-widget-item"],[data-widget-key],[data-testid="linear-widgets"]';
+class Card extends HTMLElement {
+  #watch = null;
+  #frame = 0;
+  #tick = 0;
+  connectedCallback() {
+    this.dataset.ctx = this.closest(APP_INPUT) ? "app" : "node";
+    // ComfyUI's canvas checks the sources line whenever it draws the node (onDrawForeground, below). Under Nodes 2.0 and in
+    // an app it never draws it, so the card checks for itself: now, and once a second for as long as it is on the page.
+    this.refresh?.();
+    this.#tick = setInterval(() => document.hidden || this.refresh?.(), 1000);
+    fit(this);
+    // fitted a frame later: a card that changes its own height while it is being measured is an error in the console
+    this.#watch ??= new ResizeObserver(() => {
+      cancelAnimationFrame(this.#frame);
+      this.#frame = requestAnimationFrame(() => fit(this));
+    });
+    this.#watch.observe(this);
+  }
+  disconnectedCallback() {
+    this.#watch?.disconnect();
+    cancelAnimationFrame(this.#frame);
+    clearInterval(this.#tick);
+  }
+}
+if (!customElements.get("h3pb-card")) customElements.define("h3pb-card", Card);
+
+const OWN_SOURCES = "length: this node · size: this node";
+
+// A source that is renamed, bypassed or muted fires no connection event on this node, and while a workflow loads the
+// nodes behind the links are not all there yet. So the sources line is checked again whenever the node is drawn, and by
+// the card itself (a few links followed; nothing is written unless the line changed).
+function refreshSources(node) {
+  try {
+    if (node.__h3pb?.line != null && node.__h3pb.line !== sourcesLine(node)) paintFace(node);
+  } catch {
+    // drawing must go on
+  }
+}
+
 function paintFace(node) {
   const face = node.__h3pb?.face;
   if (!face) return;
   const s = readState(node);
-  if (s === null) return face.replaceChildren(el("div", "h3pb-e", "builder_state isn't valid JSON — open the editor and press Save"));
-  if (!s.vals || !Object.keys(s.vals).length) return face.replaceChildren(el("div", "h3pb-e", "Open the editor to set things up."));
-  const head = el("div", "h3pb-s", s.summary || "Saved settings");
-  const n = Number(s.warnings) || 0;
-  if (n > 0) head.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
+  const mark = el("span", "h3pb-ico");
+  mark.append(icon(SLATE));
+  const hd = el("div", "h3pb-hd"), top = el("div", "h3pb-top");
+  top.append(mark, hd);
+  face.classList.remove("h3pb-wired");
+  const unset = s === null ? ["Can't read the saved prompt", "builder_state isn't valid JSON — open the editor and press Save"]
+    : !s.vals || !Object.keys(s.vals).length ? ["No prompt yet", "Open the editor to set things up."] : null;
+  // shown in an app only, where there is no node with a button under the card; a click on it is a click on the card
+  const edit = el("button", "h3pb-btn"), foot = el("div", "h3pb-foot");
+  edit.type = "button";
+  edit.append(icon(PEN), "Edit prompt");
+  foot.append(edit);
+  if (unset) {
+    hd.append(el("div", "h3pb-s", unset[0]), el("div", "h3pb-e", unset[1]));
+    return face.replaceChildren(top, foot);
+  }
   const line = sourcesLine(node);
   node.__h3pb.line = line;
   const sources = el("div", "h3pb-l", line);
   sources.title = line; // the line is cut short when it does not fit
-  face.replaceChildren(head, sources, el("div", "h3pb-p", s.preview || ""));
+  face.classList.toggle("h3pb-wired", line !== OWN_SOURCES);
+  hd.append(headline(s.summary), sources);
+  const n = Number(s.warnings);
+  if (Number.isInteger(n) && n > 0) top.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
+  face.replaceChildren(top, excerpt(s.preview), foot);
+  fit(face);
 }
 
 function noSerialize(w) {
@@ -371,11 +583,14 @@ function setup(node) {
   if (!w || node.__h3pb) return;
   addStyle();
   w.hidden = true;
-  const face = el("div", "h3pb-face");
+  const face = el("h3pb-card", "h3pb-face");
   face.title = "Click to edit";
   face.addEventListener("click", () => openEditor(node));
+  face.refresh = () => refreshSources(node);
   node.__h3pb = { face };
-  noSerialize(node.addDOMWidget("h3pb_summary", "h3pb_summary", face, { serialize: false, getMinHeight: () => FACE_H, getMaxHeight: () => FACE_H }));
+  const panel = node.addDOMWidget("h3pb_summary", "h3pb_summary", face, { serialize: false, getMinHeight: () => FACE_H, getMaxHeight: () => FACE_H });
+  panel.label = "Prompt"; // what ComfyUI's App Mode lists this input as. Its name stays: saved apps point at it.
+  noSerialize(panel);
   noSerialize(node.addWidget("button", "Edit prompt…", null, () => openEditor(node), { serialize: false }));
   node.setSize([Math.max(node.size?.[0] ?? 0, 340), node.size?.[1] ?? 120]);
   paintFace(node);
@@ -654,38 +869,87 @@ function liveNode(node) {
   return asked ? null : node;
 }
 
+// Light or dark, as ComfyUI's page is now: read from the page's own background, which every colour palette sets. "" when
+// the page does not say.
+function hostTheme() {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/.exec(getComputedStyle(document.body).backgroundColor);
+  if (!m || (m[4] !== undefined && parseFloat(m[4]) < (m[4].endsWith("%") ? 50 : 0.5))) return "";
+  return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 128 ? "dark" : "light";
+}
+
+// The theme the editor will come up in: its own setting when that is light or dark (builder.html keeps it in this origin's
+// storage), else ComfyUI's. The window waits in that colour, so nothing flashes when the editor appears.
+function editorTheme(host) {
+  try {
+    const own = JSON.parse(localStorage.getItem("h3pb.theme") ?? "null");
+    if (own === "light" || own === "dark") return own;
+  } catch {
+    // no storage, or not the editor's: ComfyUI's theme it is
+  }
+  return host;
+}
+
 function openEditor(node) {
-  if (document.getElementById(OVERLAY_ID)) return;
+  const up = document.getElementById(OVERLAY_ID);
+  if (up && !up.classList.contains("h3pb-out")) return; // one editor at a time
+  up?.remove(); // a window on its way out makes room at once
   addStyle();
-  const overlay = el("div");
+  const card = node.__h3pb?.face, host = hostTheme(), theme = editorTheme(host);
+  const from = document.activeElement; // where the keyboard was: it goes back there
+  const overlay = el("div"), win = el("div", "h3pb-win"), wait = el("div", "h3pb-wait");
   overlay.id = OVERLAY_ID;
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "H3 Prompt Builder");
+  if (theme) overlay.dataset.theme = theme;
+  wait.append(icon(SLATE));
   const frame = document.createElement("iframe");
   frame.title = "H3 Prompt Builder";
-  frame.src = `${BUILDER_URL}&v=${Date.now()}`; // ComfyUI only sends no-store for .js/.css; always load the current editor
-  overlay.append(frame);
+  // ComfyUI only sends no-store for .js/.css; always load the current editor. It is told ComfyUI's theme, and whether it
+  // was opened from an app's list of inputs, where nobody need know what a node is.
+  frame.src = `${BUILDER_URL}&v=${Date.now()}${host ? `&theme=${host}` : ""}${card?.dataset.ctx === "app" ? "&host=app" : ""}`;
+  win.append(wait, frame);
+  overlay.append(win);
   document.body.append(overlay);
 
   // The editor is served by ComfyUI itself, next to this file: messages go only to, and are taken only from, a page of this
   // origin in that frame. Should the frame ever show another site, it hears nothing and is not listened to.
   const ask = msg => frame.contentWindow?.postMessage(msg, location.origin);
+  let ready = false, sent = false, closed = false;
+  // The window appears when the editor has the node's settings: no empty page, no settings that change under the eye.
+  const show = () => overlay.classList.add("h3pb-on");
+  frame.addEventListener("load", () => setTimeout(() => ready || show(), 1500)); // a page that is not the editor is shown as it is
   const close = () => {
+    if (closed) return;
+    closed = true;
     removeEventListener("message", onMessage);
     removeEventListener("keydown", onKey, true);
-    overlay.remove();
+    // the keyboard goes back to where it was. A Save has drawn the card anew: then that is the card's new button.
+    const back = from?.isConnected ? from : from?.matches?.(".h3pb-btn") ? card?.querySelector(".h3pb-btn") : null;
+    if (back && back !== document.body) back.focus?.({ preventScroll: true });
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return overlay.remove();
+    overlay.classList.add("h3pb-out"); // a short fade; ComfyUI's keys are its own again already
+    overlay.addEventListener("animationend", e => e.target === overlay && overlay.remove());
+    setTimeout(() => overlay.remove(), 400); // should the fade never end
   };
+  // Asked to close: the editor answers, after asking about unsaved changes. Before it has the settings there is nothing to
+  // lose and maybe nobody to answer, so the window just closes.
+  const leave = () => (sent ? ask({ type: "h3pb:requestClose" }) : close());
   const onKey = e => {
     // keep ComfyUI's shortcuts away while the editor is open
-    if (e.key === "Escape") ask({ type: "h3pb:requestClose" });
+    if (e.key === "Escape") leave();
     e.stopPropagation();
   };
   const onMessage = async e => {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
     const m = e.data;
     if (m.type === "h3pb:ready") {
+      ready = true;
       // the index of the extra option packs is small; each of their lists is fetched when the editor asks (h3pb:cat)
       const [config, embeddings, packs] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", []), getJSON("/h3pb/packs", null)]);
       const init = { type: "h3pb:init", config, packs, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
                      wired: wiredInputs(node), lengthWired: wiredInputs(node).length };
+      if (closed) return;
       try {
         ask({ ...init, graph: readGraph(node) });
       } catch (err) {
@@ -693,7 +957,9 @@ function openEditor(node) {
         console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
         ask({ ...init, graph: { ok: false } });
       }
+      sent = true;
       frame.contentWindow?.focus();
+      requestAnimationFrame(() => requestAnimationFrame(show)); // two frames: the editor has drawn the settings
     } else if (m.type === "h3pb:save" && m.state) {
       // written to the node the workflow has now, which after an undo is not the object the editor was opened on
       const live = liveNode(node);
@@ -730,7 +996,7 @@ function openEditor(node) {
       close();
     }
   };
-  overlay.addEventListener("mousedown", e => { if (e.target === overlay) ask({ type: "h3pb:requestClose" }); });
+  overlay.addEventListener("mousedown", e => { if (e.target === overlay) leave(); });
   addEventListener("message", onMessage);
   addEventListener("keydown", onKey, true);
 }
@@ -766,17 +1032,10 @@ app.registerExtension({
       paintFace(this);
       return r;
     };
-    // A source that is renamed, bypassed or muted fires no connection event on this node, and while a workflow loads
-    // the nodes behind the links are not all there yet. So when the node is drawn, the sources line is checked again
-    // (a few links followed; nothing is written unless the line changed).
     const drawn = nodeType.prototype.onDrawForeground;
     nodeType.prototype.onDrawForeground = function () {
       const r = drawn?.apply(this, arguments);
-      try {
-        if (this.__h3pb?.line != null && this.__h3pb.line !== sourcesLine(this)) paintFace(this);
-      } catch {
-        // drawing must go on
-      }
+      refreshSources(this);
       return r;
     };
   },
