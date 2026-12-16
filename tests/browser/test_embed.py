@@ -41,7 +41,7 @@ def open_embedded(page, base, init, chars=None):
 
 
 def test_standalone_unchanged(page, base):
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html")  # the library on, as the page opens: nothing of it is fetched or written until asked for
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert hashlib.sha256(page.evaluate("last.plain").encode()).hexdigest() == STANDALONE_SHA
     assert hashlib.sha256(page.evaluate("last.plain").replace("\n\n", "\n").encode()).hexdigest() == OLD_STANDALONE_SHA
@@ -201,7 +201,7 @@ def test_old_preset_reproduces_its_prompt(page, base):
     from _load import load_core, load_package, PKG
     core = load_core(); load_package()
     UI = importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last==='object'&&last.plain")
     old = page.evaluate("""(newKeys)=>{const s=getState();for(const k of newKeys)delete s.vals[k];
       s.ui.mode='ref2va';s.vals.subj1_source='Picture 1';s.vals.pic1_role='subject definition';s.locks=[];return s}""", list(NEW_KEYS))
@@ -357,7 +357,7 @@ def test_old_state_shows_upgrade_note(page, base):
     for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), {}, {"v": 1, "vals": {}}, None):
         frame, fr = open_embedded(page, base, {"state": new, "embeddings": []})
         assert fr.evaluate(NOTE_SHOWN) is False, new
-    page.goto(base + "/docs/index.html")  # the stand-alone page edits no node
+    page.goto(base + "/docs/index.html?packs=")  # the stand-alone page edits no node
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate(NOTE_SHOWN) is False
 
@@ -444,7 +444,7 @@ def test_dollar_signs_survive(page, base):
     # the same for a name put into an action, and for templates from the options file
     odd = {"dialogue_format": "<d>{[{lang}] {line} {oops} $& {} }{</d>",
            "headers_v2": {"fl2va": "Ends {end_time} at {last_shot} {x} $& { {}"}}
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     plain = page.evaluate("""([s,odd])=>{cfg=Object.assign(JSON.parse(JSON.stringify(DEF)),odd);build();setState(s);
       const acts=[...$('s1_subj1_action').options].map(o=>o.value);
@@ -744,7 +744,7 @@ def test_mode_switch_sets_and_clears_as_pic(page, base):
 
 
 def test_as_pic_is_never_shuffled(page, base):
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.evaluate("setMode('i2va')")
     assert page.evaluate(PICF + ".map(id=>v(id))") == [AS_PIC] * 7
@@ -1081,7 +1081,7 @@ def test_config_is_read_only_when_embedded(page, base):
 
 
 def test_config_still_editable_standalone(page, base):
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.click("#tabs button[data-t=opts]")
     assert page.evaluate("$('cfg').readOnly") is False
@@ -1388,7 +1388,7 @@ def test_old_1024_square_offers_768(page, base):
     assert fr.evaluate("last.W.map(w=>w[1]).filter(m=>m.includes('pixel budget'))") == notes_of(out, "pixel budget") == [BUDGET.format(1344, 800)]
     assert shown(fr, ["use768"]) == []
     # the stand-alone page migrates an old preset the same way
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.evaluate("setState({ui:{...ui},vals:{aspect:'9:16 · 768×1344'},locks:[]})")
     assert page.evaluate("[v('shape'),last.wh]") == ["9:16", [768, 1344]]
@@ -1472,7 +1472,7 @@ def test_drag_cut_updates_proportion(page, base):
     assert fr.evaluate("[v('s2_cutp'),v('s3_cutp')]") == ["", ""] and fr.evaluate(CUTS) == ["At 00:03.400", "At 00:06.800"]
     assert saved_run(page, frame, 2)[1][0] == fr.evaluate("last.plain")
     # the stand-alone page upgrades an old preset the same way
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.evaluate("setState({ui:{...ui,len:124,lenMode:'preset',shots:2},vals:{s2_cut:'2.6'},locks:[]})")
     assert page.evaluate("[v('s2_cutp')].concat(" + CUTS + ")") == ["0.5032", "At 00:02.600"]
@@ -2099,7 +2099,7 @@ def test_mode_switch_keeps_picked_and_loaded_fields(page, base):
     frame.locator("#modes button[data-m=fl2va]").click()
     assert fr.evaluate(three) == [AS_PIC] * 3
     # Shuffle counts as the user's doing: what it drew is not taken back by the next mode switch
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("getState().own") == []
     for _ in range(6):
@@ -2365,7 +2365,7 @@ def test_style_lives_in_look_card(page, base):
     assert fr.evaluate(LOOKV) == expect_look(options_file(), "Thriller")
     assert fr.evaluate("last.plain") == node_with_cfg(cfg, fr.evaluate("stateForSave()"))[0]
     # the stand-alone page has the same card
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("!!$('s1_style').closest('#lookCard')&&$('s1_style').getClientRects().length>0")
     page.locator("#lookSeg button[data-look='Dreamy']").click()
@@ -2375,7 +2375,7 @@ def test_style_lives_in_look_card(page, base):
 def test_vary_count_only_counts_real_draws(page, base):
     core = core_mod()
     # stand-alone: nothing is "set to vary" there, and the page never says so
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("$('lockInfo').textContent") == "" and not page.is_visible("#lookDiceInfo")
     page.locator("#lookSeg button[data-look='Conversation']").click()
@@ -2902,7 +2902,7 @@ def test_shuffle_within_a_look_is_not_set_by_hand(page, base):
     from the look. Those fields get no mark, stay through a chip click or a mode switch, and the next look replaces them.
     With the switch off, or for a field no look governs, a shuffled value is the user's, as before."""
     cfg = options_file()
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.locator("#lookSeg button[data-look='Warm drama']").click()
     for _ in range(40):
@@ -3033,7 +3033,7 @@ RUNTIME = "its value is only known when the workflow runs, so the preview uses"
 
 
 def test_standalone_has_no_source_strip(page, base):
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("[!!$('srcStrip'),GRAPH,last.frames===ui.len]") == [False, None, True]
     assert page.evaluate("$('panels').textContent.includes('Reference pictures')") is False
@@ -3365,7 +3365,7 @@ RULES = [
 
 
 def test_standalone_has_no_wiring_card(page, base):
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("[!!$('wireCard'),$('panels').textContent.includes('Wiring'),wiringProblems()]") == [False, False, []]
     # a graph handed to the page on its own changes nothing, and asks nobody for anything
@@ -3489,7 +3489,7 @@ def test_unsaved_is_said_and_the_editor_stays(page, base):
     frame.locator("#bSave").click()
     assert fr.evaluate("$('saveErr').hidden") is True
     # the page on its own has the note hidden and takes no such message
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     page.evaluate("postMessage({type:'h3pb:unsaved'},'*')")
     page.wait_for_timeout(100)
@@ -4015,7 +4015,7 @@ def test_batch_runs_read_as_the_node_writes_them(page, base):
 def test_standalone_shuffle_draws_the_cast_fields(page, base):
     """Stand-alone: Shuffle and Batch draw a person's age, build, hair, mood, colours and marks like any other field; a
     padlock keeps one fixed; Every combination counts them."""
-    page.goto(base + "/docs/index.html")
+    page.goto(base + "/docs/index.html?packs=")
     page.wait_for_function("typeof last!=='undefined' && last.plain.length>0")
     assert page.evaluate("isHuman(1)") and page.evaluate("$('comboInfo').textContent") == ""
     assert page.evaluate("%s.map(a=>!!$('f_subj1_'+a).querySelector('.lock'))" % json.dumps(DICE_ROWS + ["accent"])) == [True] * 6 + [False]
@@ -5286,7 +5286,7 @@ def test_characters_stand_alone(page, base):
     """The page on its own keeps characters in this browser's storage, and survives a file there that cannot be read. An
     applied character is locked, so Shuffle and Batch leave them as saved."""
     def load():
-        page.goto(base + "/docs/index.html")
+        page.goto(base + "/docs/index.html?packs=")
         page.wait_for_function("typeof last!=='undefined' && last.plain.length>0 && CH.ready")
         page.click("#tabs button[data-t=subjects]")
 

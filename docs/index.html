@@ -158,6 +158,21 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .cfb{min-width:0;display:grid;gap:7px;justify-items:start}
 .chips{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .chips .chip{text-align:left;max-width:100%;padding:4px 11px}
+/* the picker (long lists): a search box over a list that draws only the rows on screen */
+.pick{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--bd);border-radius:12px;box-shadow:var(--shl);display:flex;flex-direction:column;overflow:hidden}
+.pick[hidden]{display:none}
+.pick input{border:0;border-bottom:1px solid var(--bd);border-radius:0;padding:10px 12px;background:transparent;box-shadow:none}
+.pick .pn{font-size:11.5px;color:var(--mut);padding:5px 12px 4px}
+.pick .pl{position:relative;overflow-y:auto;flex:1;min-height:90px;max-height:330px}
+.pick .ps{position:relative}
+.pick .pr{position:absolute;left:0;right:0;height:30px;padding:0 12px;display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .pr span{overflow:hidden;text-overflow:ellipsis}
+.pick .pr small{margin-left:auto;color:var(--mut);font-size:11px}
+.pick .pr.ph{cursor:default;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.pick .pr.act{background:var(--acc2)}
+.pick .pr.on{font-weight:600;color:var(--acc)}
+.chip.more{border-style:dashed;color:var(--mut)}
+.pk+.pk{margin-top:10px}
 .chip.on{border-color:var(--pc,var(--acc));background:var(--acc2);background:color-mix(in srgb,var(--pc,var(--acc)) 13%,transparent);box-shadow:inset 0 0 0 1px var(--pc,var(--acc));font-weight:600}
 .subj .chip:hover{border-color:var(--pc);background:var(--acc2);background:color-mix(in srgb,var(--pc) 9%,transparent)}
 .chip:disabled{cursor:default}
@@ -1054,6 +1069,7 @@ const DEF={
     ]
   }
 };
+const PACK_INDEX={"format":2,"packs":[{"id":"library","title":"Library","description":"925 more places, times, weather, light, framings, styles, people, animals, creatures, vehicles, looks, clothes, actions, sounds, music, voices and cast details. It only adds options: nothing built in changes.","count":925,"categories":{"fields.setting":132,"fields.time_of_day":13,"fields.weather":18,"fields.atmosphere":30,"fields.lighting":35,"fields.composition":15,"fields.style":25,"subjects.identity":199,"subjects.appearance":37,"subjects.attire":53,"subjects.state":32,"subjects.prop":34,"subjects.action":58,"soundscape.ambient":30,"soundscape.action_sfx":26,"soundscape.human_nonverbal":10,"music.instrumentation":35,"music.tempo":3,"music.rhythm":6,"music.dynamics":5,"cast.age":3,"cast.build":4,"cast.hair":23,"cast.mood":12,"cast.palette":8,"cast.marks":11,"cast.accent":18,"cast.extras":7,"cast.extras_doing":5,"cast.relations":11,"cast.formations":5,"voices":10,"onscreen_text":12}}]};  /* the extra option packs this page can fetch (tools/build_pages.py, from docs/options/index.json) */
 const MOTIONS={"(none)":"","static shot":"holds a static shot","push in":"pushes in","pull out":"pulls out","zoom in":"zooms in","zoom out":"zooms out","pan left":"pans left","pan right":"pans right","truck left":"trucks left","truck right":"trucks right","tilt up":"tilts up","tilt down":"tilts down","pedestal up":"pedestals up","pedestal down":"pedestals down","arc shot":"moves in an arc around the subject","tracking shot":"tracks the subject","POV":"shows a POV view","shake slightly":"shakes slightly","shake strongly":"shakes strongly","roll clockwise":"rolls clockwise","roll counterclockwise":"rolls counterclockwise"};
 const AMPS=["(default)","small","large"],SPEEDS=["(default)","slow","fast"];
 const NP=9,NV=3,NA=3,upto=(n,f)=>Array.from({length:n},(_,k)=>f(k+1));
@@ -1366,6 +1382,181 @@ const art2=x=>(!x||/^(a|an|the|some)\b/i.test(x))?x:art(x);
 const pairs=x=>Array.isArray(x)?x.map(o=>Array.isArray(o)?o:[o,1]):Object.entries(x||{}).map(([k,w])=>[k,typeof w==="number"?w:1]);
 const flatP=g=>[["",1]].concat(Object.entries(g||{}).flatMap(([k,a])=>pairs(a).map(([o,w])=>[k+SEP+o,w])));
 const flat=g=>flatP(g).map(p=>p[0]);
+/* ---------- option packs (docs/superpowers/specs/2026-12-16-option-packs-design.md; h3_packs.py) ----------
+   cfg is BASE (the options file the node reads: the core pack and your own) with the node's extra packs (the library) added to
+   the lists that have been fetched. A list only ever takes in every turned-on pack that adds to it, in pack order, the way
+   h3_packs.merged() does for the node, so the preview and a run draw from the same list. A list is fetched when something
+   needs it: a picker opening, a dice mark, Vary all, Shuffle, Preview a run, or a saved value the options file lacks. */
+const CAT_RES=[[/^s[0-9]+_subj[0-9]+_action$/,()=>"subjects.action"],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
+  [/^subj[0-9]+_(age|build|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
+  [/^s[0-9]+_([a-z_]+)$/,m=>"fields."+m[1]],[/^snd_([a-z_]+)$/,m=>"soundscape."+m[1]],[/^mus_([a-z_]+)$/,m=>"music."+m[1]],
+  [/^extras_who$/,()=>"cast.extras"],[/^extras_doing$/,()=>"cast.extras_doing"],[/^relation$/,()=>"cast.relations"],[/^formation$/,()=>"cast.formations"]];
+const catOf=id=>{if(typeof id!=="string")return null;for(const[r,f]of CAT_RES){const m=id.match(r);if(m)return f(m)}return null};  // h3_packs.category_of
+const getPath=(o,path)=>{for(const k of path.split(".")){if(!isObj(o)||!has(o,k))return undefined;o=o[k]}return o};
+const putPath=(o,path,x)=>{const ks=path.split(".");for(const k of ks.slice(0,-1)){if(!isObj(o[k]))o[k]={};o=o[k]}o[ks[ks.length-1]]=x};
+const catFile=c=>c.replace(/[^A-Za-z0-9_.-]+/g,"_")+".json";  // h3_packs.category_file
+const catKey=(p,c)=>p+"/"+c;
+let BASE=DEF,PACKS=null,packsOn=new Set(),CATS={},STATE_PACKS=null,KEYS=new Map();
+/* the index as it came (from the node's server, or built into the stand-alone page): a list of {id, title, description, count, categories} */
+const cleanIndex=x=>isObj(x)&&Array.isArray(x.packs)?{packs:x.packs.filter(p=>isObj(p)&&typeof p.id==="string"&&isObj(p.categories))}:null;
+const packList=()=>PACKS?PACKS.packs.filter(p=>packsOn.has(p.id)):[];  // in pack order, as the index lists them
+const packsFor=c=>c?packList().filter(p=>has(p.categories,c)):[];
+const catReady=c=>packsFor(c).every(p=>isObj(CATS[catKey(p.id,c)]));
+const catPending=c=>packsFor(c).some(p=>!has(CATS,catKey(p.id,c))||CATS[catKey(p.id,c)] instanceof Promise);
+const catMore=c=>packsFor(c).reduce((a,p)=>a+(+p.categories[c]||0),0);
+/* Which packs a node draws from: what its state says; else, for a new node, every extra pack; else (a node saved before packs,
+   whose seeds must keep drawing what they drew) none. */
+function setPacks(index,state){PACKS=cleanIndex(index);const sp=isObj(state)&&Array.isArray(state.packs)?state.packs.filter(x=>typeof x==="string"):null;
+  STATE_PACKS=sp;const ids=PACKS?PACKS.packs.map(p=>p.id):[];
+  packsOn=new Set(sp?sp.filter(x=>ids.includes(x)):!cleanState(state)?ids:[])}
+const savedPacks=()=>PACKS?[...new Set(packList().map(p=>p.id).concat((STATE_PACKS||[]).filter(x=>!PACKS.packs.some(p=>p.id===x))))]:STATE_PACKS;
+/* h3_packs._append: the words a list does not have yet, at its end; a weight other than 1 turns the list into {words: weight} */
+function appendOpts(t,rows){const W=w=>typeof w==="number"?w:1;
+  if(isObj(t)){for(const[x,w]of rows)if(!has(t,x))t[x]=W(w);return t}
+  const have=new Set(t);if(rows.some(([x,w])=>!have.has(x)&&W(w)!==1))return appendOpts(Object.fromEntries(t.map(x=>[x,1])),rows);
+  for(const[x]of rows)if(!have.has(x)){have.add(x);t.push(x)}return t}
+function mergedCfg(){const out=JSON.parse(JSON.stringify(BASE));
+  for(const c of new Set(packList().flatMap(p=>Object.keys(p.categories)))){if(!catReady(c))continue;
+    for(const p of packsFor(c)){const d=CATS[catKey(p.id,c)];let cur=getPath(out,c);
+      if(d.grouped){if(cur===undefined){cur={};putPath(out,c,cur)}if(!isObj(cur))continue;for(const[g,rows]of Object.entries(d.groups))cur[g]=appendOpts(has(cur,g)?cur[g]:[],rows)}
+      else if(cur===undefined)putPath(out,c,appendOpts([],d.options));else if(Array.isArray(cur)||isObj(cur))putPath(out,c,appendOpts(cur,d.options))}}
+  return out}
+let catReq=0;const catWait=new Map();
+function loadCat(p,c){const k=catKey(p,c);if(has(CATS,k))return Promise.resolve(CATS[k]);
+  const pr=(EMBED?new Promise(res=>{const id=++catReq;catWait.set(id,res);toHost({type:"h3pb:cat",id,pack:p,category:c})})
+      :fetch(`options/${encodeURIComponent(p)}/${catFile(c)}`).then(r=>r.ok?r.json():null))
+    .catch(()=>null).then(d=>{const ok=isObj(d)&&d.category===c&&(d.grouped?isObj(d.groups)&&Object.values(d.groups).every(Array.isArray):Array.isArray(d.options));
+      CATS[k]=ok?d:false;
+      if(ok)for(const[g,rows]of d.grouped?Object.entries(d.groups):[["",d.options]])for(const r of rows)if(Array.isArray(r)&&typeof r[2]==="string")KEYS.set((g?g+SEP:"")+r[0],r[2]);  // the prebuilt search keys
+      else toast(`Couldn't load the ${(PACKS.packs.find(x=>x.id===p)||{}).title||p} options for ${c}`,"alert",3200);
+      return CATS[k]});
+  CATS[k]=pr;return pr}
+function catAnswered(m){const r=catWait.get(m.id);if(r){catWait.delete(m.id);r(m.data)}}
+/* Fetch the turned-on packs' part of these lists, put them in, and refresh the fields that show them. -> true if any came. */
+async function needCats(cs){const want=[...new Set(cs)].filter(c=>catPending(c));if(!want.length)return false;
+  await Promise.all(want.flatMap(c=>packsFor(c).map(p=>loadCat(p.id,c))));
+  cfg=mergedCfg();refreshCats(want);return true}
+/* Run fn now when every list it needs is here (so a click stays one step), or as soon as they are. */
+function withCats(cs,fn){const want=cs.filter(c=>catPending(c));if(!want.length)return fn();needCats(want).then(fn)}
+const allCats=()=>[...new Set(packList().flatMap(p=>Object.keys(p.categories)))];
+const shufCats=root=>[...new Set([...(root||$("panels")).querySelectorAll("select[data-shuf]")].map(s=>s._cat).filter(Boolean))];
+/* the lists a saved state needs at once: those its values or its dice marks are from, if the options file alone lacks them */
+function stateCats(st){if(!isObj(st)||!isObj(st.vals))return[];const out=new Set();
+  for(const[k,x]of Object.entries(st.vals)){const c=catOf(k);if(!c||!packsFor(c).length||typeof x!=="string"||!x)continue;
+    const L=getPath(BASE,c),g=x.includes(SEP)?x.split(SEP)[0]:null,it=g?x.slice(g.length+SEP.length):x,
+      inL=l=>Array.isArray(l)?l.includes(it):isObj(l)&&has(l,it);
+    if(!(g&&isObj(L)?inL(L[g]):inL(L)))out.add(c)}
+  for(const id of Array.isArray(st.vary)?st.vary:[]){const c=catOf(id);if(c&&packsFor(c).length)out.add(c)}
+  return[...out]}
+/* a value put in that the field's list lacks: when a turned-on pack's part of that list is still to come, fetch it (refreshCats
+   then takes the "(not in config)" flag off a value that is in it) */
+const lateCats=new Set(),lateCat=id=>{const c=catOf(id);if(c&&catPending(c))lateCats.add(c)};
+function fetchLate(){if(!lateCats.size)return;const cs=[...lateCats];lateCats.clear();needCats(cs)}
+function refreshCats(cs){const set=new Set(cs);let any=false;
+  for(const s of document.querySelectorAll("#panels select")){if(!s._src||!set.has(s._cat))continue;any=true;setModel(s,pairs(s._src()));
+    for(const o of[...s.options])if(o.dataset.x&&s._M.has(o.value)){const on=o.selected,x=o.value;o.remove();if(on)s.value=x;if(stale.get(s.id)===x)stale.delete(s.id)}}  // a value flagged "(not in config)" is an option now
+  if(!any)return;range(cfg.subjects.max_subjects).forEach(j=>filterSubj(j));paintDice();if(INIT)render()}
+/* the Config tab's switches: one per extra pack, for this node */
+function paintPacks(){const box=$("packsBox");if(!box)return;const L=PACKS?PACKS.packs:[];box.closest(".card").hidden=!L.length;
+  box.replaceChildren(...L.map(p=>{const t=tog("pack_"+p.id,"",packsOn.has(p.id),()=>setPack(p.id,$("pack_"+p.id).checked));t.querySelector("input").dataset.nosave="1";
+    t.querySelector("span").replaceChildren(h("b",{},p.title||p.id),` · ${(+p.count||0).toLocaleString("en-US")} options`);
+    return h("div",{class:"pk"},t,p.description?h("div",{class:"hint"},p.description):null)}),
+    h("div",{class:"hint",id:"packsNote"},packsOn.size?"Random runs of this node draw from the packs that are on. Turning one off or on changes which seeds give which prompt.":"This node draws from the built-in options only."+(STATE_PACKS===null&&INIT&&cleanState(INIT)?" It was saved before option packs, so its seeds keep giving the prompts they gave.":"")))}
+function setPack(id,on){if(on)packsOn.add(id);else packsOn.delete(id);
+  const st=getState(),go=()=>{cfg=mergedCfg();build();FRESH=getState().vals;setState(st,true);paintPacks();
+    const p=PACKS.packs.find(x=>x.id===id);toast(`${p&&p.title||id} ${on?"on":"off"} for this node`,"check")};
+  if(!on)return go();
+  needCats([...new Set([...stale.keys(),...locks].map(catOf).filter(Boolean))]).then(go)}
+
+/* ---------- long lists: kept in memory, not in the page ----------
+   A select's options are a list in memory (s._L). Up to BIG of them are also in the page, as they always were; a longer list
+   (the library on) keeps only the options that have been picked, and a click opens the picker instead of the browser's list.
+   optsOf(s) gives the options either way, in list order, so everything that reads a field's options reads them the same. */
+const BIG=30,CHIP_MAX=12,NSET=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value");
+function optNode(s,x,w){const g=x.includes(SEP)?x.split(SEP)[0]:null,o=h("option",{value:x,data:{w}},g?x.split(SEP)[1]:x===""?"(none)":x);
+  if(x===AS_PIC){o.dataset.aspic="1";o.hidden=o.disabled=!FRAME_PICS[ui.mode]}
+  if(!g){s.append(o);return o}
+  let og=[...s.children].find(e=>e.tagName==="OPTGROUP"&&e.label===g);
+  if(!og){og=h("optgroup",{label:g});const off=!!s._off&&s._off.has(g);og.hidden=off;og.disabled=off;s.append(og)}
+  og.append(o);return o}
+function setModel(s,list){const cur=s._L?s.value:null,flagged=[...s.options].filter(o=>o.dataset.x);
+  s._L=list;s._M=new Map(list.map((p,i)=>[p[0],i]));s._D=null;s._lazy=list.length>BIG;
+  s.replaceChildren();
+  if(!s._lazy)for(const[x,w]of list)optNode(s,x,w);else if(list.length)optNode(s,list[0][0],list[0][1]);  // a select shows its first option until told otherwise
+  s.append(...flagged);
+  if(cur!=null)s.value=cur;
+  s.classList.toggle("lazy",s._lazy)}
+function lazyValue(s){Object.defineProperty(s,"value",{configurable:true,get(){return NSET.get.call(this)},
+  set(x){if(this._lazy&&this._M.has(x)&&![...this.options].some(e=>e.value===x))optNode(this,x,this._L[this._M.get(x)][1]);NSET.set.call(this,x)}})}
+function optsOf(s){if(!s._lazy)return[...s.options];
+  if(!s._D){const G=new Map(),SELF={tagName:"SELECT"},grp=g=>{if(!G.has(g))G.set(g,{tagName:"OPTGROUP",label:g,get disabled(){return!!s._off&&s._off.has(g)}});return G.get(g)};
+    s._D=s._L.map(([x,w])=>{const g=x.includes(SEP)?x.split(SEP)[0]:null,it=g?x.split(SEP)[1]:x===""?"(none)":x;
+      return{value:x,textContent:it,label:it,dataset:{w:String(w)},get disabled(){return x===AS_PIC&&!FRAME_PICS[ui.mode]},parentElement:g?grp(g):SELF,get selected(){return s.value===x},remove(){}}})}
+  return s._D.concat([...s.options].filter(o=>o.dataset.x))}
+/* Does a click on this field open the picker? A long list, or a list a turned-on pack adds to that is not here yet. */
+const pickerWanted=s=>!!s._lazy||(!!s._cat&&catPending(s._cat));
+
+/* ---------- the picker: search as you type, only the rows on screen are drawn ---------- */
+const ROW=30,fold=t=>(t.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).join(" ");  // h3_packs.fold
+/* Search keys, best first: the words start with the query; every word of the query starts a word; every word of the query is in it.
+   This function runs in the worker too (its source is copied there), so it uses nothing from outside. */
+function searchKeys(keys,q){const t=q.split(" ").filter(Boolean);if(!t.length)return keys.map((_,i)=>i);const a=[],b=[],c=[];
+  for(let i=0;i<keys.length;i++){const k=keys[i],w=" "+k;if(k.startsWith(q))a.push(i);else if(t.every(x=>w.includes(" "+x)))b.push(i);else if(t.every(x=>k.includes(x)))c.push(i)}
+  return a.concat(b,c)}
+let SW=null,swSeq=0;const swSent=new Set(),swWait=new Map();
+try{SW=new Worker(URL.createObjectURL(new Blob([`const L=new Map();${searchKeys};onmessage=e=>{const m=e.data;if(m.t==="set"){L.set(m.id,m.keys);return}postMessage({seq:m.seq,hits:searchKeys(L.get(m.id)||[],m.q)})}`],{type:"text/javascript"})));
+  SW.onmessage=e=>{const r=swWait.get(e.data.seq);if(r){swWait.delete(e.data.seq);r(e.data.hits)}};SW.onerror=()=>{SW=null}}catch(e){SW=null}
+/* the search, in the worker when there is one: a list is sent to it once, under its own id */
+function search(id,keys,q){if(!SW)return Promise.resolve(searchKeys(keys,q));
+  if(!swSent.has(id)){SW.postMessage({t:"set",id,keys});swSent.add(id)}
+  const seq=++swSeq;return new Promise(res=>{swWait.set(seq,res);SW.postMessage({t:"q",id,seq,q})})}
+let PKR=null,listN=0;  // the open picker
+function pickRows(s){const os=optsOf(s).filter(o=>!o.disabled&&!(o.parentElement.tagName==="OPTGROUP"&&o.parentElement.disabled));
+  const keys=os.map(o=>{const g=o.parentElement.tagName==="OPTGROUP"?o.parentElement.label:"";return KEYS.get(o.value)||fold((o.dataset.x?o.value:o.textContent)+(g?" "+g:""))});
+  return{os,keys,id:"L"+(++listN)}}
+function openPicker(s,typed=""){if(!s)return;closePicker();
+  const box=$("pick");PKR={s,rows:[],hits:null,act:0,q:"",loading:catPending(s._cat)};box.hidden=false;placePicker();
+  $("pickQ").value=typed;$("pickQ").focus();paintPick();
+  const go=()=>{if(!PKR||PKR.s!==s)return;Object.assign(PKR,pickRows(s),{loading:false});onPickQ()};
+  if(PKR.loading)needCats([s._cat]).then(go);else go()}
+function placePicker(){if(!PKR)return;const s=PKR.s,box=$("pick"),a=s.offsetParent?s:($("ch_"+s.id)||s.closest(".f")||s),r=a.getBoundingClientRect(),W=Math.min(Math.max(r.width,300),innerWidth-16),
+    below=innerHeight-r.bottom-8,up=below<260&&r.top>below;
+  box.style.width=W+"px";box.style.left=Math.max(8,Math.min(r.left,innerWidth-W-8))+"px";
+  box.style.top=up?"":(r.bottom+4)+"px";box.style.bottom=up?(innerHeight-r.top+4)+"px":"";box.style.maxHeight=Math.max(180,(up?r.top:below)-12)+"px"}
+function closePicker(back){if(!PKR)return;const s=PKR.s;PKR=null;$("pick").hidden=true;if(back){const b=$("ch_"+s.id)?.querySelector("button.more,button.on");(s.offsetParent?s:b||s).focus()}}
+function onPickQ(){if(!PKR||!PKR.os)return;const q=fold($("pickQ").value),s=PKR.s;PKR.q=q;
+  if(!q){PKR.hits=null;PKR.act=Math.max(0,PKR.os.findIndex(o=>o.value===s.value));paintPick();return}
+  search(PKR.id,PKR.keys,q).then(hits=>{if(!PKR||PKR.s!==s||PKR.q!==q)return;PKR.hits=hits;PKR.act=0;paintPick()})}
+/* the rows: with no query, the list in its order under its group names; with one, the hits, best first, each with its group */
+function pickView(){if(!PKR||!PKR.os)return[];const g=o=>o.parentElement.tagName==="OPTGROUP"?o.parentElement.label:"";
+  if(PKR.hits)return PKR.hits.map(i=>({o:PKR.os[i],g:g(PKR.os[i])}));
+  const out=[],gs=new Set(PKR.os.map(g).filter(Boolean));let last=null;
+  for(const o of PKR.os){const k=g(o);if(gs.size>1&&k&&k!==last){out.push({h:k});last=k}out.push({o})}return out}
+function paintPick(){if(!PKR)return;const L=$("pickL"),rows=pickView(),n=rows.filter(r=>r.o).length;PKR.view=rows;
+  $("pickN").textContent=PKR.loading?"Loading options…":PKR.hits?`${n.toLocaleString("en-US")} of ${PKR.os.length.toLocaleString("en-US")}`:`${PKR.os.length.toLocaleString("en-US")} options`;
+  const sp=L.firstChild;sp.style.height=rows.length*ROW+"px";drawRows();scrollToAct()}
+function drawRows(){if(!PKR||!PKR.view)return;const L=$("pickL"),sp=L.firstChild,rows=PKR.view,top=L.scrollTop,from=Math.max(0,Math.floor(top/ROW)-4),to=Math.min(rows.length,from+Math.ceil(L.clientHeight/ROW)+8),opt=optIdx();
+  sp.replaceChildren(...rows.slice(from,to).map((r,k)=>{const i=from+k,st=`top:${i*ROW}px`;
+    if(r.h)return h("div",{class:"pr ph",style:st},r.h);
+    const on=r.o.value===PKR.s.value,a=opt[PKR.act]===i;
+    return h("div",{class:"pr"+(on?" on":"")+(a?" act":""),id:a?"pickAct":null,role:"option","aria-selected":String(on),style:st,data:{i:String(i)},
+      onmousedown:e=>{e.preventDefault();choose(r.o.value)}},h("span",{},r.o.textContent),r.g?h("small",{},r.g):null)}));
+  $("pickQ").setAttribute("aria-activedescendant",$("pickAct")?"pickAct":"")}
+const optIdx=()=>PKR&&PKR.view?PKR.view.map((r,i)=>r.o?i:-1).filter(i=>i>=0):[];
+function scrollToAct(){const L=$("pickL"),i=optIdx()[PKR.act];if(i==null)return;const y=i*ROW;if(y<L.scrollTop)L.scrollTop=y;else if(y+ROW>L.scrollTop+L.clientHeight)L.scrollTop=y+ROW-L.clientHeight;drawRows()}
+function choose(x){const s=PKR&&PKR.s;if(!s)return;closePicker(true);s.value=x;s.dispatchEvent(new Event("change"))}
+function pickKey(e){if(!PKR)return;const n=optIdx().length,k=e.key;
+  if(k==="Escape"||k==="Tab"){e.preventDefault();e.stopPropagation();closePicker(true);return}
+  if(k==="ArrowDown"||k==="ArrowUp"||k==="PageDown"||k==="PageUp"||((k==="Home"||k==="End")&&e.ctrlKey)){e.preventDefault();e.stopPropagation();if(!n)return;
+    const step=k==="ArrowDown"?1:k==="ArrowUp"?-1:k==="PageDown"?8:k==="PageUp"?-8:k==="End"?n:-n;PKR.act=Math.min(n-1,Math.max(0,PKR.act+step));scrollToAct();return}
+  if(k==="Enter"){e.preventDefault();e.stopPropagation();const i=optIdx()[PKR.act];if(i!=null)choose(PKR.view[i].o.value)}}
+function pickChrome(){if($("pick"))return;
+  document.body.append(h("div",{class:"pick",id:"pick",hidden:true,role:"dialog","aria-label":"Pick an option"},
+    h("input",{type:"search",id:"pickQ",placeholder:"Search…",autocomplete:"off",role:"combobox","aria-controls":"pickL","aria-expanded":"true",oninput:onPickQ,onkeydown:pickKey}),
+    h("div",{class:"pn",id:"pickN"}),
+    h("div",{class:"pl",id:"pickL",role:"listbox",onscroll:drawRows},h("div",{class:"ps"}))));
+  document.addEventListener("mousedown",e=>{if(PKR&&!e.target.closest("#pick"))closePicker()},true);
+  addEventListener("resize",()=>closePicker())}
 const align=n=>{n=Math.max(5,Math.trunc(+n)||0);return n+((5-n%17)%17+17)%17},snapLen=n=>Math.min(Math.max(align(n),22),481),snap32=x=>Math.max(32,Math.floor(x/32+0.5)*32);
 /* What the node's sockets may ask for, as h3_core: frames_from_seconds (24 fps, rounded half up, up to the 17k+5 grid, never above
    MAX_SOCKET_FRAMES; null when it is not a number above 0) and socket_side (cut to MAX_RESOLUTION, multiples of 32, never below 32). */
@@ -1481,10 +1672,13 @@ async function copyText(t,msg){try{await navigator.clipboard.writeText(t);toast(
 
 /* ---------- form widgets ---------- */
 function sel(id,opts,label,o={}){
-  const list=pairs(opts);
   const s=h("select",{id,onchange:()=>{if(isGov(id))own.add(id);o.onchange&&o.onchange();render()}});  // a governed field changed by hand is the user's from now on
-  const groups=new Map();
-  for(const[x,w]of list){if(x.includes(SEP)){const[g,it]=x.split(SEP);if(!groups.has(g)){const og=h("optgroup",{label:g});groups.set(g,og);s.append(og)}groups.get(g).append(h("option",{value:x,data:{w}},it))}else s.append(h("option",{value:x,data:{w}},x===""?"(none)":x))}
+  /* o.src: the field's list from the options file, read again when a turned-on pack adds to it (refreshCats) */
+  if(o.src){s._src=o.src;s._cat=catOf(id)}
+  lazyValue(s);setModel(s,pairs(opts));
+  s.addEventListener("mousedown",e=>{if(e.button===0&&pickerWanted(s)){e.preventDefault();openPicker(s)}});
+  s.addEventListener("keydown",e=>{const k=e.key;if(!pickerWanted(s)||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(k==="Enter"||k===" "||k==="ArrowDown"||k==="ArrowUp"||k==="F4"||k.length===1){e.preventDefault();e.stopPropagation();openPicker(s,k.length===1&&k!==" "?k:"")}});
   if(o.def!=null)s.value=o.def;
   if(o.shuf)s.dataset.shuf="1";
   const lk=o.shuf?h("button",{type:"button",class:"lock",title:EMBED?"Vary on each run":"Lock: Shuffle and Batch leave this field alone","aria-label":(EMBED?"Vary ":"Lock ")+label,onclick:()=>toggleLock(id)},svg(EMBED?"dice":"unlock")):null;
@@ -1496,11 +1690,12 @@ const dice=()=>h("button",{type:"button",class:"mini",title:"Shuffle this card (
 const note=(id,text)=>h("div",{class:"note"},svg("info"),h("span",{id},text||""));
 function card(title,acts,...kids){return h("div",{class:"card"},h("div",{class:"ch"},h("h3",{},title),h("span",{class:"sp"}),...(acts||[])),...kids)}
 function seg(el,items,get,set){el.replaceChildren(...items.map(([val,lab])=>h("button",{type:"button",class:get()===val?"on":"",onclick:()=>{set(val);seg(el,items,get,set)}},lab)))}
-function toggleLock(id){locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()}
+function toggleLock(id){const go=()=>{locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()};
+  if(locks.has(id)===EMBED)return go();withCats([catOf(id)].filter(Boolean),go)}  // a field that will vary needs its whole list
 function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});paintDice();paintLockInfo()}
 /* What a draw can land on: the field's options that are offered (not another type's, not "(as in the picture)", not an empty
    identity), and of those only the ones with a weight above 0, as comboSpace() counts them. */
-function drawable(s){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));
+function drawable(s){let o=optsOf(s).filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));
   if(/_identity$/.test(s.id))o=o.filter(x=>x.value);return o.filter(x=>+(x.dataset.w??1)>0)}
 /* Could varying this field (or locking it) change anything? Not a field of a shot that is not in use, the action of someone who is
    not in the shot, anything of a subject with no identity, or a field with fewer than two values to draw from (a vintage car
@@ -1555,7 +1750,9 @@ function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.spl
 /* `picked`: the identity was just picked by hand. Someone who is no longer a person then loses the fields that only a person has
    (age, hair, accent ...): the prompt ignores them anyway, and they would come back with the next person picked for the slot. It is
    part of the same undo step. A loaded state is left as it is. */
-function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}
+function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;
+    s._off=new Set(on&&t?s._L.map(p=>p[0].includes(SEP)?p[0].split(SEP)[0]:"").filter(g=>g&&g!==t):[]);  /* (a long list: optsOf reads it) */
+    s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}
   if(picked&&t&&t!=="human")for(const a of CAST_FIELDS){const id=`subj${j}_${a}`,e=$(id);if(e){e.value=FRESH[id];locks.delete(id);stale.delete(id)}}}
 /* ---------- the cast's wording (h3_core has a function of the same name for each of these) ----------
    CAST: what prompt_options.json "cast" holds when the file has no such key (an older file), list by list. */
@@ -1596,7 +1793,7 @@ const liveOpts=os=>os.filter(o=>o.value!==AS_PIC&&+(o.dataset.w??1)>0);
    first of the four attributes that is kept and set (h3_core resolve: id_pairs). Nobody for an empty slot. */
 function idPool(j){const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)return[];if(fixedField(idS.id))return[cur];
   const fx=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)).find(s=>fixedField(s.id)&&s.value),grp=fx&&v("matchType")!==false?fx.value.split(SEP)[0]:"";
-  const ids=liveOpts([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)));
+  const ids=liveOpts(optsOf(idS)).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)));
   return ids.length?ids:[cur]}  // nobody to draw: the node stops (varyNotes says why); here the identity stays as it is
 /* Does a run draw this cast field when it is free to vary? Only when that can change the prompt: the slot has someone in it who
    is a person or may be drawn as one; the field has two options or more to draw from (weight 0 does not count); and it is
@@ -1931,14 +2128,14 @@ function saveChar(){const j=ui.person,name=charName($("charName").value),f=charO
 function applyChar(k){const c=CH.list[k],j=ui.person;if(!c||!$(`subj${j}_identity`))return;
   commit();const was=writtenWords(),ids=[];let marks=0;
   const put=(a,x)=>{const id=`subj${j}_${a}`,e=$(id);if(!e)return;stale.delete(id);putVal(id,x);ids.push(id);
-    for(const o of[...e.options])if(!o.selected&&o.dataset.w==="0"&&o.textContent.endsWith(" (not in config)"))o.remove()};  // a flagged value this one replaced is not offered again
+    for(const o of optsOf(e))if(!o.selected&&o.dataset.w==="0"&&o.textContent.endsWith(" (not in config)"))o.remove()};  // a flagged value this one replaced is not offered again
   put("identity",c.fields.identity);filterSubj(j);
   for(const a of CHAR_KEYS.slice(1))put(a,has(c.fields,a)&&(isHuman(j)||!CAST_FIELDS.includes(a))?c.fields[a]:FRESH[`subj${j}_${a}`]);
   filterSubj(j);
   /* held as saved: no run (inside ComfyUI) and no Shuffle (on its own) redraws the character */
   for(const id of ids){const e=$(id);
     if(EMBED){if(locks.delete(id))marks++}
-    else if(e.dataset.shuf!=null&&[...e.options].some(o=>o.value&&!o.disabled&&!(o.parentElement.tagName==="OPTGROUP"&&o.parentElement.disabled)))locks.add(id)}
+    else if(e.dataset.shuf!=null&&optsOf(e).some(o=>o.value&&!o.disabled&&!(o.parentElement.tagName==="OPTGROUP"&&o.parentElement.disabled)))locks.add(id)}
   paintLocks();render();
   const lost=lostWords(was);
   toast(`Applied "${c.name}" to Subject ${j}`+(marks?` \u00b7 ${plural(marks,"field")} no longer ${marks===1?"varies":"vary"}`:"")+(EMBED?"":" \u00b7 locked, so Shuffle leaves them as saved")+lost,"bookmark",marks||lost||!EMBED?4200:0)}
@@ -2015,14 +2212,19 @@ function paintLib(){const box=$("charLib");if(!box)return;const j=ui.person,idv=
 function pickOpt(id,x,at){const s=$(id);if(!s)return;s.value=x;s.dispatchEvent(new Event("change"));
   const b=[...$("ch_"+id).querySelectorAll("button")].find(b=>b.dataset.v===(at??x));if(b)b.focus()}
 function paintChips(id,o={}){const s=$(id),box=$("ch_"+id);if(!s||!box)return 0;
-  const none=[...s.options].find(x=>x.value===""||x.value==="(none)"),
-    list=[...s.options].filter(x=>x!==none&&!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled)&&(!o.keep||o.keep(x))),
+  const none=optsOf(s).find(x=>x.value===""||x.value==="(none)"),
+    list=optsOf(s).filter(x=>x!==none&&!x.disabled&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled)&&(!o.keep||o.keep(x))),
     /* (a value the options file lacks sits in no group: it does not make the others show their group, and it shows its own flag) */
     inGroup=x=>x.parentElement.tagName==="OPTGROUP",groups=new Set(list.filter(inGroup).map(x=>x.parentElement.label)),flag=x=>!!o.flag&&!!o.flag(x),
-    key=JSON.stringify([list.map(x=>[x.value,flag(x)]),s.value,groups.size,o.why||""]);
+    /* a long list (an extra pack on) shows its first CHIP_MAX options and the picked one as chips, then "More…", which opens the
+       picker; so does a list a turned-on pack adds to that has not been fetched yet */
+    long=s._lazy&&list.length>CHIP_MAX,cur=list.find(x=>x.value===s.value),
+    shown=long?list.slice(0,CHIP_MAX).concat(cur&&list.indexOf(cur)>=CHIP_MAX?[cur]:[]):list,more=long?list.length-shown.length:catPending(s._cat)?-1:0,
+    key=JSON.stringify([shown.map(x=>[x.value,flag(x)]),s.value,groups.size,o.why||"",more]);
   if(box.dataset.key!==key){box.dataset.key=key;  // repainted only when something changed, so the keyboard focus stays where it is
-    box.replaceChildren(...list.map(x=>{const on=x.value===s.value,nw=flag(x);  // nw: picked, but not written (o.why says why)
-      return h("button",{type:"button",class:"chip"+(on?" on":"")+(nw?" nw":""),"aria-pressed":String(on),"aria-label":nw?`${x.textContent}, not written`:null,title:nw?o.why:null,data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},inGroup(x)&&groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}))}
+    box.replaceChildren(...shown.map(x=>{const on=x.value===s.value,nw=flag(x);  // nw: picked, but not written (o.why says why)
+      return h("button",{type:"button",class:"chip"+(on?" on":"")+(nw?" nw":""),"aria-pressed":String(on),"aria-label":nw?`${x.textContent}, not written`:null,title:nw?o.why:null,data:{v:x.value},onclick:()=>pickOpt(id,on?(none&&o.toggle!==false?none.value:x.value):x.value,x.value)},inGroup(x)&&groups.size>1&&x.value.includes(SEP)?x.value:x.textContent)}),
+      more?h("button",{type:"button",class:"chip more","aria-haspopup":"listbox",title:"Search every option",onclick:()=>openPicker(s)},more>0?`More\u2026 ${more.toLocaleString("en-US")}`:"More\u2026"):null)}
   return list.length}
 /* Where a subject comes from. A picture mode: one chip per frame picture, lit by the prompt's own rule (compose's inPic), and "New
    to the scene"; Subject 1 is always in a picture there. Full reference: what is plugged in, and "Described in words". */
@@ -2195,15 +2397,17 @@ function buildChrome(){
     note("",EMBED?"ComfyUI reads prompt_options.json from the node folder. Edit that file and reopen the editor; changes typed here would not reach the queued prompt.":"This is prompt_options.json from the node. Edit it here and the dropdowns rebuild, like pressing R in ComfyUI. Copy it back into the node folder to keep the changes."),
     card("prompt_options.json",[h("button",{type:"button",class:"mini",hidden:EMBED,onclick:()=>{if(EMBED)return;try{$("cfg").value=JSON.stringify(JSON.parse($("cfg").value),null,2)}catch(e){}}},"Tidy"),h("button",{type:"button",class:"mini",onclick:()=>copyText($("cfg").value,"Config copied")},svg("copy"),"Copy"),h("button",{type:"button",class:"mini",hidden:EMBED,onclick:()=>{if(EMBED)return;$("cfg").value=JSON.stringify(DEF,null,2);onCfg()}},svg("reset"),"Sample")],
       h("textarea",{id:"cfg",spellcheck:false,readOnly:EMBED,oninput:()=>{clearTimeout(onCfg._t);onCfg._t=setTimeout(onCfg,450)}}),h("div",{class:"hint",id:"err",style:"color:var(--err)"})));
-  $("panels").append(po);$("cfg").value=JSON.stringify(cfg,null,2);
+  po.insertBefore(card("Option packs",[],h("div",{class:"hint",style:"margin:-6px 0 10px"},"Extra options on top of the built-in ones, fetched only when a list needs them. On or off for this node; Save keeps the choice with it."),h("div",{id:"packsBox"})),po.querySelector(".card"));
+  $("panels").append(po);$("cfg").value=JSON.stringify(BASE,null,2);
   $("copyKbd").textContent=MAC?"\u2318\u21b5":"Ctrl \u21b5";
   seg($("viewSeg"),[["fmt","Formatted"],["plain","Plain"]],()=>ui.view,x=>{ui.view=x;paintOutput(last)});
 }
 function build(){
   const S=cfg.subjects,ms=S.max_subjects,P=$("panels"),F=cfg.fields;
   /* a shot's dropdown from the options file; the kinds a picture can settle (PIC_KINDS) get AS_PIC on top (weight 0), the default stays the first real option */
-  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true});
-    const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,[[AS_PIC,0]].concat(real),label,{shuf:true,def:real.length?real[0][0]:null});
+  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true,src:()=>cfg.fields[k]});
+    const withPic=()=>[[AS_PIC,0]].concat(pairs(cfg.fields[k]).filter(p=>p[0]!==AS_PIC));
+    const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,withPic(),label,{shuf:true,def:real.length?real[0][0]:null,src:withPic});
     f.querySelector("option").dataset.aspic="1";return f};
   P.querySelectorAll(".panel.gen").forEach(p=>p.remove());
   const mkp=id=>{const d=h("div",{class:"panel gen"+(ui.tab===id?" on":""),id:"p_"+id});P.insertBefore(d,$("p_opts"));return d};
@@ -2302,20 +2506,20 @@ function build(){
         h("div",{class:"hint",id:"stageNote"}),
         h("div",{class:"stwarn",id:"stageWarn",role:"status",hidden:true}),
         h("div",{},h("button",{type:"button",class:"mini",id:"stageFollow",hidden:true,title:"Give the places set by hand back to the formation",onclick:followFormation},svg("reset"),"Follow the formation")))),
-    chipS("relation","Relation",castList("relations")),chipS("formation","Formation",castList("formations"))),
+    chipS("relation","Relation",castList("relations"),{src:()=>castList("relations")}),chipS("formation","Formation",castList("formations"),{src:()=>castList("formations")})),
     h("div",{class:"cast",id:"castStrip",role:"group","aria-label":"Cast"}));
   for(const j of range(ms)){
     const chipF=(a,label,opts,o={})=>chipS(`subj${j}_${a}`,label,opts,o);
     /* (the accent carries no dice: the node does not draw it) */
     const more=h("details",{class:"more",id:"more"+j},h("summary",{},svg("chev"),"More details",h("span",{id:"moreSum"+j})),
-      ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a),{shuf:CAST_ATTRS.includes(a)})),chipF("voice","Voice",cfg.voices||["(none)"]),chipF("accent",CAST_LABEL.accent,castList("accent")));
+      ...MORE_ROWS.slice(0,-1).map(a=>chipF(a,CAST_LABEL[a],castList(a),{shuf:CAST_ATTRS.includes(a),src:()=>castList(a)})),chipF("voice","Voice",cfg.voices||["(none)"],{src:()=>cfg.voices||["(none)"]}),chipF("accent",CAST_LABEL.accent,castList("accent"),{src:()=>castList("accent")}));
     const c=h("div",{class:`card subj p${pcOf(j)}`,id:"sc"+j,hidden:true},
       h("div",{class:"ch"},h("span",{class:"av",id:"av"+j}),h("div",{class:"st"},h("h3",{id:"sct"+j},`Subject ${j}`),h("div",{class:"prev",id:"prev"+j})),dice(),
         h("button",{type:"button",class:"mini",id:"castSave"+j,title:"Save this subject as a character, to use again in other clips",onclick:()=>openLib(j,true)},svg("bookmark"),"Save"),
         h("button",{type:"button",class:"mini",id:"castLib"+j,"aria-expanded":"false","aria-controls":"charLib",title:"Saved characters: apply one to this subject, rename, delete, export, import",onclick:()=>CH.open?closeLib():openLib(j)},svg("crowd"),h("span",{id:"castLibN"+j},"Characters")),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
-      chipF("identity","Who",flatP(S.identity),{shuf:true,onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
-      ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true})),
+      chipF("identity","Who",flatP(S.identity),{shuf:true,src:()=>flatP(cfg.subjects.identity),onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
+      ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true,src:()=>flatP(cfg.subjects[a])})),
       chipF("position","Position",POSITIONS,{onchange:()=>ownPlace(j)}),
       chipF("source","Source",SRC,{post:h("div",{class:"hint",id:"srcHint"+j})}),chipF("retention","Retention",RET),
       more);
@@ -2327,7 +2531,7 @@ function build(){
   const doing=castPairs("extras_doing").filter(p=>trim(p[0])),xc=h("details",{class:"card more extras",id:"extrasCard"},
     h("summary",{},svg("chev"),"Background extras",h("span",{id:"extrasSum"})),
     h("div",{class:"hint",id:"extrasHint",style:"margin:4px 0 8px"}),
-    h("div",{class:"xpic"},xpic),chipS("extras_who","Who",castList("extras")),chipS("extras_doing","Doing",doing.length?doing:[[CAST.extras_doing[0],1]]));
+    h("div",{class:"xpic"},xpic),chipS("extras_who","Who",castList("extras"),{src:()=>castList("extras")}),chipS("extras_doing","Doing",doing.length?doing:[[CAST.extras_doing[0],1]],{src:()=>{const d=castPairs("extras_doing").filter(p=>trim(p[0]));return d.length?d:[[CAST.extras_doing[0],1]]}}));
   psb.append(xc);
   psb.append(h("div",{class:"castopt"},tog("matchType","Only show options that fit the subject's type",true,()=>range(ms).forEach(j=>filterSubj(j)))));
   /* shots */
@@ -2347,9 +2551,9 @@ function build(){
       h("div",{class:"sec"},"Place and conditions"),
       h("div",{class:"grid"},...cond.map(k=>fsel(i,k,k.replace(/_/g," ")))),
       h("div",{class:"sec"},"Subjects in this shot"),
-      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis p"+pcOf(j),id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
+      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis p"+pcOf(j),id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true,src:()=>flatP(cfg.subjects.action)}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
       h("div",{class:"sec"},"On-screen text"),
-      h("div",{class:"grid"},sel(`s${i}_ost_on`,ostOpts(),"shown on"),txt(`s${i}_ost`,"text, word for word",false,"","e.g. OPEN")),
+      h("div",{class:"grid"},sel(`s${i}_ost_on`,ostOpts(),"shown on",{src:ostOpts}),txt(`s${i}_ost`,"text, word for word",false,"","e.g. OPEN")),
       h("div",{class:"hint",style:"margin-top:6px"},"Words that are seen in the picture. Written as: A sign reading \u201cOPEN\u201d is clearly visible."),
       h("div",{class:"sec"},"Dialogue and notes"),
       h("div",{id:"lines"+i},...range(MAX_LINES).map(k=>lineRow(i,k))),
@@ -2360,8 +2564,8 @@ function build(){
   /* audio */
   const nomus=tog("nomus","No score (N/A)");nomus.id="f_nomus";  // a look can set it; set by hand it carries the dot
   mkp("audio").append(
-    card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
-    card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true}))),h("div",{style:"margin-top:12px"},nomus)));
+    card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true,src:()=>cfg.soundscape[k]}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)),h("div",{style:"margin-top:12px"},tog("silent","Completely silent clip (N/A)"))),
+    card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true,src:()=>cfg.music[k]}))),h("div",{style:"margin-top:12px"},nomus)));
   paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 /* ---------- video size ---------- */
@@ -2401,7 +2605,7 @@ function lineRow(i,k){const p=`s${i}_l${k}_`,who=sel(p+"who",[""].concat(whoValu
   return h("div",{class:"ln",id:`line${i}_${k}`},who,sel(p+"verb",Object.keys(VERBS),"verb"),txt(p+"lang","language",false,LINE_DEF.lang),
     h("div",{class:"lx"},tog(p+"off","Off-screen voiceover"),h("button",{type:"button",class:"mini rm",title:"Remove this line; later lines move up","aria-label":`Remove line ${k}`,onclick:()=>removeLine(i,k)},svg("trash"))),text)}
 function lineSet(i,k,o){for(const a in LINE_DEF){const e=$(`s${i}_l${k}_${a}`);if(e.type==="checkbox"){e.checked=!!o[a];continue}
-  if(e.tagName==="SELECT"&&![...e.options].some(x=>x.value===o[a]))e.append(h("option",{value:o[a],data:{w:0}},`${o[a]} (not in config)`));  // a value from elsewhere moves with its line
+  if(e.tagName==="SELECT"&&!optsOf(e).some(x=>x.value===o[a]))e.append(h("option",{value:o[a],data:{w:0,x:1}},`${o[a]} (not in config)`));  // a value from elsewhere moves with its line
   e.value=o[a]}}
 const lineGet=(i,k)=>Object.fromEntries(Object.keys(LINE_DEF).map(a=>[a,v(`s${i}_l${k}_${a}`)]));
 function paintLines(){for(const i of range(maxShots())){if(!$("lines"+i))continue;for(const k of range(MAX_LINES))$(`line${i}_${k}`).hidden=k>lineN[i];$("addLine"+i).hidden=lineN[i]>=MAX_LINES}}
@@ -2436,8 +2640,8 @@ function setShots(x){const was=ui.shots;ui.shots=x;if(ui.shotTab>x)ui.shotTab=x;
 function setTab(id){ui.tab=id;document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===id));document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p_"+id))}
 /* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
 function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
-  if(![...b.options].some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value)}
-  b.value=a.value}
+  if(!optsOf(b).some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0,x:1}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value);lateCat(to)}
+  b.value=a.value;fetchLate()}
 /* Into a picture mode: look, framing, place, time of day, atmosphere and lighting that are not the user's (never picked, and not
    from a loaded state) become AS_PIC.
    Out of one: they go back to the default or to what the chips say, and so does an AS_PIC the user picked, which only means
@@ -2458,8 +2662,8 @@ function paintShotTabs(){const el=$("shotTabs");if(!el)return;const n=ui.shots,m
 const shotIds=i=>Object.keys(FRESH).filter(id=>id.startsWith(`s${i}_`));  // every saved field of shot i
 /* give any field a value; a value a dropdown's list lacks (from an older options file) is kept and reported like on load */
 function putVal(id,x){const e=$(id);if(!e)return;if(e.type==="checkbox"){e.checked=!!x;return}
-  if(e.tagName==="SELECT"&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
-  e.value=x}
+  if(e.tagName==="SELECT"&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(id);if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
+  e.value=x;fetchLate()}
 /* a shot as a new one holds it: every field at its default, and in a picture mode look, framing and place left to the picture */
 function resetShot(i){const pf=FRAME_PICS[ui.mode]?picFields():[];for(const id of shotIds(i))putVal(id,pf.includes(id)?AS_PIC:FRESH[id])}
 /* Write the cuts in use down as they are now. An empty cut means even spacing, which depends on the number of shots, so this
@@ -2962,7 +3166,7 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();
   SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>typeof x==="string"&&GOV.test(id)&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
-    if(e.tagName==="SELECT"&&x!=null&&![...e.options].some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0}},`${x||"(none)"} (not in config)`));if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
+    if(e.tagName==="SELECT"&&x!=null&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(k);if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
     e.value=x};
   /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */
   for(const[k,x]of Object.entries(FRESH))if(!(k in s.vals))set(k,x);
@@ -2980,7 +3184,7 @@ function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!sa
   /* Shots and cuts a loaded state brings are the user's (more than one shot under no tempo chip): a look clicked next keeps them. */
   syncOwn();if(!same&&tempoNow()==="custom"&&ui.shots>1)own.add("tempo");
   locks=new Set((s.locks||[]).filter(id=>typeof id==="string"&&$(id)&&$(id).dataset.shuf));  // a mark on a field that has no dice could not be taken off
-  paintLocks();paintSegs();showShot();render();restoring=false}
+  paintLocks();paintSegs();showShot();render();restoring=false;fetchLate()}
 let hist=[],hi=-1,snapT;
 function pushSnap(){const s=JSON.stringify(getState());if(hist[hi]===s)return;hist=hist.slice(0,hi+1);hist.push(s);if(hist.length>150)hist.shift();hi=hist.length-1;paintUndo()}
 function snapshot(){if(restoring)return;clearTimeout(snapT);snapT=setTimeout(pushSnap,300)}
@@ -2999,14 +3203,14 @@ function varyNotes(W){if(!EMBED)return;
   for(const id of locks){const s=$(id);if(!s||s.tagName!=="SELECT"||CAST_DICE.test(id))continue;
     const sm=id.match(/^(?:s(\d+)_)?subj(\d+)_/);if(sm&&!v(`subj${sm[2]}_identity`))continue;
     const m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)continue;
-    const tab=/^s\d+_/.test(id)?"shots":/^subj\d+_/.test(id)?"subjects":"audio";let o=[...s.options].filter(x=>x.value!==AS_PIC);
+    const tab=/^s\d+_/.test(id)?"shots":/^subj\d+_/.test(id)?"subjects":"audio";let o=optsOf(s).filter(x=>x.value!==AS_PIC);
     const ij=id.match(/^subj(\d+)_identity$/);
     if(ij){const j=ij[1],fx=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)).find(x=>fixedField(x.id)&&x.value),grp=fx&&v("matchType")!==false?fx.value.split(SEP)[0]:"";
       o=o.filter(x=>x.value&&(!grp||x.value.startsWith(grp+SEP)));
       if(!o.length){W.push([tab,`Subject ${j} is set to vary its identity${grp?` among ${grp} options`:""}, but prompt_options.json has no ${grp?grp+" ":""}identities. Pick an identity for Subject ${j}, or add ${grp?grp+" ":""}identities to the options file.`]);continue}}
     else{const P=lookPool(id);if(P&&P.length===1)continue;if(P)o=o.filter(x=>P.includes(x.value))}
     if(o.length&&o.every(x=>!(+(x.dataset.w??1)>0))){const L=fieldLabel(id);W.push([tab,`Every option for ${L} has weight 0 in prompt_options.json, so a run can't pick one. Give one option a weight above 0, or stop varying ${L}.`])}}}
-function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));
+function rnd(s,grp){let o=optsOf(s).filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));
   const P=lookPool(s.id);if(P&&P.length===1)return;  // the look leaves one value: not drawn, left as it is (h3_core.look_fixed)
   if(P)o=o.filter(x=>P.includes(x.value));  // inside the look
   if(!o.length)return;
@@ -3025,11 +3229,13 @@ function shuffleCore(scope){
     const cm=s.id.match(CAST_DICE);if(cm){if(!castDice(cm[1],cm[2]))return;if(!isHuman(cm[1])){s.value="";return}}
     rnd(s)});
 }
-function shuffle(scope){shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${varyCount([...locks])} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
+/* Shuffle draws from the lists that are here now, and fetches the rest of what it could draw from for the next time. (A field
+   marked to vary has its whole list already: toggleLock fetched it.) */
+function shuffle(scope){needCats(shufCats(scope));shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${varyCount([...locks])} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
 function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
-function onCfg(){if(EMBED){$("cfg").value=JSON.stringify(cfg,null,2);return}  // read-only inside ComfyUI: the box always shows the node's file
-  try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();cfg=c;build();FRESH=getState().vals;setState(s,true);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
+function onCfg(){if(EMBED){$("cfg").value=JSON.stringify(BASE,null,2);return}  // read-only inside ComfyUI: the box always shows the node's file
+  try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();BASE=c;cfg=mergedCfg();build();FRESH=getState().vals;setState(s,true);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
 
 /* ---------- drawer: batch, presets, history, shortcuts ---------- */
 function openDrawer(t){ui.dtab=t;$("drawer").classList.add("on");$("scrim").classList.add("on");paintDrawer();setTimeout(()=>$("dclose").focus(),50)}
@@ -3043,7 +3249,7 @@ function comboSpace(){
     const attrs=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)),ids=idPool(j);
     /* the cast's own dice, after the four attributes (h3_core resolve): a person gets the field's options, anyone else "" */
     const cast=CAST_ATTRS.filter(a=>{const s=$(`subj${j}_${a}`);return!!s&&ok(s)&&castDice(j,a)}).map(a=>$(`subj${j}_${a}`)),sels=attrs.concat(cast);
-    const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live([...s.options]).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])
+    const per=ids.map(id=>({id,lists:attrs.map(s=>ok(s)?live(optsOf(s)).map(o=>o.value).filter(x=>!x||!match||x.startsWith(id.split(SEP)[0]+SEP)):[s.value])
       .concat(cast.map(s=>humanId(id)?drawable(s).map(o=>o.value):[""]))}));
     const counts=per.map(p=>p.lists.reduce((a,l)=>a*BigInt(Math.max(1,l.length)),1n));
     dims.push({n:counts.reduce((a,b)=>a+b,0n),apply:idx=>{for(let k=0;k<per.length;k++){if(idx<counts[k]){idS.value=per[k].id;per[k].lists.forEach((l,q)=>{const L=BigInt(Math.max(1,l.length));sels[q].value=l[Number(idx%L)]??"";idx/=L});return}idx-=counts[k]}}});
@@ -3053,14 +3259,14 @@ function comboSpace(){
     if(!diceUseful(s.id))continue;  // nobody there, not in the shot, or under two values: the same rule that hides the dice
     /* inside the look (h3_core.look_pool): a pool of one value is no dimension, and the field is left as it is */
     const P=lookPool(s.id);if(P&&P.length===1)continue;
-    const vals=live([...s.options].filter(o=>!P||P.includes(o.value))).map(o=>o.value);if(vals.length<2)continue;
+    const vals=live(optsOf(s).filter(o=>!P||P.includes(o.value))).map(o=>o.value);if(vals.length<2)continue;
     dims.push({n:BigInt(vals.length),apply:i=>{s.value=vals[Number(i)]}});
   }
   const total=dims.reduce((a,d)=>a*d.n,1n);
   return{total,decode(idx){for(let k=dims.length-1;k>=0;k--){const d=dims[k];d.apply(idx%d.n);idx/=d.n}}};
 }
 function readBopt(){if($("bN"))bopt.n=Math.min(Math.max(parseInt($("bN").value)||1,1),1000);if($("bF"))bopt.f=$("bF").value;if($("bU"))bopt.u=$("bU").checked;if($("bS"))bopt.start=Math.max(1,parseInt($("bS").value)||1)}
-function runBatch(){
+function runBatch(){if(shufCats().some(catPending))return withCats(shufCats(),runBatch);  // a batch lists every combination it can: all of them
   readBopt();const N=bopt.n,saved=getState(),out=[];restoring=true;
   if(bopt.mode==="all"){
     const sp=comboSpace(),start=BigInt(bopt.start)-1n;
@@ -3158,17 +3364,17 @@ function start(state){
   OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;paintOld();
   if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample})}
   else{/* worked example so the output isn't empty */
-    const pre=(id,t)=>{const e=$(id);const o=e&&[...e.options].find(o=>o.value.endsWith(t));if(o)e.value=o.value};
+    const pre=(id,t)=>{const e=$(id);const o=e&&optsOf(e).find(o=>o.value.endsWith(t));if(o)e.value=o.value};
     pre("subj1_identity","woman");filterSubj(1);pre("subj1_attire","red wool coat");pre("subj1_prop","paper lantern");pre("s1_subj1_action","walks slowly forward");
     pre("s1_setting","in a misty forest");pre("s1_time_of_day","at dusk");
     SAMPLE=Object.fromEntries(govIds().filter(id=>v(id)!==FRESH[id]).map(id=>[id,v(id)]))}  // its time of day is a preset, not the user's
-  restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());
+  restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());paintPacks();
 }
 /* ---------- embedded in ComfyUI: talk to the node by postMessage ----------
    ComfyUI serves this page itself, so the window that opened it has this page's origin: messages are sent to that origin only
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
-function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{})}}
+function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */
@@ -3193,24 +3399,31 @@ function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Di
 function notSaved(){const e=$("saveErr");if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("alert"));e.hidden=false;e.scrollIntoView({block:"nearest"})}
 function setEmbeddings(list){EMB_LIST=(list||[]).filter(x=>typeof x==="string");let dl=$("embList");if(!dl){dl=h("datalist",{id:"embList"});document.body.append(dl)}
   dl.replaceChildren(...EMB_LIST.map(x=>h("option",{value:x})));if($("emb"))$("emb").setAttribute("list","embList")}
+pickChrome();
 if(EMBED){
   ["bBatch","bHist"].forEach(id=>$(id).hidden=true);["bCancel","bSave","varyAll","varyNone"].forEach(id=>$(id).hidden=false);
   $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
   document.querySelector(".hdr .sub").textContent="Editing a ComfyUI node \u00b7 Save writes these settings into it";
   $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
-  $("varyAll").onclick=()=>{/* every field whose dice do something now (diceUseful) and that the look does not hold to one value: what is marked is what a run draws */
+  $("varyAll").onclick=()=>{needCats(shufCats());  // the count follows as the lists come in/* every field whose dice do something now (diceUseful) and that the look does not hold to one value: what is marked is what a run draws */
     locks=new Set([...document.querySelectorAll("#panels select[data-shuf]")].map(s=>s.id).filter(id=>diceUseful(id)&&!lookFixed(id)));paintLocks();render();toast(`${varyCount([...locks])} fields vary per run`,"dice")};
   $("varyNone").onclick=()=>{locks=new Set();paintLocks();render();toast("Nothing varies","dice")};
   let started=false;
   addEventListener("message",e=>{if(e.source!==parent||(HOST!=="*"&&e.origin!==HOST)||!e.data||typeof e.data!=="object")return;const m=e.data;
-    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;
-      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);start(m.state);setEmbeddings(m.embeddings);loadChars()}
+    if(m.type==="h3pb:init"&&!started){started=true;if(m.config&&m.config.fields&&m.config.subjects)cfg=m.config;BASE=cfg;setPacks(m.packs,m.state);
+      for(const k in WIRED)WIRED[k]=!!(m.wired&&typeof m.wired==="object"?m.wired[k]:k==="length"&&m.lengthWired);GRAPH=cleanGraph(m.graph);
+      /* the lists the saved values and dice are from come first, when a turned-on pack adds to them */
+      const go=()=>{start(m.state);setEmbeddings(m.embeddings);loadChars()},cs=stateCats(m.state);if(cs.some(catPending))needCats(cs).then(go);else go()}
+    else if(m.type==="h3pb:cat"&&started)catAnswered(m);
     else if(m.type==="h3pb:fixed"&&started)fixAnswered(m);
     else if(m.type==="h3pb:chars"&&started)charsAnswered(m);
     else if(m.type==="h3pb:unsaved"&&started)notSaved();
     else if(m.type==="h3pb:requestClose")requestClose()});
   toHost({type:"h3pb:ready"});
-}else{start(null);loadChars()}
+}else{setPacks(PACK_INDEX,null);
+  /* ?packs=library,... turns on just those packs; ?packs= alone, none (the page then has the options file only) */
+  const qp=new URLSearchParams(location.search);if(qp.has("packs")){const want=qp.get("packs").split(",");packsOn=new Set([...packsOn].filter(id=>want.includes(id)))}
+  start(null);loadChars()}
 </script>
 </body>
 </html>

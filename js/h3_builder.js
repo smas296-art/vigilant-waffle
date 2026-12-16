@@ -682,8 +682,9 @@ function openEditor(node) {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
     const m = e.data;
     if (m.type === "h3pb:ready") {
-      const [config, embeddings] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", [])]);
-      const init = { type: "h3pb:init", config, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
+      // the index of the extra option packs is small; each of their lists is fetched when the editor asks (h3pb:cat)
+      const [config, embeddings, packs] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", []), getJSON("/h3pb/packs", null)]);
+      const init = { type: "h3pb:init", config, packs, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
                      wired: wiredInputs(node), lengthWired: wiredInputs(node).length };
       try {
         ask({ ...init, graph: readGraph(node) });
@@ -713,6 +714,11 @@ function openEditor(node) {
         console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
         ask({ ...answer, graph: { ok: false } });
       }
+    } else if (m.type === "h3pb:cat") {
+      // one list of an extra option pack, with its prebuilt search keys; null when the server has no such list
+      const ok = typeof m.pack === "string" && typeof m.category === "string";
+      const data = ok ? await getJSON(`/h3pb/pack/${encodeURIComponent(m.pack)}/${encodeURIComponent(m.category)}`, null) : null;
+      ask({ type: "h3pb:cat", id: m.id, data });
     } else if (m.type === "h3pb:chars:get") {
       ask({ type: "h3pb:chars", op: "get", ...(await readCharacters()) });
     } else if (m.type === "h3pb:chars:put") {
