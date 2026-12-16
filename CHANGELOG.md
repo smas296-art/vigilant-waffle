@@ -23,12 +23,14 @@ until the checks that need a real ComfyUI ([docs/COMPATIBILITY.md](docs/COMPATIB
   a search picker, and the **library** pack of 925 more options, on per node.
 - Reliability (audit phase 2): a seeded random parity test (`tests/browser/test_parity_fuzz.py`, 200 cases on every push
   and 2,000 with a new seed every night); a JSON Schema for `prompt_options.json` with `tools/check_config.py`, also run
-  when ComfyUI loads the nodes so a broken hand edit is reported in the console; CI on Python 3.10, 3.12 and 3.13; the
+  when ComfyUI loads the nodes so a broken hand edit is reported in the console; CI on Python 3.10, 3.11, 3.12 and 3.13; the
   example workflow checked against the script that writes it.
 - Release readiness (audit phase 3): this changelog, version numbers (`__version__`, `pyproject.toml` for the Comfy
   Registry), `tools/comfy_smoke.py` for a real ComfyUI, `tools/h3_eval_set.py` for checking prompts against the H3 model.
 
 ### Fixed
+- The nodes did not load on Python 3.10 or 3.11 (a quote inside an f-string that only Python 3.12 and newer accept, in the
+  full-reference summary). Found by the new CI matrix.
 - The five defects of the outside audit (ROADMAP.md, "Audit fixes"), each with a test that failed first.
 
 ### Compatibility

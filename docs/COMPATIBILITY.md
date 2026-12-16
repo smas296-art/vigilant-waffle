@@ -7,7 +7,7 @@ yours in a pull request or an issue.
 
 | ComfyUI | Frontend | Python | OS | Builder | Result | Date |
 |---|---|---|---|---|---|---|
-| 0.47.0 (stand-in) | 1.59.15 (stand-in) | 3.10, 3.12, 3.13 | Linux (CI) | 0.9.0 | pass: Python tests, browser tests against `tests/browser/fake_comfy` | 2026-12-16 |
+| 0.47.0 (stand-in) | 1.59.15 (stand-in) | 3.10, 3.11, 3.12, 3.13 | Linux (CI) | 0.9.0 | pass: Python tests, browser tests against `tests/browser/fake_comfy` | 2026-12-16 |
 | *real install* | | | | | **not yet checked** | |
 
 The first row is what CI proves on every push: the nodes and their wording on three Python versions, and the editor and the

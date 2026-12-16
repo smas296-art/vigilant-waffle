@@ -94,7 +94,7 @@ GitHub Actions workflow, the editor pages checked against `web_src`) was kept, a
 1. **Parity**: `tests/browser/test_parity_fuzz.py` compares the editor's preview with the node's text, size and length on
    seeded random states (every dropdown, lines, on-screen text, looks, chips, sizes, references, cuts). 200 cases on every
    push; `parity-nightly` runs 2,000 with a new seed each night and attaches any mismatching state.
-2. **CI**: the Python job runs on 3.10, 3.12 and 3.13; the example workflow is rebuilt and compared like the editor pages.
+2. **CI**: the Python job runs on 3.10, 3.11, 3.12 and 3.13; the example workflow is rebuilt and compared like the editor pages.
 3. **Options file**: `schemas/prompt_options.schema.json` and `tools/check_config.py` (also the checks a schema can't make:
    template places, lists with every weight 0, looks naming options that don't exist). The same checks run when ComfyUI
    loads the nodes and print any problem in the console.

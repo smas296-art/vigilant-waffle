@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         # ComfyUI runs on Python 3.10 and newer; 3.12 is what its portable build ships with
-        python-version: ["3.10", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
