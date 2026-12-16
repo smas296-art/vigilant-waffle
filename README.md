@@ -17,7 +17,7 @@ Both produce exactly the same prompt for the same settings.
 - **Composable subjects.** Up to 3 subjects, each built from identity, appearance, attire, state and prop, plus an optional position (on the left, in the background, …) and voice. Options are grouped by type (human, animal, creature/robot, object/vehicle, crowd). A subject is described in full the first time it appears and referred to briefly after that. See [Several people in one clip](#several-people-in-one-clip).
 - **Shots.** Up to 3 shots, each with framing, camera motion (official motion vocabulary, with amplitude and speed), place and conditions (setting, time of day, weather, atmosphere, lighting), per-subject actions, dialogue and free text.
 - **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into.
-- **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length, and a soundscape over 4 sentences, always stop the run.
+- **Prompt checker.** Catches the mistakes ComfyUI's H3 guide warns about (details below). It can warn, stop the run, or stay off. Cut times that are out of order or past the clip length, and a soundscape with more than 4 parts, always stop the run.
 - **Size, length and embeddings.** Aspect presets in multiples of 32, a custom size that snaps to 32, a custom length that rounds up to 17k+5 frames the same way ComfyUI does, an optional `length` socket for your own duration maths, and a dropdown of the style embeddings in `models/embeddings/`.
 - **Your own options.** Every list lives in `prompt_options.json`. Edit it and press **R** in ComfyUI to refresh the dropdowns.
 
@@ -137,7 +137,7 @@ Any option list in `prompt_options.json` can be an object of `"option": weight` 
 "weather": { "": 2, "in light rain": 3, "in heavy rain": 1, "in thick fog": 0 }
 ```
 
-Here light rain comes up three times as often as heavy rain. A weight of 0 means never: random mode skips it and step-through leaves it out. Plain lists still work and give every option the same weight. This works for subject groups too (`"human": {"woman": 2, "man": 1}`).
+Here light rain comes up three times as often as heavy rain. A weight of 0 means never: random mode skips it and step-through leaves it out. If every option of a field you vary has weight 0, nothing can be picked, so the run stops and names the field. Plain lists still work and give every option the same weight. This works for subject groups too (`"human": {"woman": 2, "man": 1}`).
 
 ## Prompt checker
 
@@ -150,6 +150,7 @@ Here light rain comes up three times as often as heavy rain. A weight of 0 means
 - **A spoken line with no speaker** (the line is left out), or a speaker with no identity.
 - **People H3 can't tell apart:** two subjects with the same identity and position (in full reference: from the same picture or video), "the other subject" with nobody or several people to point at, a "toward" target that is themselves, empty or not in the shot, and an image-mode source the mode doesn't have.
 - **Reference mismatches** in full-reference mode, such as a shot anchored to a picture whose role isn't "frame anchor", a subject taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
+- **A soundscape over 4 sentences.** The sentences typed in the extra soundscape box are counted one by one, together with the sounds picked from the lists. `overall_soundscape has 6 sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound.`
 - **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length from the `length` input, lengths over H3's trained range (~124–362 frames), a soundtrack set on an unused video, and a speaker who isn't in the shot (the voice may be off-screen).
 
 It also fixes two things quietly and reports them: it removes quotation marks wrapped around a spoken line, and it adds a full stop if the line doesn't end with `.`, `?` or `!`.
