@@ -374,6 +374,7 @@ The browser suites accept test names as arguments to run just those. They serve 
 - reference numbering: soundtracks before standalone audio, gaps, unused sources, hand-edited values
 - option packs: `core` compiles to `prompt_options.json` byte for byte, a node without packs draws exactly as before, the library only adds, layering and hiding by id, rewording through aliases, a hand-edited `prompt_options.json`, and the checker catching its mistakes (`tests/test_packs.py`)
 - the example workflow: links agree at both ends, widget counts, and the preview saved in it; and that the example app is the same graph with its inputs and its output named
+- the map for agents (`AGENTS.md`, `docs/map/`): every file, function and heading it points at is still there, and every generated file and top-level folder is on it (`tests/test_map.py`)
 
 ## What isn't confirmed
 
