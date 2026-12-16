@@ -1,0 +1,19 @@
+{
+  "format": 2,
+  "category": "fields.time_of_day",
+  "options": [
+    {"id": "at-first-light", "text": "at first light", "tags": ["early"]},
+    {"id": "in-the-blue-hour-before-sunrise", "text": "in the blue hour before sunrise", "tags": ["early", "blue"]},
+    {"id": "at-sunrise", "text": "at sunrise", "tags": ["early", "golden"]},
+    {"id": "in-the-early-morning", "text": "in the early morning", "tags": ["early"]},
+    {"id": "at-noon", "text": "at noon", "tags": ["day"]},
+    {"id": "in-the-early-afternoon", "text": "in the early afternoon", "tags": ["day"]},
+    {"id": "in-the-golden-hour", "text": "in the golden hour", "tags": ["golden", "warm"]},
+    {"id": "at-sunset", "text": "at sunset", "tags": ["golden", "warm"]},
+    {"id": "in-the-blue-hour-after-sunset", "text": "in the blue hour after sunset", "tags": ["blue", "evening"]},
+    {"id": "in-the-evening", "text": "in the evening", "tags": ["evening"]},
+    {"id": "late-at-night", "text": "late at night", "tags": ["night"]},
+    {"id": "at-midnight", "text": "at midnight", "tags": ["night"]},
+    {"id": "in-the-small-hours", "text": "in the small hours", "tags": ["night"]}
+  ]
+}

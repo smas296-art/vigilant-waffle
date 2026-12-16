@@ -22,6 +22,7 @@ RESERVED = {"mode", "length_frames", "shot_count", "seed", "pick_mode", "random_
             "length", "seconds", "width", "height"}  # the last four are sockets: a value typed into the state is not one
 EMPTY_NOTE = "Open the editor to set things up."
 NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
+PACK_NOTE = 'The option pack "{}" is not installed, so a random run does not draw from it.'
 WORDING = 2  # the newest wording version this node writes
 
 
@@ -228,6 +229,9 @@ def state_to_kwargs(state, c, wording=1):
                     randomizable.add(f"s{i}_" + k[len(last):])
     for k in ("mode", "length_frames", "shot_count", "seed", "pick_mode", "random_scope", "check_level"):
         kw.pop(k, None)
+    table = core.packs_mod.aliases()
+    if table:  # a saved option that has been reworded since: its current words (h3_packs, an option's "aliases")
+        vals = {k: core.packs_mod.resolve_alias(k, v, c, table) if isinstance(k, str) else v for k, v in vals.items()}
     for k, v in vals.items():
         key = map_id(k)
         if key and key not in RESERVED:
@@ -291,7 +295,11 @@ class H3PromptBuilderUI:
             raise ValueError(BAD_JSON)
         # state.wording: absent (every state saved before the redesign) or below 2 keeps the earlier text
         wording = core.wording_of(state.get("wording"))
-        mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg(), wording)
+        packs = state.get("packs") if isinstance(state.get("packs"), list) else None  # extra option packs (h3_packs)
+        mode, label, shots, kw, notes = state_to_kwargs(state, core.cfg_for(packs), wording)
+        if packs:
+            kw["packs"] = packs
+            notes += [PACK_NOTE.format(p) for p in core.packs_mod.unknown(packs) if isinstance(p, str)]
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
         if wording >= 2:
             kw["wording"] = WORDING

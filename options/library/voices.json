@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "category": "voices",
+  "options": [
+    {"id": "whispery-secretive", "text": "whispery, secretive", "tags": ["soft"]},
+    {"id": "loud-booming", "text": "loud, booming", "tags": ["loud"]},
+    {"id": "smooth-velvety", "text": "smooth, velvety", "tags": ["warm"]},
+    {"id": "nasal", "text": "nasal", "tags": ["odd"]},
+    {"id": "shaky-nervous", "text": "shaky, nervous", "tags": ["tense"]},
+    {"id": "cold-flat", "text": "cold, flat", "tags": ["cold"]},
+    {"id": "sing-song", "text": "sing-song", "tags": ["playful"]},
+    {"id": "hoarse", "text": "hoarse", "tags": ["rough"]},
+    {"id": "sleepy-slow", "text": "sleepy, slow", "tags": ["tired"]},
+    {"id": "sharp-clipped", "text": "sharp, clipped", "tags": ["formal"]}
+  ]
+}

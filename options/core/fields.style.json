@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "category": "fields.style",
+  "options": [
+    {"id": "cinematic-live-action", "text": "cinematic live-action"},
+    {"id": "35mm-film-look", "text": "35mm film look"},
+    {"id": "documentary-handheld-look", "text": "documentary handheld look"},
+    {"id": "3d-animated", "text": "3D animated"},
+    {"id": "anime", "text": "anime"},
+    {"id": "stop-motion", "text": "stop-motion"}
+  ]
+}

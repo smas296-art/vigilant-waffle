@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "category": "cast.marks",
+  "options": [
+    {"id": "a-nose-ring", "text": "a nose ring", "tags": ["jewellery"]},
+    {"id": "gold-earrings", "text": "gold earrings", "tags": ["jewellery"]},
+    {"id": "a-wristwatch", "text": "a wristwatch", "tags": ["accessory"]},
+    {"id": "sunglasses", "text": "sunglasses", "tags": ["accessory"]},
+    {"id": "a-baseball-cap", "text": "a baseball cap", "tags": ["accessory"]},
+    {"id": "a-bandage-on-the-arm", "text": "a bandage on the arm", "tags": ["injury"]},
+    {"id": "a-bruise-on-the-cheek", "text": "a bruise on the cheek", "tags": ["injury"]},
+    {"id": "a-beauty-mark", "text": "a beauty mark", "tags": ["face"]},
+    {"id": "dimples", "text": "dimples", "tags": ["face"]},
+    {"id": "a-sleeve-tattoo", "text": "a sleeve tattoo", "tags": ["tattoo"]},
+    {"id": "paint-on-their-fingers", "text": "paint on their fingers", "tags": ["art"]}
+  ]
+}

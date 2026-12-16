@@ -1,0 +1,32 @@
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install jsonschema
+      - name: Option packs (schema, ids, aliases, generated files)
+        run: python tools/check_packs.py
+      - name: Stand-alone page and editor are built from web_src
+        run: |
+          python tools/build_pages.py
+          git diff --exit-code -- docs/index.html js/builder.html
+      - name: Python tests
+        run: sh tests/run_py.sh
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python tests/browser/test_embed.py
+      - run: python tests/browser/test_extension.py
+      - run: python tests/browser/test_parity_ui.py

@@ -1,0 +1,19 @@
+{
+  "format": 2,
+  "category": "subjects.prop",
+  "groups": {
+    "human": [
+      {"id": "holding-a-paper-lantern", "text": "holding a paper lantern"},
+      {"id": "carrying-a-worn-leather-satchel", "text": "carrying a worn leather satchel"},
+      {"id": "holding-a-steaming-cup", "text": "holding a steaming cup"},
+      {"id": "clutching-a-folded-map", "text": "clutching a folded map"},
+      {"id": "holding-a-violin", "text": "holding a violin"}
+    ],
+    "animal": [
+      {"id": "carrying-a-small-branch-in-its-mouth", "text": "carrying a small branch in its mouth"}
+    ],
+    "creature/robot": [
+      {"id": "holding-a-glowing-orb", "text": "holding a glowing orb"}
+    ]
+  }
+}

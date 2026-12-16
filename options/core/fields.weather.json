@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "category": "fields.weather",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "under-clear-skies", "text": "under clear skies"},
+    {"id": "in-light-rain", "text": "in light rain"},
+    {"id": "in-heavy-rain", "text": "in heavy rain"},
+    {"id": "in-thick-fog", "text": "in thick fog"},
+    {"id": "in-falling-snow", "text": "in falling snow"},
+    {"id": "in-strong-wind", "text": "in strong wind"},
+    {"id": "under-heavy-clouds", "text": "under heavy clouds"}
+  ]
+}

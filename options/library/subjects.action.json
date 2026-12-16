@@ -1,0 +1,72 @@
+{
+  "format": 2,
+  "category": "subjects.action",
+  "groups": {
+    "locomotion": [
+      {"id": "walks-toward-the-camera", "text": "walks toward the camera", "tags": ["walk"]},
+      {"id": "walks-away-from-the-camera", "text": "walks away from the camera", "tags": ["walk"]},
+      {"id": "strolls-along-slowly", "text": "strolls along slowly", "tags": ["walk", "calm"]},
+      {"id": "hurries-past", "text": "hurries past", "tags": ["walk", "fast"]},
+      {"id": "jogs-along", "text": "jogs along", "tags": ["run", "sport"]},
+      {"id": "sprints-forward", "text": "sprints forward", "tags": ["run", "fast"]},
+      {"id": "climbs-the-stairs", "text": "climbs the stairs", "tags": ["walk"]},
+      {"id": "rides-a-bicycle-past", "text": "rides a bicycle past", "tags": ["ride"]},
+      {"id": "skates-by", "text": "skates by", "tags": ["ride", "sport"]},
+      {"id": "dances-across-the-floor", "text": "dances across the floor", "tags": ["dance"]},
+      {"id": "spins-around", "text": "spins around", "tags": ["dance"]},
+      {"id": "jumps-over-a-puddle", "text": "jumps over a puddle", "tags": ["jump"]},
+      {"id": "swims-across", "text": "swims across", "tags": ["water"]},
+      {"id": "crawls-forward", "text": "crawls forward", "tags": ["slow"]},
+      {"id": "limps-forward", "text": "limps forward", "tags": ["slow"]},
+      {"id": "steps-out-of-the-shadows", "text": "steps out of the shadows", "tags": ["reveal"]}
+    ],
+    "stillness": [
+      {"id": "leans-against-the-wall", "text": "leans against the wall", "tags": ["rest"]},
+      {"id": "sits-on-a-bench", "text": "sits on a bench", "tags": ["rest"]},
+      {"id": "lies-on-the-grass", "text": "lies on the grass", "tags": ["rest"]},
+      {"id": "kneels-on-the-ground", "text": "kneels on the ground", "tags": ["rest"]},
+      {"id": "stands-with-arms-crossed", "text": "stands with arms crossed", "tags": ["tense"]},
+      {"id": "stares-out-of-the-window", "text": "stares out of the window", "tags": ["thinking"]},
+      {"id": "sleeps-peacefully", "text": "sleeps peacefully", "tags": ["calm"]},
+      {"id": "waits-by-the-door", "text": "waits by the door", "tags": ["tense"]}
+    ],
+    "interaction": [
+      {"id": "hugs-the-other-subject", "text": "hugs the other subject", "tags": ["warm"]},
+      {"id": "shakes-hands-with-the-other-subject", "text": "shakes hands with the other subject", "tags": ["formal"]},
+      {"id": "whispers-to-the-other-subject", "text": "whispers to the other subject", "tags": ["secret"]},
+      {"id": "argues-with-the-other-subject", "text": "argues with the other subject", "tags": ["angry"]},
+      {"id": "dances-with-the-other-subject", "text": "dances with the other subject", "tags": ["romance"]},
+      {"id": "holds-hands-with-the-other-subject", "text": "holds hands with the other subject", "tags": ["romance"]},
+      {"id": "follows-the-other-subject", "text": "follows the other subject", "tags": ["tense"]},
+      {"id": "points-at-something-off-screen", "text": "points at something off-screen", "tags": ["attention"]},
+      {"id": "waves-at-the-camera", "text": "waves at the camera", "tags": ["happy"]},
+      {"id": "picks-something-up-from-the-ground", "text": "picks something up from the ground", "tags": ["discover"]},
+      {"id": "opens-a-door", "text": "opens a door", "tags": ["reveal"]},
+      {"id": "opens-a-letter", "text": "opens a letter", "tags": ["story"]},
+      {"id": "types-on-a-laptop", "text": "types on a laptop", "tags": ["work"]},
+      {"id": "writes-in-a-notebook", "text": "writes in a notebook", "tags": ["work"]},
+      {"id": "cooks-at-the-stove", "text": "cooks at the stove", "tags": ["food"]},
+      {"id": "pours-a-drink", "text": "pours a drink", "tags": ["food"]},
+      {"id": "eats-slowly", "text": "eats slowly", "tags": ["food"]},
+      {"id": "plays-the-guitar", "text": "plays the guitar", "tags": ["music"]},
+      {"id": "plays-the-piano", "text": "plays the piano", "tags": ["music"]},
+      {"id": "reads-a-book", "text": "reads a book", "tags": ["books"]},
+      {"id": "takes-a-photo", "text": "takes a photo", "tags": ["photo"]},
+      {"id": "paints-on-a-canvas", "text": "paints on a canvas", "tags": ["art"]}
+    ],
+    "emotive": [
+      {"id": "bursts-out-laughing", "text": "bursts out laughing", "tags": ["happy"]},
+      {"id": "cries-quietly", "text": "cries quietly", "tags": ["sad"]},
+      {"id": "gasps-in-surprise", "text": "gasps in surprise", "tags": ["surprise"]},
+      {"id": "sighs-deeply", "text": "sighs deeply", "tags": ["tired"]},
+      {"id": "shakes-their-head", "text": "shakes their head", "tags": ["no"]},
+      {"id": "nods-slowly", "text": "nods slowly", "tags": ["yes"]},
+      {"id": "shrugs", "text": "shrugs", "tags": ["casual"]},
+      {"id": "clenches-their-fists", "text": "clenches their fists", "tags": ["angry"]},
+      {"id": "covers-their-face-with-their-hands", "text": "covers their face with their hands", "tags": ["sad"]},
+      {"id": "smiles-at-the-other-subject", "text": "smiles at the other subject", "tags": ["warm"]},
+      {"id": "looks-up-at-the-sky", "text": "looks up at the sky", "tags": ["hope"]},
+      {"id": "closes-their-eyes", "text": "closes their eyes", "tags": ["calm"]}
+    ]
+  }
+}

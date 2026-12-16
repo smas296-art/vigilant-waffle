@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "category": "music.rhythm",
+  "options": [
+    {"id": "syncopated-rhythm", "text": "syncopated rhythm", "tags": ["jazz"]},
+    {"id": "march-rhythm", "text": "march rhythm", "tags": ["epic"]},
+    {"id": "swing-rhythm", "text": "swing rhythm", "tags": ["jazz"]},
+    {"id": "driving-four-on-the-floor-beat", "text": "driving four-on-the-floor beat", "tags": ["dance"]},
+    {"id": "free-rubato-rhythm", "text": "free, rubato rhythm", "tags": ["calm"]},
+    {"id": "heartbeat-like-pulse", "text": "heartbeat-like pulse", "tags": ["tense"]}
+  ]
+}

@@ -1,6 +1,11 @@
 import json, math, os, random, re
 from decimal import Decimal, ROUND_HALF_UP
 
+try:  # inside the package (ComfyUI, tests/_load.py), or on its own
+    from . import h3_packs as packs_mod
+except ImportError:
+    import h3_packs as packs_mod
+
 DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.path.join(DIR, "prompt_options.json")
 
@@ -96,8 +101,24 @@ def rl(opts):
 
 
 def cfg():
-    with open(CONFIG, "r", encoding="utf-8") as f:
-        return json.load(f)
+    """The options every node reads: the base option packs (options/core and your own), with anything you changed by
+    hand in prompt_options.json on top. The same dict prompt_options.json held before packs (h3_packs)."""
+    return packs_mod.config()
+
+
+def cfg_for(packs=None):
+    """cfg() with the extra option packs a builder node turned on (its state's "packs") added to the lists."""
+    c = cfg()
+    if not packs or not isinstance(packs, list):
+        return c
+    st = packs_mod.state()
+    ex = [st["extras"][p] for p in dict.fromkeys(packs) if isinstance(p, str) and p in st["extras"]]
+    ex.sort(key=lambda p: (p["order"], p["id"]))
+    return packs_mod.merged(c, ex) if ex else c
+
+
+def options_mtime():
+    return packs_mod.mtime()
 
 
 def embedding_list():
@@ -1231,7 +1252,7 @@ class H3PromptBuilder:
 
     @classmethod
     def IS_CHANGED(cls, **kw):
-        return os.path.getmtime(CONFIG)
+        return options_mtime()
 
     # ---------------- random and step-through ----------------
     @staticmethod
@@ -1397,7 +1418,7 @@ class H3PromptBuilder:
 
     # ---------------- build ----------------
     def build(self, mode, length_frames, shot_count, **kw):
-        c = cfg()
+        c = cfg_for(kw.pop("packs", None))  # the builder node's extra option packs (h3_ui); the classic node sends none
         notes = []  # (blocking, message)
         # Only the editor node sends "wording". Every rule added by the redesign sits behind `if W >= 2`, so the
         # classic node and states saved before it (W == 1) keep their text; tests/test_baseline.py pins that.

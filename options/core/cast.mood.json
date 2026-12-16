@@ -1,0 +1,13 @@
+{
+  "format": 2,
+  "category": "cast.mood",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "cheerful", "text": "cheerful"},
+    {"id": "nervous", "text": "nervous"},
+    {"id": "tired", "text": "tired"},
+    {"id": "serious", "text": "serious"},
+    {"id": "relaxed", "text": "relaxed"},
+    {"id": "irritated", "text": "irritated"}
+  ]
+}

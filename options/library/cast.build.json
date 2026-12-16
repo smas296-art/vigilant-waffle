@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "cast.build",
+  "options": [
+    {"id": "petite", "text": "petite", "tags": ["small"]},
+    {"id": "tall", "text": "tall", "tags": ["big"]},
+    {"id": "lean", "text": "lean", "tags": ["slim"]},
+    {"id": "curvy", "text": "curvy", "tags": ["body"]}
+  ]
+}

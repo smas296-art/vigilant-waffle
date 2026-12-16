@@ -22,5 +22,16 @@ try:  # only inside ComfyUI: let the editor read the server's options
     @PromptServer.instance.routes.get("/h3pb/config")
     async def _h3pb_config(request):
         return web.json_response(config_payload())
+
+    @PromptServer.instance.routes.get("/h3pb/packs")
+    async def _h3pb_packs(request):
+        """The small index of the extra option packs (the library): their categories and counts."""
+        return web.json_response(h3_core.packs_mod.index())
+
+    @PromptServer.instance.routes.get("/h3pb/pack/{pack}/{category}")
+    async def _h3pb_pack(request):
+        """One category of an extra pack, with its prebuilt search keys; fetched by the editor when it needs it."""
+        d = h3_core.packs_mod.category_payload(request.match_info["pack"], request.match_info["category"])
+        return web.json_response(d) if d else web.json_response({"error": "no such pack or category"}, status=404)
 except (ImportError, AttributeError):
     pass

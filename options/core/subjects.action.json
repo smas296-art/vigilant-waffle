@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "category": "subjects.action",
+  "groups": {
+    "locomotion": [
+      {"id": "walks-slowly-forward", "text": "walks slowly forward"},
+      {"id": "runs-through-the-frame", "text": "runs through the frame"},
+      {"id": "glides-smoothly-across-the-scene", "text": "glides smoothly across the scene"},
+      {"id": "drifts-slowly-past", "text": "drifts slowly past"}
+    ],
+    "stillness": [
+      {"id": "stands-motionless", "text": "stands motionless"},
+      {"id": "sits-and-watches", "text": "sits and watches"},
+      {"id": "waits-patiently", "text": "waits patiently"}
+    ],
+    "interaction": [
+      {"id": "turns-to-look-at-the-camera", "text": "turns to look at the camera"},
+      {"id": "reaches-out-toward-the-camera", "text": "reaches out toward the camera"},
+      {"id": "hands-an-object-to-the-other-subject", "text": "hands an object to the other subject"},
+      {"id": "looks-at-the-other-subject", "text": "looks at the other subject"}
+    ],
+    "emotive": [
+      {"id": "laughs-quietly", "text": "laughs quietly"},
+      {"id": "smiles-faintly", "text": "smiles faintly"},
+      {"id": "lets-out-a-long-breath", "text": "lets out a long breath"},
+      {"id": "shouts-something-unheard", "text": "shouts something unheard"}
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "format": 2,
+  "category": "onscreen_text",
+  "options": [
+    {"id": "a-shop-sign", "text": "a shop sign", "tags": ["shop"]},
+    {"id": "a-street-sign", "text": "a street sign", "tags": ["urban"]},
+    {"id": "a-billboard", "text": "a billboard", "tags": ["urban"]},
+    {"id": "a-t-shirt", "text": "a T-shirt", "tags": ["clothing"]},
+    {"id": "a-laptop-screen", "text": "a laptop screen", "tags": ["tech"]},
+    {"id": "a-road-sign", "text": "a road sign", "tags": ["road"]},
+    {"id": "a-handwritten-note", "text": "a handwritten note", "tags": ["paper"]},
+    {"id": "a-newspaper-headline", "text": "a newspaper headline", "tags": ["paper"]},
+    {"id": "a-scoreboard", "text": "a scoreboard", "tags": ["sport"]},
+    {"id": "a-train-departure-board", "text": "a train departure board", "tags": ["transport"]},
+    {"id": "a-protest-placard", "text": "a protest placard", "tags": ["crowd"]},
+    {"id": "a-birthday-cake", "text": "a birthday cake", "tags": ["celebration"]}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "category": "fields.setting",
+  "options": [
+    {"id": "in-a-misty-forest", "text": "in a misty forest"},
+    {"id": "on-a-rainy-city-street", "text": "on a rainy city street"},
+    {"id": "in-a-cozy-cafe", "text": "in a cozy cafe"},
+    {"id": "on-a-quiet-beach", "text": "on a quiet beach"},
+    {"id": "in-a-crowded-night-market", "text": "in a crowded night market"},
+    {"id": "inside-a-cluttered-workshop", "text": "inside a cluttered workshop"},
+    {"id": "on-a-snowy-mountain-ridge", "text": "on a snowy mountain ridge"},
+    {"id": "in-an-empty-subway-station", "text": "in an empty subway station"},
+    {"id": "on-a-desert-highway", "text": "on a desert highway"}
+  ]
+}

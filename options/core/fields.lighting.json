@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "category": "fields.lighting",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "with-warm-golden-hour-light", "text": "with warm golden-hour light"},
+    {"id": "under-soft-overcast-light", "text": "under soft overcast light"},
+    {"id": "lit-by-neon-signs", "text": "lit by neon signs"},
+    {"id": "in-dim-candlelight", "text": "in dim candlelight"},
+    {"id": "with-hard-backlight", "text": "with hard backlight"},
+    {"id": "with-cold-moonlight", "text": "with cold moonlight"},
+    {"id": "under-harsh-fluorescent-light", "text": "under harsh fluorescent light"}
+  ]
+}

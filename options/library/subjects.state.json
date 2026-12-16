@@ -1,0 +1,46 @@
+{
+  "format": 2,
+  "category": "subjects.state",
+  "groups": {
+    "human": [
+      {"id": "grinning-widely", "text": "grinning widely", "tags": ["happy"]},
+      {"id": "laughing", "text": "laughing", "tags": ["happy"]},
+      {"id": "crying-quietly", "text": "crying quietly", "tags": ["sad"]},
+      {"id": "tears-in-their-eyes", "text": "tears in their eyes", "tags": ["sad"]},
+      {"id": "frowning", "text": "frowning", "tags": ["angry"]},
+      {"id": "scowling", "text": "scowling", "tags": ["angry"]},
+      {"id": "looking-nervous", "text": "looking nervous", "tags": ["tense"]},
+      {"id": "looking-bored", "text": "looking bored", "tags": ["flat"]},
+      {"id": "looking-confused", "text": "looking confused", "tags": ["thinking"]},
+      {"id": "deep-in-thought", "text": "deep in thought", "tags": ["thinking"]},
+      {"id": "eyes-closed", "text": "eyes closed", "tags": ["calm"]},
+      {"id": "out-of-breath", "text": "out of breath", "tags": ["action"]},
+      {"id": "soaking-wet", "text": "soaking wet", "tags": ["wet"]},
+      {"id": "shivering", "text": "shivering", "tags": ["cold"]},
+      {"id": "sweating", "text": "sweating", "tags": ["hot"]},
+      {"id": "blushing", "text": "blushing", "tags": ["romance"]},
+      {"id": "yawning", "text": "yawning", "tags": ["tired"]},
+      {"id": "looking-suspicious", "text": "looking suspicious", "tags": ["tense"]}
+    ],
+    "animal": [
+      {"id": "tail-wagging", "text": "tail wagging", "tags": ["happy"]},
+      {"id": "growling", "text": "growling", "tags": ["angry"]},
+      {"id": "sleeping", "text": "sleeping", "tags": ["calm"]},
+      {"id": "panting", "text": "panting", "tags": ["hot"]},
+      {"id": "alert-and-watchful", "text": "alert and watchful", "tags": ["tense"]}
+    ],
+    "creature/robot": [
+      {"id": "sparking-slightly", "text": "sparking slightly", "tags": ["robot"]},
+      {"id": "glowing-brighter", "text": "glowing brighter", "tags": ["magic"]},
+      {"id": "floating-just-above-the-ground", "text": "floating just above the ground", "tags": ["magic"]},
+      {"id": "shaking-with-anger", "text": "shaking with anger", "tags": ["angry"]}
+    ],
+    "object/vehicle": [
+      {"id": "engine-running", "text": "engine running", "tags": ["car"]},
+      {"id": "parked", "text": "parked", "tags": ["still"]},
+      {"id": "spinning-slowly", "text": "spinning slowly", "tags": ["motion"]},
+      {"id": "rocking-on-the-waves", "text": "rocking on the waves", "tags": ["water"]},
+      {"id": "covered-in-dust", "text": "covered in dust", "tags": ["old"]}
+    ]
+  }
+}

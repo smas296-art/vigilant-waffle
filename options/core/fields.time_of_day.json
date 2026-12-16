@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "category": "fields.time_of_day",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "at-dawn", "text": "at dawn"},
+    {"id": "in-the-morning", "text": "in the morning"},
+    {"id": "at-midday", "text": "at midday"},
+    {"id": "in-the-late-afternoon", "text": "in the late afternoon"},
+    {"id": "at-dusk", "text": "at dusk"},
+    {"id": "at-night", "text": "at night"},
+    {"id": "just-before-sunrise", "text": "just before sunrise"}
+  ]
+}

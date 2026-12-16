@@ -1,0 +1,32 @@
+{
+  "format": 2,
+  "category": "soundscape.action_sfx",
+  "options": [
+    {"id": "footsteps-on-gravel", "text": "footsteps on gravel", "tags": ["walk"]},
+    {"id": "footsteps-on-snow", "text": "footsteps on snow", "tags": ["winter"]},
+    {"id": "heels-clicking-on-stone", "text": "heels clicking on stone", "tags": ["walk"]},
+    {"id": "a-door-creaking-open", "text": "a door creaking open", "tags": ["door"]},
+    {"id": "a-door-slamming", "text": "a door slamming", "tags": ["door"]},
+    {"id": "keys-jingling", "text": "keys jingling", "tags": ["small"]},
+    {"id": "a-phone-buzzing", "text": "a phone buzzing", "tags": ["modern"]},
+    {"id": "a-camera-shutter-clicking", "text": "a camera shutter clicking", "tags": ["photo"]},
+    {"id": "a-kettle-whistling", "text": "a kettle whistling", "tags": ["home", "food"]},
+    {"id": "sizzling-in-a-pan", "text": "sizzling in a pan", "tags": ["food"]},
+    {"id": "glasses-clinking", "text": "glasses clinking", "tags": ["food", "celebration"]},
+    {"id": "a-cork-popping", "text": "a cork popping", "tags": ["celebration"]},
+    {"id": "a-match-being-struck", "text": "a match being struck", "tags": ["fire"]},
+    {"id": "paper-crumpling", "text": "paper crumpling", "tags": ["small"]},
+    {"id": "a-zipper", "text": "a zipper", "tags": ["small"]},
+    {"id": "a-car-engine-starting", "text": "a car engine starting", "tags": ["car"]},
+    {"id": "tyres-screeching", "text": "tyres screeching", "tags": ["car", "action"]},
+    {"id": "a-bicycle-bell", "text": "a bicycle bell", "tags": ["ride"]},
+    {"id": "a-dog-barking", "text": "a dog barking", "tags": ["animal"]},
+    {"id": "a-horse-s-hooves", "text": "a horse's hooves", "tags": ["animal"]},
+    {"id": "wings-flapping", "text": "wings flapping", "tags": ["animal", "bird"]},
+    {"id": "a-sword-being-drawn", "text": "a sword being drawn", "tags": ["fantasy", "action"]},
+    {"id": "a-gunshot-in-the-distance", "text": "a gunshot in the distance", "tags": ["action", "tense"]},
+    {"id": "glass-shattering", "text": "glass shattering", "tags": ["action"]},
+    {"id": "a-heavy-object-thudding", "text": "a heavy object thudding", "tags": ["action"]},
+    {"id": "typing-on-a-keyboard", "text": "typing on a keyboard", "tags": ["work"]}
+  ]
+}

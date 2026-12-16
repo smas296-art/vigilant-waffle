@@ -1,4 +1,4 @@
-"""Node registration, web folder and the /h3pb/config route. Runs without ComfyUI:  python tests/test_register.py"""
+"""Node registration, web folder and the /h3pb/config, /h3pb/packs and /h3pb/pack routes. Runs without ComfyUI:  python tests/test_register.py"""
 import asyncio
 import sys
 import types
@@ -20,7 +20,7 @@ def fake_comfy_server():
     server = types.ModuleType("server")
     server.PromptServer = type("PromptServer", (), {"instance": type("I", (), {"routes": Routes()})()})
     web = types.ModuleType("aiohttp.web")
-    web.json_response = lambda data: data
+    web.json_response = lambda data, status=200: data if status == 200 else {"status": status, **data}
     aiohttp = types.ModuleType("aiohttp")
     aiohttp.web = web
     return {"server": server, "aiohttp": aiohttp, "aiohttp.web": web}, recorded
@@ -56,6 +56,23 @@ def test_route_registered_when_server_present():
     payload = asyncio.run(recorded["/h3pb/config"](None))
     assert payload == pkg.config_payload()
     assert "subjects" in payload and "fields" in payload
+
+
+def test_pack_routes_registered_when_server_present():
+    """The editor reads the small index of the extra option packs first, then each category when it needs it."""
+    mods, recorded = fake_comfy_server()
+    pkg = with_modules(mods)
+    index = asyncio.run(recorded["/h3pb/packs"](None))
+    assert index == pkg.h3_core.packs_mod.index() and index["format"] == 2
+    lib = next(p for p in index["packs"] if p["id"] == "library")
+    assert lib["count"] == sum(lib["categories"].values()) > 500
+    req = type("R", (), {"match_info": {"pack": "library", "category": "fields.setting"}})()
+    cat = asyncio.run(recorded["/h3pb/pack/{pack}/{category}"](req))
+    assert cat["category"] == "fields.setting" and not cat["grouped"] and len(cat["options"]) == lib["categories"]["fields.setting"]
+    words, w, key = cat["options"][0]
+    assert isinstance(words, str) and w == 1 and key.startswith(" ".join(words.lower().split()).split()[0])
+    req.match_info = {"pack": "library", "category": "no.such"}
+    assert asyncio.run(recorded["/h3pb/pack/{pack}/{category}"](req))["status"] == 404
 
 
 def without_server():

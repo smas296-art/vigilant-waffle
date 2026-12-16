@@ -1,0 +1,21 @@
+{
+  "format": 2,
+  "category": "voices",
+  "options": [
+    {"id": "none", "text": "(none)"},
+    {"id": "quiet-breathy", "text": "quiet, breathy"},
+    {"id": "calm-low", "text": "calm, low"},
+    {"id": "deep-steady", "text": "deep, steady"},
+    {"id": "warm-gentle", "text": "warm, gentle"},
+    {"id": "bright-cheerful", "text": "bright, cheerful"},
+    {"id": "soft-hesitant", "text": "soft, hesitant"},
+    {"id": "raspy", "text": "raspy"},
+    {"id": "firm-commanding", "text": "firm, commanding"},
+    {"id": "excited-high-pitched", "text": "excited, high-pitched"},
+    {"id": "tired-flat", "text": "tired, flat"},
+    {"id": "elderly-gravelly", "text": "elderly, gravelly"},
+    {"id": "casual-young-male", "text": "casual young male"},
+    {"id": "casual-young-female", "text": "casual young female"},
+    {"id": "small-child-s", "text": "small child's"}
+  ]
+}

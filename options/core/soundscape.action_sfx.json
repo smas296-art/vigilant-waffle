@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "category": "soundscape.action_sfx",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "soft-footsteps-on-wet-ground", "text": "soft footsteps on wet ground"},
+    {"id": "pages-turning", "text": "pages turning"},
+    {"id": "a-cup-set-on-a-saucer", "text": "a cup set on a saucer"},
+    {"id": "fabric-rustling", "text": "fabric rustling"},
+    {"id": "metal-clinking", "text": "metal clinking"}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": 2,
+  "category": "cast.formations",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "side-by-side", "text": "side by side"},
+    {"id": "facing-each-other", "text": "facing each other"},
+    {"id": "seated-around-a-table", "text": "seated around a table"},
+    {"id": "walking-together", "text": "walking together"},
+    {"id": "standing-in-a-line", "text": "standing in a line"}
+  ]
+}

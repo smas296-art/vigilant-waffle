@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "soundscape.human_nonverbal",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "a-quiet-breath", "text": "a quiet breath"},
+    {"id": "a-soft-laugh", "text": "a soft laugh"},
+    {"id": "a-short-sigh", "text": "a short sigh"}
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "format": 2,
+  "category": "fields.style",
+  "options": [
+    {"id": "16mm-film-look", "text": "16mm film look", "tags": ["film", "retro"]},
+    {"id": "super-8-home-movie-look", "text": "Super 8 home-movie look", "tags": ["film", "retro"]},
+    {"id": "black-and-white-film-look", "text": "black-and-white film look", "tags": ["film", "mono"]},
+    {"id": "1970s-film-look", "text": "1970s film look", "tags": ["film", "retro"]},
+    {"id": "1980s-vhs-look", "text": "1980s VHS look", "tags": ["retro", "video"]},
+    {"id": "glossy-commercial-look", "text": "glossy commercial look", "tags": ["modern"]},
+    {"id": "music-video-look", "text": "music-video look", "tags": ["modern", "music"]},
+    {"id": "nature-documentary-look", "text": "nature-documentary look", "tags": ["documentary"]},
+    {"id": "news-footage-look", "text": "news-footage look", "tags": ["documentary"]},
+    {"id": "found-footage-look", "text": "found-footage look", "tags": ["horror", "handheld"]},
+    {"id": "security-camera-look", "text": "security-camera look", "tags": ["surveillance"]},
+    {"id": "film-noir-look", "text": "film noir look", "tags": ["mono", "crime"]},
+    {"id": "spaghetti-western-look", "text": "spaghetti western look", "tags": ["western"]},
+    {"id": "bollywood-musical-look", "text": "Bollywood musical look", "tags": ["musical", "colour"]},
+    {"id": "hyperreal-look", "text": "hyperreal look", "tags": ["modern"]},
+    {"id": "dreamlike-soft-focus-look", "text": "dreamlike soft-focus look", "tags": ["dream"]},
+    {"id": "2d-hand-drawn-animation", "text": "2D hand-drawn animation", "tags": ["animation"]},
+    {"id": "watercolour-animation", "text": "watercolour animation", "tags": ["animation", "art"]},
+    {"id": "claymation", "text": "claymation", "tags": ["animation"]},
+    {"id": "paper-cut-out-animation", "text": "paper cut-out animation", "tags": ["animation"]},
+    {"id": "pixel-art-animation", "text": "pixel-art animation", "tags": ["animation", "game"]},
+    {"id": "cel-shaded-3d-animation", "text": "cel-shaded 3D animation", "tags": ["animation"]},
+    {"id": "oil-painting-look", "text": "oil-painting look", "tags": ["art"]},
+    {"id": "comic-book-look", "text": "comic-book look", "tags": ["art", "colour"]},
+    {"id": "miniature-tilt-shift-look", "text": "miniature tilt-shift look", "tags": ["art"]}
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "category": "cast.hair",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "short-black-hair", "text": "short black hair"},
+    {"id": "long-dark-hair", "text": "long dark hair"},
+    {"id": "curly-red-hair", "text": "curly red hair"},
+    {"id": "shoulder-length-blonde-hair", "text": "shoulder-length blonde hair"},
+    {"id": "grey-hair", "text": "grey hair"},
+    {"id": "braided-hair", "text": "braided hair"},
+    {"id": "a-shaved-head", "text": "a shaved head"},
+    {"id": "a-short-beard", "text": "a short beard"}
+  ]
+}

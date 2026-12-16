@@ -1,0 +1,16 @@
+{
+  "format": 2,
+  "category": "cast.relations",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "old-friends", "text": "old friends"},
+    {"id": "strangers", "text": "strangers"},
+    {"id": "siblings", "text": "siblings"},
+    {"id": "coworkers", "text": "coworkers"},
+    {"id": "rivals", "text": "rivals"},
+    {"id": "neighbours", "text": "neighbours"},
+    {"id": "a-couple", "text": "a couple"},
+    {"id": "a-parent-and-child", "text": "a parent and child"},
+    {"id": "a-teacher-and-student", "text": "a teacher and student"}
+  ]
+}

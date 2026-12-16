@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "category": "cast.accent",
+  "options": [
+    {"id": "irish", "text": "Irish", "tags": ["english"]},
+    {"id": "new-york", "text": "New York", "tags": ["american"]},
+    {"id": "texan", "text": "Texan", "tags": ["american"]},
+    {"id": "canadian", "text": "Canadian", "tags": ["american"]},
+    {"id": "south-african", "text": "South African", "tags": ["english"]},
+    {"id": "nigerian", "text": "Nigerian", "tags": ["africa"]},
+    {"id": "kenyan", "text": "Kenyan", "tags": ["africa"]},
+    {"id": "jamaican", "text": "Jamaican", "tags": ["caribbean"]},
+    {"id": "german", "text": "German", "tags": ["europe"]},
+    {"id": "italian", "text": "Italian", "tags": ["europe"]},
+    {"id": "spanish", "text": "Spanish", "tags": ["europe"]},
+    {"id": "russian", "text": "Russian", "tags": ["europe"]},
+    {"id": "brazilian", "text": "Brazilian", "tags": ["americas"]},
+    {"id": "mexican", "text": "Mexican", "tags": ["americas"]},
+    {"id": "japanese", "text": "Japanese", "tags": ["asia"]},
+    {"id": "korean", "text": "Korean", "tags": ["asia"]},
+    {"id": "chinese", "text": "Chinese", "tags": ["asia"]},
+    {"id": "arabic", "text": "Arabic", "tags": ["middle east"]}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "music.tempo",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "slow-tempo", "text": "slow tempo"},
+    {"id": "moderate-tempo", "text": "moderate tempo"},
+    {"id": "fast-tempo", "text": "fast tempo"}
+  ]
+}

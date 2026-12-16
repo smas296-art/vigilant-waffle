@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "music.dynamics",
+  "options": [
+    {"id": "none", "text": ""},
+    {"id": "quiet-and-restrained", "text": "quiet and restrained"},
+    {"id": "gradually-building", "text": "gradually building"},
+    {"id": "steady-volume", "text": "steady volume"}
+  ]
+}

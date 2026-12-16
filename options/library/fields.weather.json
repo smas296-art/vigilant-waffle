@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "category": "fields.weather",
+  "options": [
+    {"id": "in-drizzle", "text": "in drizzle", "tags": ["wet"]},
+    {"id": "in-a-sudden-downpour", "text": "in a sudden downpour", "tags": ["wet", "storm"]},
+    {"id": "in-a-thunderstorm", "text": "in a thunderstorm", "tags": ["storm", "wet"]},
+    {"id": "under-flashes-of-lightning", "text": "under flashes of lightning", "tags": ["storm"]},
+    {"id": "in-hail", "text": "in hail", "tags": ["storm", "cold"]},
+    {"id": "in-sleet", "text": "in sleet", "tags": ["cold", "wet"]},
+    {"id": "in-a-blizzard", "text": "in a blizzard", "tags": ["snow", "cold", "storm"]},
+    {"id": "in-light-snow-flurries", "text": "in light snow flurries", "tags": ["snow", "cold"]},
+    {"id": "in-freezing-fog", "text": "in freezing fog", "tags": ["cold", "fog"]},
+    {"id": "in-morning-mist", "text": "in morning mist", "tags": ["fog", "calm"]},
+    {"id": "in-sea-fog", "text": "in sea fog", "tags": ["fog", "coast"]},
+    {"id": "in-a-dust-storm", "text": "in a dust storm", "tags": ["desert", "wind"]},
+    {"id": "in-a-heat-haze", "text": "in a heat haze", "tags": ["hot", "desert"]},
+    {"id": "in-humid-heavy-air", "text": "in humid, heavy air", "tags": ["hot", "tropical"]},
+    {"id": "under-a-clear-cold-sky", "text": "under a clear, cold sky", "tags": ["cold", "clear"]},
+    {"id": "under-scattered-clouds", "text": "under scattered clouds", "tags": ["clear"]},
+    {"id": "under-a-rainbow-after-rain", "text": "under a rainbow after rain", "tags": ["wet", "clear"]},
+    {"id": "in-gusty-wind", "text": "in gusty wind", "tags": ["wind"]}
+  ]
+}
