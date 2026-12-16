@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "music.dynamics",
+  "options": [
+    {"id": "soft", "text": "soft", "tags": ["calm"]},
+    {"id": "loud", "text": "loud", "tags": ["energy"]},
+    {"id": "building-to-a-climax", "text": "building to a climax", "tags": ["epic"]},
+    {"id": "fading-out", "text": "fading out", "tags": ["calm"]}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "music.rhythm",
+  "options": [
+    {"id": "steady-beat", "text": "steady beat", "tags": ["steady"]},
+    {"id": "driving-rhythm", "text": "driving rhythm", "tags": ["energy"]},
+    {"id": "syncopated-rhythm", "text": "syncopated rhythm", "tags": ["jazz"]},
+    {"id": "no-clear-rhythm", "text": "no clear rhythm", "tags": ["ambient"]}
+  ]
+}

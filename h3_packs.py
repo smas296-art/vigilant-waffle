@@ -142,7 +142,7 @@ def read_pack(folder):
     if pid != "core" and "layout" in man:
         raise PackError(f'{where}: only the core pack has a "layout"')
     return {"id": pid, "title": man.get("title") or pid, "description": man.get("description") or "",
-            "base": base, "order": order if isinstance(order, (int, float)) else 100,
+            "base": base, "default": man.get("default", True) is not False, "order": order if isinstance(order, (int, float)) else 100,
             "layout": man.get("layout"), "categories": cats}
 
 
@@ -178,6 +178,9 @@ def _merge_list(into, adds, override):
             by_id[o["id"]] = len(into)
             into.append(dict(o))
             texts.add(o["text"])
+        elif not o.get("hide") and o.get("aliases"):  # the same words from another pack: keep its old wordings too
+            i = next(i for i, x in enumerate(into) if x["text"] == o["text"])
+            into[i] = {**into[i], "aliases": list(dict.fromkeys(into[i].get("aliases", []) + o["aliases"]))}
 
 
 def layer(cats, pack, override=True):
@@ -458,7 +461,7 @@ def index(root=OPTIONS):
         for name, c in p["categories"].items():
             n = sum(len(live(v)) for v in c["groups"].values()) if c["grouped"] else len(live(c["options"]))
             cats[name] = n
-        out.append({"id": p["id"], "title": p["title"], "description": p["description"],
+        out.append({"id": p["id"], "title": p["title"], "description": p["description"], "default": p["default"],
                     "count": sum(cats.values()), "categories": cats})
     # earlier wordings, so the editor shows a saved workflow's reworded option under its current words, as the node runs it
     return {"format": FORMAT, "packs": out, "aliases": aliases(root)}

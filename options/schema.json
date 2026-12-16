@@ -3,51 +3,169 @@
   "$id": "https://github.com/smas296-art/vigilant-waffle/options/schema.json",
   "title": "H3 Prompt Builder option pack file (format 2)",
   "description": "options/<pack>/pack.json, or one category file of a pack. tools/check_packs.py checks every file against this, then checks what a schema can't (unique ids, aliases, extra packs only adding options).",
-  "oneOf": [{"$ref": "#/$defs/manifest"}, {"$ref": "#/$defs/category"}],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/category"
+    }
+  ],
   "$defs": {
     "manifest": {
       "type": "object",
-      "required": ["format", "id"],
+      "required": [
+        "format",
+        "id"
+      ],
       "properties": {
-        "format": {"const": 2},
-        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$", "description": "The folder name."},
-        "title": {"type": "string"},
-        "description": {"type": "string"},
-        "base": {"type": "boolean", "description": "true (default): always on, may change or hide earlier options by id. false: an extra pack that only adds options, turned on per node."},
-        "order": {"type": "number", "description": "Packs are layered core first, then by order (default 100), then by name."},
-        "categories": {"type": "array", "items": {"type": "string", "pattern": "\\.json$"}, "description": "The category files, in order. Left out: every other .json file in the folder."},
-        "layout": {"type": "object", "description": "core only: the compiled config, with \"@category\" where each category's list goes."}
+        "format": {
+          "const": 2
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "The folder name."
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "base": {
+          "type": "boolean",
+          "description": "true (default): always on, may change or hide earlier options by id. false: an extra pack that only adds options, turned on per node."
+        },
+        "order": {
+          "type": "number",
+          "description": "Packs are layered core first, then by order (default 100), then by name."
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\.json$"
+          },
+          "description": "The category files, in order. Left out: every other .json file in the folder."
+        },
+        "layout": {
+          "type": "object",
+          "description": "core only: the compiled config, with \"@category\" where each category's list goes."
+        },
+        "default": {
+          "type": "boolean",
+          "description": "An extra pack: on for a new node (true, the default) or only when turned on in the Config tab (false)."
+        }
       },
-      "not": {"required": ["options"]},
+      "not": {
+        "required": [
+          "options"
+        ]
+      },
       "additionalProperties": false
     },
     "category": {
       "type": "object",
-      "required": ["format", "category"],
+      "required": [
+        "format",
+        "category"
+      ],
       "properties": {
-        "format": {"const": 2},
-        "category": {"type": "string", "pattern": "^[A-Za-z0-9_/ -]+(\\.[A-Za-z0-9_/ -]+)*$", "description": "Where the list goes in the compiled config, e.g. fields.setting."},
-        "options": {"$ref": "#/$defs/options"},
-        "groups": {"type": "object", "additionalProperties": {"$ref": "#/$defs/options"}, "description": "One list per group (subjects.identity: human, animal ...)."}
+        "format": {
+          "const": 2
+        },
+        "category": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_/ -]+(\\.[A-Za-z0-9_/ -]+)*$",
+          "description": "Where the list goes in the compiled config, e.g. fields.setting."
+        },
+        "options": {
+          "$ref": "#/$defs/options"
+        },
+        "groups": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/options"
+          },
+          "description": "One list per group (subjects.identity: human, animal ...)."
+        }
       },
-      "oneOf": [{"required": ["options"]}, {"required": ["groups"]}],
+      "oneOf": [
+        {
+          "required": [
+            "options"
+          ]
+        },
+        {
+          "required": [
+            "groups"
+          ]
+        }
+      ],
       "additionalProperties": false
     },
-    "options": {"type": "array", "items": {"$ref": "#/$defs/option"}},
+    "options": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/option"
+      }
+    },
     "option": {
       "oneOf": [
-        {"type": "string", "description": "Shorthand: the words; the id is made from them."},
+        {
+          "type": "string",
+          "description": "Shorthand: the words; the id is made from them."
+        },
         {
           "type": "object",
           "properties": {
-            "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*$", "description": "Stable: keep it when you reword the option."},
-            "text": {"type": "string", "description": "The words that go into the prompt."},
-            "w": {"type": "number", "minimum": 0, "description": "Weight for random runs (1 when left out; 0 = never drawn)."},
-            "aliases": {"type": "array", "items": {"type": "string"}, "description": "Earlier wordings. A saved workflow that holds one gets the current words."},
-            "tags": {"type": "array", "items": {"type": "string"}, "description": "Search words."},
-            "hide": {"const": true, "description": "A base pack hiding an earlier pack's option of this id."}
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+              "description": "Stable: keep it when you reword the option."
+            },
+            "text": {
+              "type": "string",
+              "description": "The words that go into the prompt."
+            },
+            "w": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Weight for random runs (1 when left out; 0 = never drawn)."
+            },
+            "aliases": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Earlier wordings. A saved workflow that holds one gets the current words."
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Search words."
+            },
+            "hide": {
+              "const": true,
+              "description": "A base pack hiding an earlier pack's option of this id."
+            }
           },
-          "anyOf": [{"required": ["text"]}, {"required": ["id", "hide"]}],
+          "anyOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "id",
+                "hide"
+              ]
+            }
+          ],
           "additionalProperties": false
         }
       ]

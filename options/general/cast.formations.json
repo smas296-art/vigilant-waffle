@@ -1,0 +1,10 @@
+{
+  "format": 2,
+  "category": "cast.formations",
+  "options": [
+    {"id": "standing-together", "text": "standing together", "tags": ["group"]},
+    {"id": "sitting-together", "text": "sitting together", "tags": ["group"]},
+    {"id": "one-behind-the-other", "text": "one behind the other", "tags": ["line"]},
+    {"id": "in-a-circle", "text": "in a circle", "tags": ["group"]}
+  ]
+}

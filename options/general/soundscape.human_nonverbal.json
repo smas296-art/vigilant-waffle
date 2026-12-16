@@ -1,0 +1,18 @@
+{
+  "format": 2,
+  "category": "soundscape.human_nonverbal",
+  "options": [
+    {"id": "breathing", "text": "breathing", "tags": ["quiet"]},
+    {"id": "heavy-breathing", "text": "heavy breathing", "tags": ["action"]},
+    {"id": "a-sigh", "text": "a sigh", "tags": ["tired"]},
+    {"id": "a-laugh", "text": "a laugh", "tags": ["happy"]},
+    {"id": "a-chuckle", "text": "a chuckle", "tags": ["happy"]},
+    {"id": "crying", "text": "crying", "tags": ["sad"]},
+    {"id": "sniffling", "text": "sniffling", "tags": ["sad"]},
+    {"id": "a-gasp", "text": "a gasp", "tags": ["surprise"]},
+    {"id": "a-scream", "text": "a scream", "tags": ["fear"]},
+    {"id": "a-cough", "text": "a cough", "tags": ["small"]},
+    {"id": "a-yawn", "text": "a yawn", "tags": ["tired"]},
+    {"id": "humming", "text": "humming", "tags": ["happy"]}
+  ]
+}

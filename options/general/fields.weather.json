@@ -1,0 +1,27 @@
+{
+  "format": 2,
+  "category": "fields.weather",
+  "options": [
+    {"id": "on-a-sunny-day", "text": "on a sunny day", "tags": ["clear"]},
+    {"id": "on-a-bright-clear-day", "text": "on a bright, clear day", "tags": ["clear"]},
+    {"id": "on-a-cloudy-day", "text": "on a cloudy day", "tags": ["cloud"]},
+    {"id": "on-an-overcast-day", "text": "on an overcast day", "tags": ["cloud"]},
+    {"id": "on-a-grey-day", "text": "on a grey day", "tags": ["cloud"]},
+    {"id": "in-drizzle", "text": "in drizzle", "tags": ["rain"]},
+    {"id": "in-the-rain", "text": "in the rain", "tags": ["rain"]},
+    {"id": "in-a-downpour", "text": "in a downpour", "tags": ["rain", "storm"]},
+    {"id": "in-a-thunderstorm", "text": "in a thunderstorm", "tags": ["storm"]},
+    {"id": "in-a-storm", "text": "in a storm", "tags": ["storm"]},
+    {"id": "after-the-rain", "text": "after the rain", "tags": ["wet"]},
+    {"id": "in-mist", "text": "in mist", "tags": ["fog"]},
+    {"id": "in-fog", "text": "in fog", "tags": ["fog"]},
+    {"id": "in-snow", "text": "in snow", "tags": ["snow"]},
+    {"id": "in-a-snowstorm", "text": "in a snowstorm", "tags": ["snow", "storm"]},
+    {"id": "on-a-frosty-morning", "text": "on a frosty morning", "tags": ["cold"]},
+    {"id": "on-a-hot-day", "text": "on a hot day", "tags": ["hot"]},
+    {"id": "on-a-humid-day", "text": "on a humid day", "tags": ["hot"]},
+    {"id": "on-a-windy-day", "text": "on a windy day", "tags": ["wind"]},
+    {"id": "in-a-gentle-breeze", "text": "in a gentle breeze", "tags": ["wind"]},
+    {"id": "in-a-sandstorm", "text": "in a sandstorm", "tags": ["desert", "wind"]}
+  ]
+}

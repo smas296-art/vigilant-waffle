@@ -66,6 +66,8 @@ Asked for on 2026-12-16 so the options can grow to a library of any size without
 3. A search-as-you-type picker for long lists that draws only the rows on screen; long lists stay out of the page.
 4. Search keys prebuilt by `tools/build_packs.py`, searched in a background worker.
 5. The **library** pack: 925 more options, on per node. Nodes saved before packs keep drawing from the built-in options.
+6. The **general** pack (asked for the same day: the library was "sparse and random and niche"): 835 everyday options
+   across every list, on for a new node. The library becomes niche extras, off for a new node, still on for a node saved with it.
 
 Next: scene and object cards (a place with its objects, each with material, colour, condition, position and motion),
 built on the packs.

@@ -68,6 +68,17 @@ Several hundred new options, written to fit the sentences they go into (a place 
 "under" or "lit by", and so on), across places, times, weather, atmosphere, lighting, framings, styles, identities and
 their looks, actions, sounds, music, the cast's details, voices and on-screen surfaces. Tagged for search.
 
+## The general pack (added the same day)
+bk found the library "sparse and random and niche" and asked for a general, flexible base. The **general** pack is 835
+everyday options across every list: ordinary homes, workplaces, shops, streets, transport and nature; the usual times and
+weather; practical and natural light; the standard framings and camera moves; plain styles; everyday people, clothes,
+props, actions, sounds, music and voices. Same sentence rules as the library; nothing the core already has is repeated.
+
+- A pack's `pack.json` may say `"default": false`. A new node turns on the extra packs that do not say so: general on,
+  library off. A node saved with `"packs"` keeps exactly that list; a node saved before packs keeps none.
+- Two packs offering the same words merge into one option, and the second pack's aliases are kept on it.
+- The stand-alone page takes `?packs=general,library` to pick packs.
+
 ## What must not change
 - Every saved workflow, classic or builder, gives the same prompt and the same random picks as before. Proved by the
   recorded baselines (`tests/data/`), by `core` compiling back to today's `prompt_options.json` exactly, and by the

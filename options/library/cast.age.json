@@ -3,7 +3,7 @@
   "category": "cast.age",
   "options": [
     {"id": "young-adult", "text": "young adult", "tags": ["young"]},
-    {"id": "in-their-forties", "text": "in their forties", "tags": ["middle"]},
-    {"id": "in-their-fifties", "text": "in their fifties", "tags": ["middle"]}
+    {"id": "in-their-forties", "text": "forty-something", "tags": ["middle"], "aliases": ["in their forties"]},
+    {"id": "in-their-fifties", "text": "fifty-something", "tags": ["middle"], "aliases": ["in their fifties"]}
   ]
 }

@@ -1,8 +1,8 @@
 {
   "format": 2,
   "id": "library",
-  "title": "Library",
-  "description": "925 more places, times, weather, light, framings, styles, people, animals, creatures, vehicles, looks, clothes, actions, sounds, music, voices and cast details. It only adds options: nothing built in changes.",
+  "title": "Library (niche extras)",
+  "description": "925 more specific options: sci-fi and fantasy places, unusual light, rarer people, creatures and props. Off for a new node; turn it on here when you want it.",
   "base": false,
   "order": 10,
   "categories": [
@@ -39,5 +39,6 @@
     "cast.formations.json",
     "voices.json",
     "onscreen_text.json"
-  ]
+  ],
+  "default": false
 }

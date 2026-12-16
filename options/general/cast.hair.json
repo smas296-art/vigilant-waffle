@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "category": "cast.hair",
+  "options": [
+    {"id": "short-hair", "text": "short hair", "tags": ["short"]},
+    {"id": "long-hair", "text": "long hair", "tags": ["long"]},
+    {"id": "curly-hair", "text": "curly hair", "tags": ["curly"]},
+    {"id": "straight-hair", "text": "straight hair", "tags": ["straight"]},
+    {"id": "wavy-hair", "text": "wavy hair", "tags": ["wavy"]},
+    {"id": "black-hair", "text": "black hair", "tags": ["colour"]},
+    {"id": "brown-hair", "text": "brown hair", "tags": ["colour"]},
+    {"id": "blonde-hair", "text": "blonde hair", "tags": ["colour"]},
+    {"id": "red-hair", "text": "red hair", "tags": ["colour"]},
+    {"id": "white-hair", "text": "white hair", "tags": ["old"]},
+    {"id": "a-ponytail", "text": "a ponytail", "tags": ["tied"]},
+    {"id": "a-bun", "text": "a bun", "tags": ["tied"]},
+    {"id": "braids", "text": "braids", "tags": ["braided"]},
+    {"id": "a-beard", "text": "a beard", "tags": ["beard"]},
+    {"id": "a-moustache", "text": "a moustache", "tags": ["beard"]},
+    {"id": "stubble", "text": "stubble", "tags": ["beard"]},
+    {"id": "a-bald-head", "text": "a bald head", "tags": ["bald"]},
+    {"id": "messy-hair", "text": "messy hair", "tags": ["messy"]}
+  ]
+}
