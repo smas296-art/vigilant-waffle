@@ -58,11 +58,39 @@ def test_route_registered_when_server_present():
     assert "subjects" in payload and "fields" in payload
 
 
+def without_server():
+    """Load the package as if ComfyUI's `server` module were absent, whatever this Python has installed:
+    a None entry in sys.modules makes `import server` raise ImportError."""
+    saved = {k: sys.modules.get(k) for k in ("server",)}
+    sys.modules["server"] = None
+    try:
+        return load_package(fresh=True)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+
 def test_loads_without_server():
-    for k in ("server", "aiohttp", "aiohttp.web"):
-        assert k not in sys.modules or k == "aiohttp", k
-    pkg = load_package(fresh=True)
+    pkg = without_server()
     assert "H3PromptBuilderUI" in pkg.NODE_CLASS_MAPPINGS
+
+
+def test_loads_without_server_when_aiohttp_is_installed():
+    """Audit finding 5: the test above failed whenever the real aiohttp was already imported."""
+    web = types.ModuleType("aiohttp.web")
+    saved = {k: sys.modules.get(k) for k in ("aiohttp", "aiohttp.web")}
+    sys.modules.update({"aiohttp": types.ModuleType("aiohttp"), "aiohttp.web": web})
+    try:
+        test_loads_without_server()
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
 
 
 if __name__ == "__main__":

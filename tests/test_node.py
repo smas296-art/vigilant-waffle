@@ -273,6 +273,51 @@ def test_embedding_goes_first_in_shot_one():
     assert "[Shot 1] embedding:film_grain Cinematic" in p, p
 
 
+def error_of(fn):
+    try:
+        fn()
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def test_varying_identity_with_no_identities_of_its_type_is_explained():
+    """Audit finding 1: a type that no longer has identities gave ZeroDivisionError in step-through
+    and a silently empty subject in random mode."""
+    kw = {"subj1_identity": m.RANDOM, "subj1_appearance": "ghost" + m.SEP + "translucent"}
+    for step in (True, False):
+        msg = error_of(lambda: Node.resolve(dict(kw), C, seed=3, step=step))
+        assert msg and "Subject 1" in msg and "ghost" in msg, (step, msg)
+
+
+def test_all_zero_weights_are_explained():
+    """Audit finding 4: README says weight 0 is never picked; with every option at 0 one was picked anyway."""
+    import copy
+    c = copy.deepcopy(C)
+    c["fields"]["lighting"] = {k: 0 for k, _ in m.pairs_of(C["fields"]["lighting"])}
+    for step in (True, False):
+        msg = error_of(lambda: Node.resolve({"s1_lighting": m.RANDOM}, c, seed=1, step=step))
+        assert msg and "lighting" in msg and "weight 0" in msg, (step, msg)
+    c["subjects"]["appearance"] = {g: {o: 0 for o in (opts if isinstance(opts, list) else list(opts))}
+                                   for g, opts in C["subjects"]["appearance"].items()}
+    kw = {"subj1_identity": opt("identity", "woman"), "subj1_appearance": m.RANDOM}
+    for step in (True, False):  # the blank choice still has weight 1, so only it can be drawn
+        got = {Node.resolve(dict(kw), c, seed=s, step=step)[0]["subj1_appearance"] for s in range(6)}
+        assert got == {""}, (step, got)
+
+
+def test_soundscape_counts_real_sentences():
+    """Audit finding 3: five sentences typed into the extra box gave a 6-sentence soundscape, even on strict."""
+    five = "A dog barks. A car passes! Rain falls? Wind howls. A bell rings."
+    assert m.sentence_count(five) == 5
+    assert m.sentence_count("One sentence") == 1 and m.sentence_count("  ") == 0
+    assert m.sentence_count("Wait... then a crash.") == 2
+    assert raises(lambda: run(check_level=m.CHECKS[1], extra_soundscape=five))       # strict stops
+    out = run(check_level=m.CHECKS[0], extra_soundscape=five)                         # warn runs, says so
+    assert "overall_soundscape has 6 sentences" in out[6], out[6]
+    assert not raises(lambda: run(check_level=m.CHECKS[1], extra_soundscape="A dog barks. A car passes."))
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

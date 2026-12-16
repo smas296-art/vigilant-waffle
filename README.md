@@ -244,7 +244,7 @@ Any option list in `prompt_options.json` can be an object of `"option": weight` 
 "weather": { "": 2, "in light rain": 3, "in heavy rain": 1, "in thick fog": 0 }
 ```
 
-Here light rain comes up three times as often as heavy rain. A weight of 0 means never: random mode skips it and step-through leaves it out. Plain lists still work and give every option the same weight. This works for subject groups too (`"human": {"woman": 2, "man": 1}`).
+Here light rain comes up three times as often as heavy rain. A weight of 0 means never: random mode skips it and step-through leaves it out. If every option of a field you vary has weight 0, nothing can be picked, so the run stops and names the field. Plain lists still work and give every option the same weight. This works for subject groups too (`"human": {"woman": 2, "man": 1}`).
 
 ## Prompt checker
 
@@ -259,11 +259,12 @@ Here light rain comes up three times as often as heavy rain. A weight of 0 means
 - **Reference mismatches** in full reference, such as a shot that opens on a picture whose role isn't "frame anchor", someone taken from an unused picture or video, or a gap in the sockets (see [the numbering rules](#using-it-with-comfyuis-h3-nodes)).
 - **"(as in the picture)"** where the mode has no input picture.
 - **More spoken words than a shot can hold** (a note, never a stop): the words of all the lines in a shot, voiceovers included, against about 2.5 words a second of that shot's length. Only the words inside `<d>` count, not the language tag, and a word is whatever lies between spaces, so text written without spaces (Japanese, Chinese) counts as one word and is rarely flagged. `Shot 2 has 14 spoken words in 3.0 s; about 7 fit at 2.5 words a second. Shorten the lines, give one to another shot or make the shot longer.`
+- **A soundscape over 4 sentences.** The sentences typed in the extra soundscape box are counted one by one, together with the sounds picked from the lists. `overall_soundscape has 6 sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound.`
 - **Notes** that never stop a run: fl2va with more than one shot, a full-reference description under 350 words, snapped sizes and lengths, a length or size from a socket, lengths over H3's trained range (~124–362 frames), a shot under one second, a shot whose lines can't be said in its time, a soundtrack set on an unused video, someone defined but in no shot, a speaker who isn't in the shot, a relation or formation that can't be written, a voice file for someone who never speaks or for an empty slot, an audio layer in a silent clip or one with no score, and a retention marker that isn't one of the guide's four.
 
 It also fixes two things quietly and reports them: it removes quotation marks wrapped around a spoken line, and it adds a full stop if the line doesn't end with `.`, `?` or `!`.
 
-Some problems always stop the run, whatever the level: cut times that are out of order or past the clip length (classic node, and builder nodes saved before the redesign; the new editor's cuts can't be) and a soundscape over 4 sentences.
+Some problems always stop the run, whatever the level: cut times that are out of order or past the clip length (classic node, and builder nodes saved before the redesign; the new editor's cuts can't be) and a soundscape with more than 4 parts (the picked sounds, the extra box and any audio layers).
 
 The checker looks for keywords, so it can be wrong. "not far away" counts as negative phrasing, for example. In that case use `warn` and ignore the note.
 

@@ -1151,7 +1151,7 @@ def weighted_cast(c):
     c["cast"]["age"] = {"teenage": 3, "": 0, "elderly": 1, "ancient": 0}  # weights, and options that are never drawn
     c["cast"]["build"] = {"": 0, "slim": 1}  # one option: nothing to draw
     c["cast"]["hair"] = ["grey hair"]  # a list without "": nothing picked is still the first option
-    c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: all of them
+    c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: nothing to draw (weight 0 is never drawn, audit finding 4)
     c["cast"]["marks"] = [""]  # nothing at all
 
 
@@ -1180,7 +1180,7 @@ DICE_SETUPS = [
      ["subj2_build", "subj2_hair"]),
     ("weights, weight 0, a field with one option, a list with nothing",
      weighted_cast, dice_state(subj1_build="slim", subj1_marks="", subj2_identity=MN, vary=ALL6(1) + ["subj2_age", "subj2_build", "s1_weather"]),
-     ["subj1_age", "subj1_hair", "subj1_mood", "subj1_palette", "subj2_age"]),
+     ["subj1_age", "subj1_hair", "subj1_palette", "subj2_age"]),
     ("extras, a relation, a formation that places people, an accent, a position: none of them has dice",
      None, dice_state(subj2_identity=WM, subj1_accent="British", subj1_position="in the foreground", extras_who="a few passers-by", relation="old friends",
                       formation="side by side", s1_l1_who="1", s1_l1_text="Hello there.",
@@ -1250,7 +1250,7 @@ def test_cast_dice_match_the_node(page, base):
         for k in cast_ids:
             j, a = int(k[4]), k.split("_", 1)[1]
             pairs = core.cast_pool(c, a)
-            pairs = [p for p in pairs if p[1] > 0] or pairs
+            pairs = [p for p in pairs if p[1] > 0]
             theirs = [[o, w] for o, w in pairs] if k in want else None
             assert pools[k] == theirs, (what, k, pools[k], theirs)
         # the node: the same picks and the same number of combinations, each pick inside the pool
@@ -1319,7 +1319,7 @@ def test_cast_dice_match_the_node(page, base):
             tied = pic_of(state["vals"], mode, j)
             for a in DICE:
                 on = f"subj{j}_{a}" in marks
-                can = j in humans and not (tied and a in core.PIC_UNWRITTEN) and len([p for p in core.cast_pool(c, a) if p[1] > 0] or core.cast_pool(c, a)) > 1
+                can = j in humans and not (tied and a in core.PIC_UNWRITTEN) and len([p for p in core.cast_pool(c, a) if p[1] > 0]) > 1
                 assert on == can, (what, j, a, on, can)
         for k, there in (("an animal", any(str(state["vals"].get(f"subj{j}_identity", "")).startswith("animal") for j in (1, 2, 3))),
                          ("a person in a picture", any(pic_of(state["vals"], mode, j) for j in humans)),

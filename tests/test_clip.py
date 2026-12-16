@@ -625,8 +625,8 @@ def test_single_value_pool_is_left_as_saved():
 
 def test_zero_weight_options_are_not_in_a_pool():
     """Weight 0 means "never drawn". A look's pool is what a run can really draw, so an option of weight 0 is no part of it
-    (unless every option the look names has weight 0: then all of them, as for any list). A pool that is left with one
-    value is not drawn: the field stays as saved and is no pick, in both pick modes."""
+    (when every option the look names has weight 0 there is nothing to draw: the pool is the first of them alone). A pool
+    that is left with one value is not drawn: the field stays as saved and is no pick, in both pick modes."""
     def weigh(c):
         c["fields"]["lighting"] = {x: (1 if x == CANDLE else 0) for x in c["fields"]["lighting"]}
 
@@ -634,7 +634,12 @@ def test_zero_weight_options_are_not_in_a_pool():
         c = core.cfg()
         pairs = core.pairs_of(c["fields"]["lighting"])
         assert [p[0] for p in core.look_pool(core.look_of(c, "Warm drama"), "s1_lighting", pairs)] == [CANDLE]
-        assert {p[0] for p in core.look_pool(core.look_of(c, "Conversation"), "s1_lighting", pairs)} == {OVERCAST, GOLD}  # both 0: both
+        both0 = core.look_pool(core.look_of(c, "Conversation"), "s1_lighting", pairs)  # both 0: nothing to draw, one value
+        assert len(both0) == 1 and both0[0][0] in (OVERCAST, GOLD) and core.look_fixed(core.look_of(c, "Conversation"), "s1_lighting", c)
+        t = look_state("Conversation", ("s1_lighting", "s1_weather"), s1_lighting=GOLD)
+        for step in (False, True):
+            out = run_at(t, 4, step)
+            assert set(picked(out)) == {"s1_weather"} and "golden-hour" in out[0], (step, out[3])
         s = look_state(vary=("s1_lighting", "s1_weather"), s1_lighting=GOLD)
         for step in (False, True):
             for n in range(30):

@@ -25,6 +25,16 @@ NEWER_NOTE = "Saved by a newer editor; some settings may be ignored."
 WORDING = 2  # the newest wording version this node writes
 
 
+SUBJ_RE = re.compile(r"^(?:s\d+_)?subj(\d+)_")
+
+
+def off_subject(key, kw):
+    """A field of a subject slot that has no identity. The editor shows such a subject as absent and never draws
+    one, so a vary mark left on it (for example after Clear) must not bring someone in at run time."""
+    m = SUBJ_RE.match(key)
+    return bool(m) and not kw.get(f"subj{m.group(1)}_identity")
+
+
 def map_id(k):
     """Builder field id -> classic input name, or None for builder-only fields."""
     if k in DROP:
@@ -228,7 +238,7 @@ def state_to_kwargs(state, c, wording=1):
     cast_vary = []
     for k in vary:
         key = map_id(k) if isinstance(k, str) else None
-        if key in randomizable and not (look and core.look_fixed(look, key, c)):
+        if key in randomizable and not off_subject(key, kw) and not (look and core.look_fixed(look, key, c)):
             kw[key] = core.RANDOM
         # wording 2: the cast's own dice (subj{j}_age ... _marks) of a subject who has an identity. The field keeps its saved
         # value here, and build() is told that it is marked: one that is then not drawn stays as the editor shows it.

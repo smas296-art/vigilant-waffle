@@ -726,9 +726,11 @@ def test_cast_dice_skip_non_humans():
         s = varying(st(**person(2, age="elderly")), "subj2_age", "subj2_hair", "subj3_mood")
         out = run_at(s, 0, step)
         assert out[3] == nothing and out[0] == run_at(dict(s, vary=[]), 0, step)[0], out[3]
-        # ... also when its identity is marked too (the node then draws someone, as it always did, and nothing more)
+        # ... also when its identity is marked too: nobody is drawn into an empty slot, as the editor shows it
+        # (audit finding 2; the node used to draw someone there)
         s = varying(st(), "subj2_identity", "subj2_age")
-        assert list(picks_of(run_at(s, 1, step))) == ["subj2_identity"], run_at(s, 1, step)[3]
+        out = run_at(s, 1, step)
+        assert out[3].startswith(nothing) and out[0] == run_at(dict(s, vary=[]), 1, step)[0], out[3]
         # someone who is in an input picture: build, marks and colours are never written for them, so they are not drawn
         # (their saved values stay); age and hair can tell two people apart and the mood is always written, so they are
         s = varying(st("i2va", **person(1, build="slim", marks="freckles", palette="dark tones")), *ids)
@@ -789,7 +791,7 @@ def test_weights_apply():
         c["cast"]["age"] = {"teenage": 3, "": 0, "elderly": 1, "ancient": 0}
         c["cast"]["build"] = {"": 0, "slim": 1}  # one option: nothing to draw
         c["cast"]["hair"] = ["grey hair"]  # a list without "": nothing picked is still the first option
-        c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: all of them, as for any list
+        c["cast"]["mood"] = {"": 0, "calm": 0}  # every weight 0: weight 0 is never drawn, so nothing to draw (audit finding 4)
     s = varying(st(**person(1, build="stocky")), "subj1_age", "subj1_build", "subj1_hair", "subj1_mood")
 
     def go():
@@ -799,18 +801,18 @@ def test_weights_apply():
         for seed in range(600):
             out = run_at(s, seed)
             p = picks_of(out)
-            assert list(p) == ["subj1_age", "subj1_hair", "subj1_mood"], out[3]  # the build is not drawn and is no pick
+            assert list(p) == ["subj1_age", "subj1_hair"], out[3]  # the build and the mood are not drawn and are no picks
             assert "A stocky " in out[0] or " stocky woman" in out[0], out[0]  # ... and keeps its value
             for k, x in p.items():
                 n[k, x] = n.get((k, x), 0) + 1
         assert {x for k, x in n if k == "subj1_age"} == {"teenage", "elderly"}, n
         assert 2.2 < n["subj1_age", "teenage"] / n["subj1_age", "elderly"] < 4.2, n
-        assert {x for k, x in n if k == "subj1_hair"} == {"(none)", "grey hair"} and {x for k, x in n if k == "subj1_mood"} == {"(none)", "calm"}, n
-        # step-through leaves out what has weight 0: 2 ages * 2 hairs * 2 moods
-        assert total_of(run_at(s, 0, True)) == 8, run_at(s, 0, True)[3]
-        steps = [tuple(picks_of(run_at(s, k, True)).values()) for k in range(8)]
-        assert steps[:3] == [("teenage", "(none)", "(none)"), ("elderly", "(none)", "(none)"), ("teenage", "grey hair", "(none)")], steps
-        assert len(set(steps)) == 8
+        assert {x for k, x in n if k == "subj1_hair"} == {"(none)", "grey hair"}, n
+        # step-through leaves out what has weight 0: 2 ages * 2 hairs
+        assert total_of(run_at(s, 0, True)) == 4, run_at(s, 0, True)[3]
+        steps = [tuple(picks_of(run_at(s, k, True)).values()) for k in range(4)]
+        assert steps[:3] == [("teenage", "(none)"), ("elderly", "(none)"), ("teenage", "grey hair")], steps
+        assert len(set(steps)) == 4
     with_cfg(weighted, go)
 
 
@@ -834,8 +836,12 @@ def old_dice_states():
 # before the cast's dice (commit 0800c64). Never re-record: a change here means an old setup draws differently. (Until the
 # wording-2 text dropped its bare "is present in the scene" sentences the hash also covered the prompts, as
 # 851f6723fc8554cb373b9e99681b0e2fc07be10d0f3bfb6c1280f03e8dff417a; this one is the picks of those very outputs.)
+# One draw is gone on purpose (audit finding 2): the second setup marks subj3_identity, a slot nobody is in, and the node used
+# to draw someone into it whom the editor never showed. With that draw the hash was
+# 56725ed1bf28cfd98e97566f18758e97e9de58758e61c7ab4dfb34ba4b92f706. This one is what the code before the fix (commit 243eb8f)
+# gave for the same two setups without that one mark: every other draw is as it was.
 OLD_SEEDS = (0, 1, 2, 3, 7, 11, 42, 1000, 99991, 2 ** 31)
-OLD_DRAWS = "56725ed1bf28cfd98e97566f18758e97e9de58758e61c7ab4dfb34ba4b92f706"
+OLD_DRAWS = "f16d78a7087a2c774cd05786a50f58c6d0da5e909c9d02fdf463302b2e991c64"
 
 
 def test_old_dice_of_the_new_wording_draw_as_before():
@@ -850,27 +856,39 @@ def test_old_dice_of_the_new_wording_draw_as_before():
     assert outs[0][1].split("\n")[:3] == ["subj1_identity = steam train", "subj1_attire = with warm light inside", "subj1_state = idling quietly"], outs[0][1]
     assert outs[10][1].split("\n")[0] == "combination 1 of 60,092,928", outs[10][1]
     assert outs[20][1].split("\n")[4:6] == ["subj2_identity = whale", "subj2_appearance = scruffy"], outs[20][1]
-    assert outs[30][1].split("\n")[0] == "combination 1 of 22,889,422,402,560", outs[30][1]
+    assert outs[30][1].split("\n")[0] == "combination 1 of 847,756,385,280", outs[30][1]  # (22,889,422,402,560 with the empty slot's draw)
+    assert not any("subj3_" in o[1] for o in outs), "nobody is drawn into the empty third slot"
     assert hashlib.sha256(json.dumps([o[1] for o in outs]).encode()).hexdigest() == OLD_DRAWS
     # the unmarked cast values are still in the prompt, untouched by the draws beside them
     assert "tired mood" in outs[20][0], outs[20][0]
 
 
 def test_old_vary_lists_draw_as_before():
-    """The recorded old setups that vary something: read under the new wording they make the very same picks."""
+    """The recorded old setups that vary something: read under the new wording they make the very same picks. Not the
+    11 whose recording holds a draw into a slot nobody is in (audit finding 2): those now draw nobody there."""
     import os
+    import re
+    subj = re.compile(r"^(?:s\d+_)?subj(\d+)_")
+
+    def into_empty(picks, vals):
+        return any(m and not vals.get(f"subj{m.group(1)}_identity") for m in map(subj.match, picks.split("\n")))
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "baseline_redesign.json"), encoding="utf-8") as f:
         base = json.load(f)
-    n = 0
+    n = gone = 0
     for key in ("ui_cases", "editor_cases"):
         for case in base[key]:
             s = case["state"]
             if not (isinstance(s, dict) and s.get("vary") and isinstance(case["out"], list)):
                 continue
             out = Node().run(json.dumps(dict(s, wording=2)), case["seed"], case["pick_mode"], case["check_level"], length=case["length"])
+            vals = s["vals"] if isinstance(s.get("vals"), dict) else {}
+            if into_empty(case["out"][3], vals):
+                assert not into_empty(out[3], vals), (key, case["seed"], out[3])
+                gone += 1
+                continue
             assert out[3] == case["out"][3], (key, case["seed"], out[3], case["out"][3])
             n += " = " in out[3]
-    assert n >= 30, n
+    assert n >= 30 and gone == 11, (n, gone)
 
 
 if __name__ == "__main__":

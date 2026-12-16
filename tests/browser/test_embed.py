@@ -753,17 +753,21 @@ def test_as_pic_is_never_shuffled(page, base):
         got = page.evaluate("(()=>{shuffle();return " + PICF + ".slice(0,3).map(id=>v(id))})()")
         assert AS_PIC not in got and all(got), got
         assert "as in the picture" not in page.evaluate("last.plain")
-    # when every real option has weight 0 Shuffle picks evenly among them, and still not this one
+    # when every real option has weight 0 nothing can be drawn (weight 0 is never drawn, audit finding 4): Shuffle leaves
+    # the field as it is, and it is no combination
     seen = page.evaluate("""(()=>{$('s1_setting').value=$('s1_composition').value=AS_PIC;const c=JSON.parse(JSON.stringify(cfg));c.fields.setting={"in a cozy cafe":0,"on a quiet beach":0};
       c.fields.composition=["(as in the picture)","close-up"];$('cfg').value=JSON.stringify(c);onCfg();
       $('s1_setting').value=AS_PIC;const seen=new Set();for(let k=0;k<60;k++){shuffle();seen.add(v('s1_setting'));seen.add(v('s1_composition'))}
       return [...seen].sort()})()""")
-    assert seen == ["close-up", "in a cozy cafe", "on a quiet beach"], seen
+    assert seen == [AS_PIC, "close-up"], seen
     # an options file that lists the literal does not double it
     assert page.evaluate("[...$('s1_composition').options].map(o=>o.value)") == [AS_PIC, "close-up"]
     # Every combination counts real options only
-    total = page.evaluate("""(()=>{locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));
-      locks.delete('s1_setting');$('s1_setting').value=AS_PIC;return String(comboSpace().total)})()""")
+    count = """(()=>{locks=new Set([...document.querySelectorAll('#panels select[data-shuf]')].map(s=>s.id));
+      locks.delete('s1_setting');$('s1_setting').value=AS_PIC;return String(comboSpace().total)})()"""
+    assert page.evaluate(count) == "1"
+    page.evaluate("""(()=>{const c=JSON.parse($('cfg').value);c.fields.setting={"in a cozy cafe":1,"on a quiet beach":2};$('cfg').value=JSON.stringify(c);onCfg()})()""")
+    total = page.evaluate(count)
     assert total == "2", total
     # a locked field keeps the value
     got = page.evaluate("(()=>{locks=new Set(['s1_setting']);$('s1_setting').value=AS_PIC;shuffle();return v('s1_setting')})()")
@@ -2869,12 +2873,15 @@ def test_zero_weight_option_is_not_in_a_look_pool(page, base):
     out = node_with_cfg(cfg, state, 3, True)
     assert out[3].split("\n")[0] == f"combination 4 of {fr.evaluate('String(comboSpace().total)')}" and "golden-hour" in out[0], out[3]
     assert [x.split(" = ")[0] for x in out[3].split("\n")[1:]] == ["s1_weather"], out[3]
-    # every lighting the look names has weight 0: all of them are the pool, as for any list
+    # every lighting the look names has weight 0: weight 0 is never drawn (audit finding 4), so there is nothing to draw.
+    # The pool is the first of them alone, and the field is left as it is, on both sides
     cfg["fields"]["lighting"] = {x: (0 if x in (GOLD, CANDLE) else 1) for x in cfg["fields"]["lighting"]}
     frame, fr = open_embedded(page, base, {"state": state, "embeddings": [], "config": cfg})
-    assert fr.evaluate("lookPool('s1_lighting')") == [GOLD, CANDLE] and fr.evaluate("$('lockInfo').textContent") == "2 vary per run"
-    got = {dict(x.split(" = ") for x in node_with_cfg(cfg, state, seed)[3].split("\n"))["s1_lighting"] for seed in range(40)}
-    assert got == {GOLD, CANDLE}, got
+    assert fr.evaluate("[lookPool('s1_lighting'),lookFixed('s1_lighting')]") == [[GOLD], True] and fr.evaluate("$('lockInfo').textContent") == "1 vary per run"
+    assert not fr.evaluate("last.W.some(w=>w[1].includes('weight 0'))")
+    for seed in range(40):
+        out = node_with_cfg(cfg, state, seed)
+        assert [x.split(" = ")[0] for x in out[3].split("\n")] == ["s1_weather"] and "golden-hour" in out[0], out[3]
 
 
 # ---------- Task 10: the graph around the node, as the add-on hands it over ----------
@@ -3745,7 +3752,8 @@ def test_vary_count_equals_the_nodes_picks(page, base):
              (dict(vary=["subj1_build", "subj2_marks", "subj3_age", "subj1_mood", "subj2_palette"]), 2),
              (dict(vary=["subj1_build", "subj2_marks", "subj3_age", "subj1_mood", "subj3_hair"], subj3_identity="animal \u00b7 stray dog"), 1),
              (dict(vary=["s3_weather", "s2_weather", "subj3_attire", "s1_subj3_action"], subj3_identity=""), 1),
-             (dict(vary=["subj3_attire", "subj3_identity", "s1_subj3_action"], subj3_identity=""), 3),
+             # nobody is drawn into an empty slot, whatever is marked there (audit finding 2; the node used to draw someone)
+             (dict(vary=["subj3_attire", "subj3_identity", "s1_subj3_action"], subj3_identity=""), 0),
              (dict(vary=["subj1_prop", "subj1_attire"], subj1_identity="object/vehicle \u00b7 vintage car"), 2),
              (dict(vary=["s1_subj1_action", "s2_subj2_action", "subj2_state"]), 3)]
     for kw, n in cases:
@@ -5192,13 +5200,99 @@ def test_library_fits_the_cast_tab(page, base):
         if width > 1000:
             assert fr.evaluate("Math.round($('p_subjects').getBoundingClientRect().height)") < 960
 
+def node_parts():
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from _load import load_core, load_package, PKG
+    core = load_core(); load_package()
+    return core, importlib.import_module(PKG + ".h3_ui").H3PromptBuilderUI
+
+
+def error_of(fn):
+    try:
+        fn()
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+def test_clear_drops_the_subjects_vary_marks(page, base):
+    """Audit finding 2: Clear left the subject's vary marks behind, so the node drew a subject the editor showed empty."""
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
+          "vals": {"subj2_identity": "human \u00b7 woman", "s1_subj2_here": True, "s1_weather": "in thick fog"},
+          "vary": ["subj2_identity", "subj2_appearance", "s1_subj2_action", "s1_weather"]}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    frame.locator("#tabs button[data-t=subjects]").click()
+    fr.evaluate("clearPerson(2)")  # the card's Clear button
+    assert sorted(fr.evaluate("getState().locks")) == ["s1_weather"], fr.evaluate("getState().locks")
+    assert fr.evaluate("[...document.querySelectorAll('#sc2 .f.locked')].length") == 0
+    # a setup saved before the fix, with the marks still on the emptied slot: the count and the preview are the node's
+    core, UI = node_parts()
+    old = dict(st, vals=dict(st["vals"], subj2_identity=""))
+    frame, fr = open_embedded(page, base, {"state": old, "embeddings": []})
+    assert fr.evaluate("$('lockInfo').textContent") == "1 vary per run"
+    for seed in range(6):
+        out = UI().run(json.dumps(old), seed, core.PICK_MODES[0], core.CHECKS[0])
+        assert out[3].split(" = ")[0] == "s1_weather" and "\n" not in out[3] and "is present" not in out[0], (out[3], out[0])
+
+
+def test_soundscape_note_counts_typed_sentences(page, base):
+    """Audit finding 3: the editor and the node count the sentences typed in the extra box, and say the same thing."""
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": [],
+          "vals": {"snd_ambient": "steady rain", "exsnd": "A dog barks. A car passes! Rain falls? Wind howls."}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    out = UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])
+    note = "overall_soundscape has 5 sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound."
+    assert note in out[6], out[6]
+    assert note in frame.locator("#warns").inner_text(), frame.locator("#warns").inner_text()
+    fr.evaluate("$('exsnd').value='A dog barks. A car passes.';render()")
+    assert "overall_soundscape has" not in frame.locator("#warns").inner_text()
+
+
+def test_weight_zero_is_never_drawn(page, base):
+    """Audit finding 4: with every option at weight 0, Shuffle still picked one. Now it leaves the field alone,
+    and the editor shows the message the node stops with."""
+    import copy
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1},
+          "vals": {"s1_lighting": ""}, "vary": ["s1_lighting"]}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("[...$('s1_lighting').options].forEach(o=>o.dataset.w='0');render()")
+    for _ in range(12):
+        fr.evaluate("shuffleCore()")
+        assert fr.evaluate("$('s1_lighting').value") == ""
+    c = copy.deepcopy(core.cfg())
+    c["fields"]["lighting"] = {k: 0 for k, _ in core.pairs_of(c["fields"]["lighting"])}
+    msg = error_of(lambda: core.H3PromptBuilder.resolve({"s1_lighting": core.RANDOM}, c, seed=0, step=False))
+    assert msg and msg in frame.locator("#warns").inner_text(), (msg, frame.locator("#warns").inner_text())
+    fr.evaluate("[...$('s1_lighting').options].forEach((o,i)=>o.dataset.w=i===2?'1':'0')")
+    want = fr.evaluate("$('s1_lighting').options[2].value")
+    for _ in range(6):
+        fr.evaluate("shuffleCore()")
+        assert fr.evaluate("$('s1_lighting').value") == want
+
+
+def test_identity_with_no_options_of_its_type_is_explained(page, base):
+    """Audit finding 1: varying an identity whose fixed look belongs to a type with no identities stops the node;
+    the editor shows the same message instead of quietly keeping the old identity."""
+    core, UI = node_parts()
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 1}, "vary": ["subj1_identity"],
+          "vals": {"subj1_identity": "human \u00b7 woman", "subj1_appearance": "ghost \u00b7 translucent"}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("$('subj1_appearance').append(new Option('translucent','ghost \u00b7 translucent'));"
+                "$('subj1_appearance').value='ghost \u00b7 translucent';render()")
+    msg = error_of(lambda: UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0]))
+    assert msg and "Subject 1" in msg and "ghost" in msg, msg
+    assert msg in frame.locator("#warns").inner_text(), (msg, frame.locator("#warns").inner_text())
+
 
 if __name__ == "__main__":
-    n, errors = 0, []
+    n, errors, only = 0, [], sys.argv[1:]  # optional test names, to run just those
     with serve() as base, sync_playwright() as p:
         browser = p.chromium.launch()
         for name, fn in list(globals().items()):
-            if name.startswith("test_") and callable(fn) and (len(sys.argv) < 2 or any(a in name for a in sys.argv[1:])):
+            if name.startswith("test_") and callable(fn) and (not only or any(a in name for a in only)):
                 page = browser.new_page(viewport={"width": 1340, "height": 920})
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 fn(page, base)

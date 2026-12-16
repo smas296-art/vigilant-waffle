@@ -585,10 +585,11 @@ const lookOpts=id=>lookPairs(id).map(p=>p[0]);
 const lookNames=(L,id)=>{const k=lookKey(id),x=L&&k?L[k]:null;return Array.isArray(x)?x.filter(a=>typeof a==="string"):null};
 /* h3_core.look_pool: what Shuffle and a run may draw for a field. null: the whole list, as without a look (no look, the switch
    is off, the look says nothing about the field, or it names nothing the field has). An option of weight 0 is never drawn, so
-   it is no part of the pool, unless every option the look names has weight 0. One value (h3_core.look_fixed): the field is not
+   it is no part of the pool; when every option the look names has weight 0 there is nothing to draw, and the pool is the first of
+   them alone. One value (h3_core.look_fixed): the field is not
    drawn and not counted; Shuffle, Batch and a run leave it as it is, so the preview stays what the node writes. */
 function lookPool(id){if(v("lookDice")===false)return null;const names=lookNames(lookObj(),id);if(!names)return null;
-  const ins=lookPairs(id).filter(p=>names.includes(p[0])),alive=ins.filter(p=>p[1]>0),p=(alive.length?alive:ins).map(p=>p[0]);return p.length?p:null}
+  const ins=lookPairs(id).filter(p=>names.includes(p[0])),alive=ins.filter(p=>p[1]>0),p=(alive.length?alive:ins.slice(0,1)).map(p=>p[0]);return p.length?p:null}
 const lookFixed=id=>{const p=lookPool(id);return!!p&&p.length===1};
 /* A field the look sets that holds another value of the look's pool: Shuffle drew it from the look, so it is not the user's.
    It stays through chips and mode switches, and the next look (or Reset to look) replaces it. Not the style, lighting or
@@ -857,9 +858,9 @@ function seg(el,items,get,set){el.replaceChildren(...items.map(([val,lab])=>h("b
 function toggleLock(id){locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()}
 function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});paintDice();paintLockInfo()}
 /* What a draw can land on: the field's options that are offered (not another type's, not "(as in the picture)", not an empty
-   identity), and of those the ones with a weight above 0 when there are any, as comboSpace() counts them. */
+   identity), and of those only the ones with a weight above 0, as comboSpace() counts them. */
 function drawable(s){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));
-  if(/_identity$/.test(s.id))o=o.filter(x=>x.value);const l=o.filter(x=>+(x.dataset.w??1)>0);return l.length?l:o}
+  if(/_identity$/.test(s.id))o=o.filter(x=>x.value);return o.filter(x=>+(x.dataset.w??1)>0)}
 /* Could varying this field (or locking it) change anything? Not a field of a shot that is not in use, the action of someone who is
    not in the shot, anything of a subject with no identity, or a field with fewer than two values to draw from (a vintage car
    holds nothing). Such a field shows no dice, unless it is marked already, so the mark can be taken off; comboSpace() skips it. */
@@ -870,13 +871,14 @@ function diceUseful(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   m=id.match(CAST_DICE);if(m)return isHuman(m[1])&&castDice(m[1],m[2]);  // the cast's own dice: a person's, and only what can change the prompt
   return drawable(s).length>1}
 /* Does a run of the node draw this field when it is marked to vary (h3_core resolve: one pick each)? A field with dice, of a shot in
-   use; an action only of someone who is in that shot; anything of a subject only when they have an identity or that varies too. */
+   use; an action only of someone who is in that shot; anything of a subject only when they have an identity (nobody is drawn
+   into an empty slot, whatever is marked there: h3_ui off_subject). */
 function drawn(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   let m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)return false;
-  const who=j=>!!v(`subj${j}_identity`)||locks.has(`subj${j}_identity`);
+  const who=j=>!!v(`subj${j}_identity`);
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m)return who(m[2])&&!!v(`s${m[1]}_subj${m[2]}_here`);
   m=id.match(CAST_DICE);if(m)return castDice(m[1],m[2]);
-  m=id.match(/^subj(\d+)_(?!identity$)/);return!m||who(m[1])}
+  m=id.match(/^subj(\d+)_/);return!m||who(m[1])}
 function paintDice(){document.querySelectorAll(".f>.fl>.lock").forEach(b=>{const id=b.closest(".f").id.slice(2);b.hidden=!locks.has(id)&&!diceUseful(id)})}
 /* embedded: how many fields a run really draws (render() repaints it, since a look or its switch changes the answer) */
 function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):"";
@@ -947,13 +949,14 @@ const SUBJ_ATTRS=["appearance","attire","state","prop"],humanId=x=>typeof x==="s
    subject 1 with no source */
 function picOf(j){const fp=FRAME_PICS[ui.mode]||[],s=v(`subj${j}_source`);if(!fp.length)return 0;
   const k=s&&s.startsWith("Picture")?+s.split(" ")[1]:0;return fp.includes(k)?k:(+j===1?1:0)}
-/* the options a draw or a step can land on: not "(as in the picture)", and those of weight above 0 when there are any */
-const liveOpts=os=>{os=os.filter(o=>o.value!==AS_PIC);const l=os.filter(o=>+(o.dataset.w??1)>0);return l.length?l:os};
+/* the options a draw or a step can land on: not "(as in the picture)", and only those of weight above 0 */
+const liveOpts=os=>os.filter(o=>o.value!==AS_PIC&&+(o.dataset.w??1)>0);
 /* Who subject j can be in a run: the identity as set, or, when it varies, every identity on offer, within the type of the
    first of the four attributes that is kept and set (h3_core resolve: id_pairs). Nobody for an empty slot. */
 function idPool(j){const idS=$(`subj${j}_identity`),cur=idS.value;if(!cur)return[];if(fixedField(idS.id))return[cur];
   const fx=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)).find(s=>fixedField(s.id)&&s.value),grp=fx&&v("matchType")!==false?fx.value.split(SEP)[0]:"";
-  return liveOpts([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)))}
+  const ids=liveOpts([...idS.options]).map(o=>o.value).filter(x=>x&&(!grp||x.startsWith(grp+SEP)));
+  return ids.length?ids:[cur]}  // nobody to draw: the node stops (varyNotes says why); here the identity stays as it is
 /* Does a run draw this cast field when it is free to vary? Only when that can change the prompt: the slot has someone in it who
    is a person or may be drawn as one; the field has two options or more to draw from (weight 0 does not count); and it is
    not one of PIC_UNWRITTEN of someone who is in an input picture (age and hair can tell two people of a picture apart, and
@@ -1954,7 +1957,7 @@ function compose(frames=real().frames){
   }
   if(!grouped)for(const[kind,x]of groupWords())if(x)W.push(["subjects",stage.notes[kind]=unwrittenNote(kind,x,0,ref)]);  // never left out without a word
   const[laySnd,layMus]=ref?audioLayers(v("silent"),v("nomus"),W):[[],[]];  // an audio file's layer (Full reference)
-  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());ss.push(...laySnd);if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);snd=ss.join(" ")||"N/A"}
+  let snd;if(v("silent"))snd="N/A";else{const ss=Object.keys(cfg.soundscape).map(k=>v("snd_"+k)).filter(Boolean).map(x=>cap(x)+".");if(v("exsnd").trim())ss.push(v("exsnd").trim());ss.push(...laySnd);if(ss.length>4)W.push(["audio",`The soundscape has ${ss.length} sentences. The limit is 4, or the node stops with an error.`]);else{const ex=v("exsnd").trim(),said=ss.length-(ex?1:0)+sentenceCount(ex);if(said>4)W.push(["audio",`overall_soundscape has ${said} sentences; H3 takes at most 4. Shorten the extra sentence or clear a sound.`])}snd=ss.join(" ")||"N/A"}
   checkText("Extra soundscape",v("exsnd"),W,"audio");
   let mus;if(v("nomus"))mus="N/A";else{const b=Object.keys(cfg.music).map(k=>v("mus_"+k)).filter(Boolean);mus=b.length?cap(b[0])+(b.length>1?", "+b.slice(1).join(", "):"")+".":"N/A";
     if(layMus.length)mus=(mus==="N/A"?[]:[mus]).concat(layMus).join(" ")}
@@ -2014,6 +2017,7 @@ function compose(frames=real().frames){
     blocks.push({k:"subject_definitions",t:defs.join("\n")||"N/A"},{k:"summary",t:summ},{k:"retention_analysis",t:ret.join("\n")||"N/A"},{k:"detailed_description",t:desc},{k:"overall_soundscape",t:snd},{k:"non_diegetic_music",t:mus});
     plain=blocks.map(b=>b.k+":\n"+b.t).join("\n\n");
   }
+  varyNotes(W);
   return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage,tasks};
 }
 
@@ -2319,11 +2323,27 @@ function commit(){syncOwn();if(restoring||!hist.length)return;clearTimeout(snapT
 function paintUndo(){$("undo").disabled=hi<=0;$("redo").disabled=hi>=hist.length-1}
 function undo(){clearTimeout(snapT);if(hi<=0)return;hi--;setState(JSON.parse(hist[hi]),true);paintUndo();toast("Undone","undo")}
 function redo(){clearTimeout(snapT);if(hi>=hist.length-1)return;hi++;setState(JSON.parse(hist[hi]),true);paintUndo();toast("Redone","redo")}
+/* twins of sentence_count and field_label in h3_core.py */
+const sentenceCount=t=>{t=t.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g,"");return t?t.split(/[.!?]+[ \t\r\n]+/).filter(x=>/[^ \t\r\n]/.test(x)).length:0};
+const fieldLabel=k=>{let m=k.match(/^s(\d+)_(?:subj(\d+)_)?(.+)$/);if(m)return`Shot ${m[1]} `+(m[2]?`Subject ${m[2]} `:"")+m[3].replaceAll("_"," ");m=k.match(/^subj(\d+)_(.+)$/);if(m)return`Subject ${m[1]} ${m[2].replaceAll("_"," ")}`;for(const[p,n]of[["snd_","soundscape "],["mus_","music "]])if(k.startsWith(p))return n+k.slice(p.length).replaceAll("_"," ");return k.replaceAll("_"," ")};
+/* Embedded: a field marked to vary that the node can't draw from stops the run (h3_core resolve), so say so here in the
+   node's words. Not a cast field: with under two options of weight above 0 it is simply not drawn, as castDice() says. */
+function varyNotes(W){if(!EMBED)return;
+  for(const id of locks){const s=$(id);if(!s||s.tagName!=="SELECT"||CAST_DICE.test(id))continue;
+    const sm=id.match(/^(?:s(\d+)_)?subj(\d+)_/);if(sm&&!v(`subj${sm[2]}_identity`))continue;
+    const m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)continue;
+    const tab=/^s\d+_/.test(id)?"shots":/^subj\d+_/.test(id)?"subjects":"audio";let o=[...s.options].filter(x=>x.value!==AS_PIC);
+    const ij=id.match(/^subj(\d+)_identity$/);
+    if(ij){const j=ij[1],fx=SUBJ_ATTRS.map(a=>$(`subj${j}_${a}`)).find(x=>fixedField(x.id)&&x.value),grp=fx&&v("matchType")!==false?fx.value.split(SEP)[0]:"";
+      o=o.filter(x=>x.value&&(!grp||x.value.startsWith(grp+SEP)));
+      if(!o.length){W.push([tab,`Subject ${j} is set to vary its identity${grp?` among ${grp} options`:""}, but prompt_options.json has no ${grp?grp+" ":""}identities. Pick an identity for Subject ${j}, or add ${grp?grp+" ":""}identities to the options file.`]);continue}}
+    else{const P=lookPool(id);if(P&&P.length===1)continue;if(P)o=o.filter(x=>P.includes(x.value))}
+    if(o.length&&o.every(x=>!(+(x.dataset.w??1)>0))){const L=fieldLabel(id);W.push([tab,`Every option for ${L} has weight 0 in prompt_options.json, so a run can't pick one. Give one option a weight above 0, or stop varying ${L}.`])}}}
 function rnd(s,grp){let o=[...s.options].filter(x=>!x.disabled&&x.value!==AS_PIC&&!(x.parentElement.tagName==="OPTGROUP"&&x.parentElement.disabled));if(/_identity$/.test(s.id))o=o.filter(x=>x.value);if(grp)o=o.filter(x=>x.value.startsWith(grp+SEP));
   const P=lookPool(s.id);if(P&&P.length===1)return;  // the look leaves one value: not drawn, left as it is (h3_core.look_fixed)
   if(P)o=o.filter(x=>P.includes(x.value));  // inside the look
   if(!o.length)return;
-  const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0){s.value=o[Math.floor(Math.random()*o.length)].value;return}
+  const ws=o.map(x=>Math.max(0,+(x.dataset.w??1))),tot=ws.reduce((a,b)=>a+b,0);if(tot<=0)return;  // weight 0 is never drawn
   let r=Math.random()*tot;for(let k=0;k<o.length;k++){r-=ws[k];if(r<0){s.value=o[k].value;return}}s.value=o[o.length-1].value}
 function shuffleCore(scope){
   const root=scope||$("panels");

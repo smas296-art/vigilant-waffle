@@ -133,6 +133,20 @@ def test_own_is_ignored():
     assert not {"mount", "coverage", "tempo", "own"} & set(kw), sorted(kw)
 
 
+def test_cleared_subject_stays_off_even_if_marked_to_vary():
+    """Audit finding 2: Clear emptied a subject but left its vary marks, and the node drew a new one
+    ("A steam train is present in the scene.") while the editor showed nobody there."""
+    marks = ["subj2_identity", "subj2_appearance", "subj2_attire", "subj2_state", "subj2_prop", "s1_subj2_action"]
+    for wording in (2, None):
+        extra = {} if wording is None else {"wording": wording}
+        cleared = st({"subj1_identity": WOMAN, "subj2_identity": ""}, vary=marks, **extra)
+        plain = run(st({"subj1_identity": WOMAN, "subj2_identity": ""}, **extra))
+        for pick in core.PICK_MODES:
+            for seed in range(12):
+                out = run(cleared, seed=seed, pick_mode=pick)
+                assert out[0] == plain[0], (wording, pick, seed, out[0])
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):
