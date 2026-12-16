@@ -7,22 +7,43 @@ const NODE = "H3PromptBuilderUI";
 const STATE = "builder_state";
 const BUILDER_URL = new URL("./builder.html?embedded=1", import.meta.url).href;
 const OVERLAY_ID = "h3pb-overlay";
-const FACE_H = 94; // summary, sources line, two lines of preview
+const FACE_H = 103; // the card's slot on a node: headline, sources line, and two whole lines of the prompt (three under Nodes 2.0)
+const MAX_LINES = 12; // of the prompt, however tall the card is
+const PREVIEW_MAX = 240; // what the editor saves of the prompt (builder.html: saveToNode)
+// the editor's own marks (builder.html: its header's clapperboard, its edit pen)
+const SLATE = ["M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m3-4 3 3M8 10v10"];
 
+// Colours come from ComfyUI's theme (frontend 1.59: --base-foreground …; older ones: --input-text …), so the card sits in
+// a light or a dark ComfyUI alike. The violet and the orange are the editor's, mixed towards the text colour to stay readable.
 function addStyle() {
   if (document.getElementById("h3pb-style")) return;
   const s = document.createElement("style");
   s.id = "h3pb-style";
   s.textContent = `
-.h3pb-face{box-sizing:border-box;height:100%;overflow:hidden;cursor:pointer;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
-  color:var(--input-text,#ddd);background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444);border-radius:8px;padding:8px 10px}
-.h3pb-face:hover{border-color:#2dd4bf}
-.h3pb-face .h3pb-s{font-weight:600}
-.h3pb-face .h3pb-w{color:#f0b429;font-weight:600;margin-left:6px}
-.h3pb-face .h3pb-l{color:#5eead4;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.h3pb-face .h3pb-p{opacity:.72;margin-top:4px;font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.h3pb-face .h3pb-e{opacity:.72;font-style:italic}
+.h3pb-face{--h3-fg:var(--base-foreground,var(--input-text,#ddd));--h3-bg:var(--component-node-widget-background,var(--comfy-input-bg,#222));
+  --h3-mut:var(--muted-foreground,var(--descrip-text,#999));--h3-acc:color-mix(in srgb,#7a69ff 70%,var(--h3-fg));
+  --h3-tag:color-mix(in srgb,#f97316 72%,var(--h3-fg));--h3-warn:var(--warning,#f0b429);
+  display:flex;flex-direction:column;justify-content:center;gap:5px;box-sizing:border-box;height:100%;min-height:0;overflow:hidden;cursor:pointer;
+  font:12px/17px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--h3-fg);background:var(--h3-bg);border-radius:8px;padding:7px 10px;
+  outline:1px solid transparent;outline-offset:-1px;transition:outline-color .15s}
+.h3pb-face:hover{outline-color:var(--h3-acc)}
+.h3pb-top{flex:none;display:flex;align-items:center;gap:9px;min-width:0}
+.h3pb-ico{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--h3-acc);color:var(--h3-bg)}
+.h3pb-face svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.h3pb-hd{flex:1 1 0;min-width:0}
+.h3pb-s{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-dot,.h3pb-f{font-weight:400;color:color-mix(in srgb,var(--h3-fg) 72%,transparent)}
+.h3pb-dot{white-space:pre}
+.h3pb-l,.h3pb-e{font-size:11px;line-height:15px;color:var(--h3-mut)}
+.h3pb-l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-wired .h3pb-l{color:var(--h3-acc)}
+.h3pb-w{flex:none;align-self:flex-start;font-size:10.5px;line-height:17px;font-weight:600;padding:0 7px;border-radius:99px;color:var(--h3-warn);
+  background:color-mix(in srgb,var(--h3-warn) 16%,transparent)}
+.h3pb-p{flex:0 1 auto;min-height:16px;max-height:calc(var(--h3pb-n,2)*16px);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:var(--h3pb-n,2);font:11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;
+  color:color-mix(in srgb,var(--h3-fg) 76%,transparent)}
+.h3pb-p:empty,.h3pb-k{display:none}
+.h3pb-t{color:var(--h3-tag)}
 #${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.55);
   backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
 #${OVERLAY_ID} iframe{width:96vw;height:94vh;border:0;border-radius:14px;background:#f5f4f0;box-shadow:0 30px 80px rgba(0,0,0,.6)}`;
@@ -343,20 +364,115 @@ function sourcesLine(node) {
   return `length: ${len} · size: ${size}`;
 }
 
+function icon(paths) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// The editor saves a short code line: "ref2va · 5.17s · 1 shot(s) · 1 subject(s) · 2 vary". The card says it in the editor's
+// own words (builder.html: MODES, the Clip tab's figures, "vary per run"). A part it does not know is shown as it was saved.
+const MODE_NAMES = new Map([["t2va", "Text only"], ["i2va", "First frame"], ["fl2va", "First + last"], ["l2va", "Last frame"], ["ref2va", "Full reference"]]);
+function plainWords(part) {
+  let m;
+  if ((m = /^(\d+(?:\.\d+)?)s$/.exec(part))) return `${m[1]} s`;
+  if ((m = /^(\d+) (shot|subject)\(s\)$/.exec(part))) return m[1] === "0" ? `no ${m[2]}s` : `${m[1]} ${m[2]}${m[1] === "1" ? "" : "s"}`;
+  if ((m = /^(\d+) vary$/.exec(part))) return `${m[1]} vary per run`;
+  return part;
+}
+function headline(summary) {
+  const parts = typeof summary === "string" ? summary.split(" · ").map(p => p.trim()).filter(Boolean) : [];
+  const head = el("div", "h3pb-s");
+  head.append(el("span", "h3pb-m", parts.length ? MODE_NAMES.get(parts[0]) ?? plainWords(parts[0]) : "Saved settings"));
+  if (parts.length > 1) head.append(el("span", "h3pb-dot", " · "), el("span", "h3pb-f", parts.slice(1).map(plainWords).join(" · ")));
+  return head;
+}
+
+// The start of the prompt. Its section names (h3_core.py: ref_sections) and its <Subject 1> / [Shot 1] labels are picked out;
+// all of it is somebody's text and only ever becomes text.
+const SECTIONS = new Set(["subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"]);
+const LABELS = /(<(?:Subject|Picture|Video|Audio) \d+>|\[Shot \d+\])/;
+function excerpt(preview) {
+  const box = el("div", "h3pb-p");
+  if (typeof preview !== "string") return box;
+  let rows = 0;
+  for (const raw of (preview.length >= PREVIEW_MAX ? `${preview.trimEnd()} …` : preview).split("\n")) {
+    let line = raw.trim();
+    const m = /^([a-z_]+):(?:\s+|$)/.exec(line);
+    if (m && SECTIONS.has(m[1])) {
+      box.append(el("span", "h3pb-k", m[1].replaceAll("_", " ")));
+      line = line.slice(m[0].length);
+    }
+    if (!line) continue;
+    const row = el("span", "h3pb-ln");
+    line.split(LABELS).forEach((piece, i) => piece && row.append(i % 2 ? el("span", "h3pb-t", piece) : piece));
+    if (rows++) box.append(" "); // on a node the lines run on as one paragraph
+    box.append(row);
+  }
+  return box;
+}
+
+// On a node the card's height is ComfyUI's. The excerpt takes the whole lines there is room for, never a part of one.
+function fit(face) {
+  const p = face.querySelector(".h3pb-p");
+  if (!p || !p.getClientRects().length) return; // not on screen: it is fitted when it is
+  face.style.setProperty("--h3pb-n", MAX_LINES); // every line it may take: its height is then the room there is, or all it needs
+  const line = parseFloat(getComputedStyle(p).lineHeight) || 16;
+  face.style.setProperty("--h3pb-n", Math.max(1, Math.min(MAX_LINES, Math.floor((p.clientHeight + 0.5) / line))));
+}
+
+// The card is an element of its own so that it knows when ComfyUI puts it on screen, and with what room.
+class Card extends HTMLElement {
+  #watch = null;
+  #frame = 0;
+  connectedCallback() {
+    // fitted a frame later: a card that changes its own height while it is being measured is an error in the console
+    this.#watch ??= new ResizeObserver(() => {
+      cancelAnimationFrame(this.#frame);
+      this.#frame = requestAnimationFrame(() => fit(this));
+    });
+    this.#watch.observe(this);
+  }
+  disconnectedCallback() {
+    this.#watch?.disconnect();
+    cancelAnimationFrame(this.#frame);
+  }
+}
+if (!customElements.get("h3pb-card")) customElements.define("h3pb-card", Card);
+
+const OWN_SOURCES = "length: this node · size: this node";
+
 function paintFace(node) {
   const face = node.__h3pb?.face;
   if (!face) return;
   const s = readState(node);
-  if (s === null) return face.replaceChildren(el("div", "h3pb-e", "builder_state isn't valid JSON — open the editor and press Save"));
-  if (!s.vals || !Object.keys(s.vals).length) return face.replaceChildren(el("div", "h3pb-e", "Open the editor to set things up."));
-  const head = el("div", "h3pb-s", s.summary || "Saved settings");
-  const n = Number(s.warnings) || 0;
-  if (n > 0) head.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
+  const mark = el("span", "h3pb-ico");
+  mark.append(icon(SLATE));
+  const hd = el("div", "h3pb-hd"), top = el("div", "h3pb-top");
+  top.append(mark, hd);
+  face.classList.remove("h3pb-wired");
+  const unset = s === null ? ["Can't read the saved prompt", "builder_state isn't valid JSON — open the editor and press Save"]
+    : !s.vals || !Object.keys(s.vals).length ? ["No prompt yet", "Open the editor to set things up."] : null;
+  if (unset) {
+    hd.append(el("div", "h3pb-s", unset[0]), el("div", "h3pb-e", unset[1]));
+    return face.replaceChildren(top);
+  }
   const line = sourcesLine(node);
   node.__h3pb.line = line;
   const sources = el("div", "h3pb-l", line);
   sources.title = line; // the line is cut short when it does not fit
-  face.replaceChildren(head, sources, el("div", "h3pb-p", s.preview || ""));
+  face.classList.toggle("h3pb-wired", line !== OWN_SOURCES);
+  hd.append(headline(s.summary), sources);
+  const n = Number(s.warnings);
+  if (Number.isInteger(n) && n > 0) top.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
+  face.replaceChildren(top, excerpt(s.preview));
+  fit(face);
 }
 
 function noSerialize(w) {
@@ -371,11 +487,13 @@ function setup(node) {
   if (!w || node.__h3pb) return;
   addStyle();
   w.hidden = true;
-  const face = el("div", "h3pb-face");
+  const face = el("h3pb-card", "h3pb-face");
   face.title = "Click to edit";
   face.addEventListener("click", () => openEditor(node));
   node.__h3pb = { face };
-  noSerialize(node.addDOMWidget("h3pb_summary", "h3pb_summary", face, { serialize: false, getMinHeight: () => FACE_H, getMaxHeight: () => FACE_H }));
+  const panel = node.addDOMWidget("h3pb_summary", "h3pb_summary", face, { serialize: false, getMinHeight: () => FACE_H, getMaxHeight: () => FACE_H });
+  panel.label = "Prompt"; // what ComfyUI's App Mode lists this input as. Its name stays: saved apps point at it.
+  noSerialize(panel);
   noSerialize(node.addWidget("button", "Edit prompt…", null, () => openEditor(node), { serialize: false }));
   node.setSize([Math.max(node.size?.[0] ?? 0, 340), node.size?.[1] ?? 120]);
   paintFace(node);

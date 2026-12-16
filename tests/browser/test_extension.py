@@ -85,14 +85,14 @@ def test_edit_save_round_trip(page, base):
     st = json.loads(page.evaluate("n.widget('builder_state').value"))
     assert st["v"] == 1 and st["vals"]["s1_weather"] == "in heavy rain", st["vals"].get("s1_weather")
     assert page.evaluate("n.dirty") >= 1
-    assert st["summary"] in face(page), face(page)
+    assert st["summary"].startswith("t2va · ") and face(page).startswith("Text only · "), (st["summary"], face(page))
 
 
 def test_reopen_restores_summary_and_editor(page, base):
     load(page, base)
     page.evaluate(f"window.n=createNode(); n.configure({{widgets_values:[{json.dumps(json.dumps(SAVED))},7,'x','warn']}})")
     text = face(page)
-    assert SAVED["summary"] in text and "For the target video" in text, text
+    assert "First frame · 10.13 s · 2 shots · no subjects" in text and "For the target video" in text, text
     page.evaluate("n.widgets.find(x=>x.type==='button').callback()")
     fr = builder_frame(page)
     assert fr.evaluate("document.getElementById('s1_weather').value") == "in thick fog"
@@ -1104,7 +1104,8 @@ def test_save_after_undo_reaches_the_live_node(page, base):
     state = json.loads(page.evaluate("__app.graph.getNodeById(n.id).widget('builder_state').value"))
     assert state["vals"]["s1_weather"] == "in heavy rain", state["vals"]
     assert page.evaluate("n.widget('builder_state').value") == stale  # nothing went to the node that is in no graph
-    assert state["summary"] in face(page) and page.evaluate("document.querySelectorAll('.node').length") == 1, face(page)
+    assert state["summary"].startswith("t2va · ") and face(page).startswith("Text only · "), (state["summary"], face(page))
+    assert page.evaluate("document.querySelectorAll('.node').length") == 1
     assert page.evaluate("__app.graph.getNodeById(n.id).dirty") >= 1
     # a fix asked for after the undo is made on the live node as well
     fix_workflow(page, base, ["prompt"])
@@ -1349,6 +1350,175 @@ def test_unreadable_characters_file_is_set_aside(page, base):
         assert user_file(page, CHAR_ASIDE) == bad and [c["name"] for c in json.loads(user_file(page))["characters"]] == ["Ada"]
         save_character(fr, "Bea", 2)
         assert user_file(page, CHAR_ASIDE) == bad and len(json.loads(user_file(page))["characters"]) == 2  # set aside once
+
+
+# ---------- the prompt card: the saved prompt at a glance, on the node and in an app ----------
+REF = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "len": 124, "lenMode": "preset", "shots": 1},
+       "vals": {"subj1_identity": "the woman"}, "vary": [], "summary": "ref2va · 5.17s · 1 shot(s) · 1 subject(s)",
+       "preview": "subject_definitions:\n<Subject 1> is the woman in <Picture 1>, in a long red wool coat.\n\nsummary:\n"
+                  "[reference generation] The target video shows <Subject 1> walking through a misty pine forest at dawn, "
+                  "in one slow tracking shot.\n\ndetailed_description:\n[Shot 1] 0.00 to 5.17 seconds: she walks",
+       "warnings": 0}
+PANEL = "document.querySelector('.node .h3pb-face')"
+FRAMES = "new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1)))))"
+
+
+def card_node(page, base, state=REF):
+    """One builder node holding `state`: window.n."""
+    load(page, base)
+    page.evaluate("st=>{window.n=createNode(); n.configure({widgets_values:[JSON.stringify(st),0,'x','warn']})}", state)
+
+
+def card_state(page, state):
+    page.evaluate("st=>n.configure({widgets_values:[JSON.stringify(st),0,'x','warn']})", state)
+
+
+def headline(page):
+    return page.evaluate(f"{PANEL}.querySelector('.h3pb-s').textContent")
+
+
+def test_card_headline_is_in_plain_words(page, base):
+    """The saved summary is the editor's short code line. The card says the same in the editor's own words."""
+    card_node(page, base)
+    for summary, want in [
+        ("ref2va · 5.17s · 1 shot(s) · 1 subject(s)", "Full reference · 5.17 s · 1 shot · 1 subject"),
+        ("i2va · 10.13s · 2 shot(s) · 0 subject(s)", "First frame · 10.13 s · 2 shots · no subjects"),
+        ("t2va · 5.17s · 3 shot(s) · 2 subject(s) · 4 vary", "Text only · 5.17 s · 3 shots · 2 subjects · 4 vary per run"),
+        ("fl2va · 20.04s · 1 shot(s) · 1 subject(s)", "First + last · 20.04 s · 1 shot · 1 subject"),
+        ("l2va · 5s · 1 shot(s) · 0 subject(s)", "Last frame · 5 s · 1 shot · no subjects"),
+        # what the card does not know is shown as it was saved
+        ("zz9 · about 5s · 1 shot(s) · hello", "zz9 · about 5s · 1 shot · hello"),
+        ("one of a kind", "one of a kind"),
+        ("", "Saved settings"),
+        (7, "Saved settings"),
+        ({"a": 1}, "Saved settings"),
+    ]:
+        card_state(page, dict(REF, summary=summary))
+        assert headline(page) == want, (summary, headline(page))
+    card_state(page, {k: v for k, v in REF.items() if k != "summary"})
+    assert headline(page) == "Saved settings"
+    # the name of the mode stands on its own, so an app can show it as the card's title
+    card_state(page, REF)
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-s .h3pb-m').textContent") == "Full reference"
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-s .h3pb-f').textContent") == "5.17 s · 1 shot · 1 subject"
+
+
+def test_card_names_modes_as_the_editor_does(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    modes = fr.evaluate("MODES")
+    close_editor(page, fr)
+    assert len(modes) == 5, modes
+    for code, name in modes:
+        card_state(page, dict(REF, summary=f"{code} · 5.17s · 1 shot(s) · 1 subject(s)"))
+        assert page.evaluate(f"{PANEL}.querySelector('.h3pb-m').textContent") == name, (code, name)
+
+
+def test_card_warnings_sit_beside_the_headline(page, base):
+    card_node(page, base, dict(REF, warnings=3))
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w').textContent") == "3 warnings"
+    assert "warning" not in headline(page)
+    card_state(page, dict(REF, warnings=1))
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w').textContent") == "1 warning"
+    for none in (0, "many", None, -2):
+        card_state(page, dict(REF, warnings=none))
+        assert page.evaluate(f"{PANEL}.querySelector('.h3pb-w')") is None, none
+
+
+def excerpt(page):
+    return page.evaluate(f"""(()=>{{const p={PANEL}.querySelector('.h3pb-p');
+      return {{keys:[...p.querySelectorAll('.h3pb-k')].map(e=>e.textContent), tags:[...p.querySelectorAll('.h3pb-t')].map(e=>e.textContent),
+               text:p.textContent, shown:p.innerText, kinds:[...new Set([...p.querySelectorAll('*')].map(e=>e.tagName))].sort()}}}})()""")
+
+
+def test_card_excerpt_picks_out_sections_and_labels(page, base):
+    """The start of the prompt, with the prompt's own section names and its <Subject 1> / [Shot 1] labels picked out."""
+    card_node(page, base)
+    got = excerpt(page)
+    assert got["keys"] == ["subject definitions", "summary", "detailed description"], got
+    assert got["tags"] == ["<Subject 1>", "<Picture 1>", "<Subject 1>", "[Shot 1]"], got
+    assert "is the woman in <Picture 1>, in a long red wool coat." in got["text"], got
+    assert "[reference generation] The target video shows <Subject 1> walking" in got["text"], got
+    assert got["kinds"] == ["SPAN"], got
+    # on a node the few lines there are go to the prompt's words, not to its section names
+    assert "subject definitions" not in got["shown"] and got["shown"].startswith("<Subject 1> is the woman"), got
+    # the older layout has a section's text on the line of its name
+    card_state(page, dict(REF, preview="subject_definitions: <Subject 1> is a fox.\nsummary: [text to video] A fox runs.\nretention_analysis: N/A"))
+    got = excerpt(page)
+    assert got["keys"] == ["subject definitions", "summary", "retention analysis"], got
+    assert got["shown"].startswith("<Subject 1> is a fox. [text to video] A fox runs."), got
+    # a line that only looks like a section name is the user's own text
+    card_state(page, dict(REF, preview="note: keep it short\nsummary_of_it: x\nFor the target video, at 0.00 seconds"))
+    got = excerpt(page)
+    assert got["keys"] == [] and "note: keep it short" in got["shown"] and "summary_of_it: x" in got["shown"], got
+
+
+def test_card_excerpt_is_text_only(page, base):
+    """A saved prompt is somebody's text: nothing in it becomes part of the page."""
+    evil = "<img src=x onerror=window.pwned=1><script>window.pwned=2</script><Subject 1><b>bold</b>\nsummary:\n<style>*{display:none}</style>[Shot 1]"
+    card_node(page, base, dict(REF, preview=evil, summary=EVIL))
+    got = excerpt(page)
+    assert got["kinds"] == ["SPAN"], got
+    assert "<img src=x onerror=window.pwned=1>" in got["text"] and "<b>bold</b>" in got["text"] and "<style>*{display:none}</style>" in got["text"], got
+    assert got["tags"] == ["<Subject 1>", "[Shot 1]"], got
+    assert EVIL in headline(page)
+    assert page.evaluate(f"{PANEL}.querySelectorAll('img, script, b, style').length") == 0
+    assert page.evaluate("window.pwned") is None
+    # a preview that is not text, or is missing, leaves the excerpt empty
+    for bad in (7, {"a": 1}, ["x"], None):
+        card_state(page, dict(REF, preview=bad))
+        assert excerpt(page)["text"] == "", bad
+    # a preview the editor cut at its limit says that there is more
+    card_state(page, dict(REF, preview="word " * 48))
+    assert len("word " * 48) == 240 and excerpt(page)["text"].endswith("word …")
+    card_state(page, dict(REF, preview="word " * 20))
+    assert excerpt(page)["text"].endswith("word")
+
+
+LINES = f"""(()=>{{const f={PANEL}, p=f.querySelector('.h3pb-p'), line=parseFloat(getComputedStyle(p).lineHeight);
+  const fr=f.getBoundingClientRect(), pr=p.getBoundingClientRect(), cs=getComputedStyle(f);
+  return {{lines:pr.height/line, below:pr.bottom-(fr.bottom-parseFloat(cs.paddingBottom)-parseFloat(cs.borderBottomWidth)), height:fr.height}}}})()"""
+
+
+def test_card_shows_whole_lines_only(page, base):
+    """Whatever height ComfyUI gives the card, the excerpt is a whole number of lines that ends inside it."""
+    card_node(page, base, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    seen = {}
+    for h in (74, 83, 90, 99, 106, 140, 240):
+        page.evaluate(f"{PANEL}.style.height='{h}px'")
+        page.evaluate(FRAMES)
+        m = page.evaluate(LINES)
+        assert abs(m["height"] - h) < 0.5, (h, m)
+        assert m["lines"] >= 1 and abs(m["lines"] - round(m["lines"])) < 0.02, (h, m)
+        assert m["below"] <= 0.5, (h, m)
+        seen[h] = round(m["lines"])
+    assert seen[74] < seen[106] < seen[240], seen
+    # more room than the words need: the lines the words take, and no more
+    card_state(page, dict(REF, preview="Just one short line."))
+    page.evaluate(FRAMES)
+    assert round(page.evaluate(LINES)["lines"]) == 1
+    # and back again when the prompt grows
+    card_state(page, dict(REF, preview="The quick brown fox jumps over the lazy dog by the river. " * 4))
+    page.evaluate(FRAMES)
+    assert round(page.evaluate(LINES)["lines"]) == seen[240], (page.evaluate(LINES), seen)
+
+
+def test_panel_is_listed_as_prompt(page, base):
+    """ComfyUI's App Mode lists an input by its label, then its name. The name stays: saved apps point at it."""
+    load(page, base)
+    got = page.evaluate("(()=>{const n=createNode();const w=n.widgets.find(x=>x.element);return [w.name,w.label]})()")
+    assert got == ["h3pb_summary", "Prompt"], got
+
+
+def test_empty_and_unreadable_cards_say_what_to_do(page, base):
+    load(page, base)
+    page.evaluate("window.n=createNode()")
+    text = page.evaluate(f"{PANEL}.innerText")
+    assert "No prompt yet" in text and "Open the editor to set things up." in text, text
+    assert page.evaluate(f"{PANEL}.querySelector('.h3pb-p')") is None
+    page.evaluate("n.configure({widgets_values:['{oops',0,'x','warn']})")
+    text = page.evaluate(f"{PANEL}.innerText")
+    assert "builder_state isn't valid JSON" in text and "press Save" in text, text
 
 
 if __name__ == "__main__":
