@@ -16,7 +16,7 @@ def _warn_options():
     """A hand-edited options file that would stop a run is reported once, in the console, when ComfyUI loads the nodes."""
     try:
         from .h3_config import semantic_problems
-        problems = semantic_problems(h3_core.cfg(), "prompt_options.json")
+        problems = h3_core.packs_mod.problems() + semantic_problems(h3_core.cfg(), "prompt_options.json")
     except Exception as e:  # the check must never keep the nodes from loading
         problems = [f"prompt_options.json: could not be checked: {e}"]
     for p in problems:
