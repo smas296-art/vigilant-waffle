@@ -773,7 +773,14 @@ const catFile=c=>c.replace(/[^A-Za-z0-9_.-]+/g,"_")+".json";  // h3_packs.catego
 const catKey=(p,c)=>p+"/"+c;
 let BASE=DEF,PACKS=null,packsOn=new Set(),CATS={},STATE_PACKS=null,KEYS=new Map();
 /* the index as it came (from the node's server, or built into the stand-alone page): a list of {id, title, description, count, categories} */
-const cleanIndex=x=>isObj(x)&&Array.isArray(x.packs)?{packs:x.packs.filter(p=>isObj(p)&&typeof p.id==="string"&&isObj(p.categories))}:null;
+const cleanIndex=x=>isObj(x)&&Array.isArray(x.packs)?{packs:x.packs.filter(p=>isObj(p)&&typeof p.id==="string"&&isObj(p.categories)),aliases:isObj(x.aliases)?x.aliases:{}}:null;
+/* h3_packs.resolve_alias: a saved value that is no longer an option of its field but is an earlier wording of one -> that
+   option's words, as the node will run it. Anything else as it is. */
+function aliasOf(id,x){const A=PACKS&&PACKS.aliases,c=catOf(id),m=A&&c&&A[c];if(typeof x!=="string"||!x||!isObj(m))return x;
+  const cur=getPath(cfg,c),inL=(l,it)=>Array.isArray(l)?l.includes(it):isObj(l)&&has(l,it);
+  if(x.includes(SEP)&&!has(m,"")){const g=x.split(SEP)[0],it=x.slice(g.length+SEP.length),n=isObj(m[g])&&has(m[g],it)?m[g][it]:null;
+    return typeof n==="string"&&!(isObj(cur)&&inL(cur[g],it))?g+SEP+n:x}
+  const n=isObj(m[""])&&has(m[""],x)?m[""][x]:null;return typeof n==="string"&&!inL(cur,x)?n:x}
 const packList=()=>PACKS?PACKS.packs.filter(p=>packsOn.has(p.id)):[];  // in pack order, as the index lists them
 const packsFor=c=>c?packList().filter(p=>has(p.categories,c)):[];
 const catReady=c=>packsFor(c).every(p=>isObj(CATS[catKey(p.id,c)]));
@@ -802,7 +809,7 @@ function loadCat(p,c){const k=catKey(p,c);if(has(CATS,k))return Promise.resolve(
       :fetch(`options/${encodeURIComponent(p)}/${catFile(c)}`).then(r=>r.ok?r.json():null))
     .catch(()=>null).then(d=>{const ok=isObj(d)&&d.category===c&&(d.grouped?isObj(d.groups)&&Object.values(d.groups).every(Array.isArray):Array.isArray(d.options));
       CATS[k]=ok?d:false;
-      if(ok)for(const[g,rows]of d.grouped?Object.entries(d.groups):[["",d.options]])for(const r of rows)if(Array.isArray(r)&&typeof r[2]==="string")KEYS.set((g?g+SEP:"")+r[0],r[2]);  // the prebuilt search keys
+      if(ok){for(const[g,rows]of d.grouped?Object.entries(d.groups):[["",d.options]])for(const r of rows)if(Array.isArray(r)&&typeof r[2]==="string")KEYS.set((g?g+SEP:"")+r[0],r[2])}  // the prebuilt search keys
       else toast(`Couldn't load the ${(PACKS.packs.find(x=>x.id===p)||{}).title||p} options for ${c}`,"alert",3200);
       return CATS[k]});
   CATS[k]=pr;return pr}
@@ -2037,6 +2044,7 @@ function paintShotTabs(){const el=$("shotTabs");if(!el)return;const n=ui.shots,m
 const shotIds=i=>Object.keys(FRESH).filter(id=>id.startsWith(`s${i}_`));  // every saved field of shot i
 /* give any field a value; a value a dropdown's list lacks (from an older options file) is kept and reported like on load */
 function putVal(id,x){const e=$(id);if(!e)return;if(e.type==="checkbox"){e.checked=!!x;return}
+  if(e.tagName==="SELECT")x=aliasOf(id,x);
   if(e.tagName==="SELECT"&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(id);if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
   e.value=x;fetchLate()}
 /* a shot as a new one holds it: every field at its default, and in a picture mode look, framing and place left to the picture */
@@ -2541,6 +2549,7 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();
   SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>typeof x==="string"&&GOV.test(id)&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
+    if(e.tagName==="SELECT")x=aliasOf(k,x);  // a reworded option: its current words
     if(e.tagName==="SELECT"&&x!=null&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(k);if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
     e.value=x};
   /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */

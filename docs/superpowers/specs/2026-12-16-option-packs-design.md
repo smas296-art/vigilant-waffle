@@ -79,3 +79,18 @@ their looks, actions, sounds, music, the cast's details, voices and on-screen su
 ## Not in this phase
 Scene and object cards, tag rules, wildcard grammar, sentence templates in data, a slim classic node, moving the
 editor's prompt logic to the server, and saving the exact picks with each run.
+
+## As built
+- `h3_packs.py` reads, layers and compiles the packs; `h3_core.cfg()` returns what it compiles, `cfg_for(packs)` adds a
+  node's extra packs. `tools/build_packs.py` writes `prompt_options.json` and `docs/options/` (index and lists with
+  search keys); `tools/check_packs.py` checks them. `tools/build_pages.py` inlines the index into the stand-alone page.
+- An extra pack adds words a list does not have, after the list, in pack order. It cannot change or hide anything (the
+  checker refuses that), since the editor and the node only ever see words; both merge the same way, so a step-through
+  index or a random pick means the same thing on both sides (tested word for word in `tests/browser/test_packs_ui.py`).
+- The editor keeps every select's options in memory (`setModel`, `optsOf`); up to 30 are also in the page, as before.
+  A longer list keeps only the options that have been picked, and its value setter puts an option in the page when one
+  is picked. Every place that read `select.options` reads `optsOf()`.
+- Shuffle and Preview a run draw from the lists that are there and fetch the rest for the next time, so a click stays
+  one step; a field marked to vary always has its whole list (marking it fetches it first). Batch waits for every list.
+- The index also carries the aliases, so the editor shows a reworded option under its new words, as the node runs it.
+- The stand-alone page takes `?packs=` (none) or `?packs=library`; the older editor tests open it with `?packs=`.

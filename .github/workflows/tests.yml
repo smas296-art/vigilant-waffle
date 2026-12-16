@@ -30,3 +30,4 @@ jobs:
       - run: python tests/browser/test_embed.py
       - run: python tests/browser/test_extension.py
       - run: python tests/browser/test_parity_ui.py
+      - run: python tests/browser/test_packs_ui.py

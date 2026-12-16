@@ -34,6 +34,7 @@ def site():
     shutil.copytree(os.path.join(REPO, "js"), os.path.join(root, "extensions", "h3pb"))
     os.makedirs(os.path.join(root, "stub"))
     shutil.copy(os.path.join(REPO, "prompt_options.json"), os.path.join(root, "stub", "config.json"))
+    shutil.copytree(os.path.join(REPO, "docs", "options"), os.path.join(root, "stub", "packs"))  # served when window.__packs is set
     with open(os.path.join(root, "stub", "embeddings.json"), "w") as f:
         json.dump(["film_grain"], f)
     return root
@@ -119,6 +120,36 @@ def test_two_nodes_save_to_their_own_widget(page, base):
     page.wait_for_function("!document.getElementById('h3pb-overlay')")
     assert page.evaluate("a.widget('builder_state').value") == before
     assert json.loads(page.evaluate("b.widget('builder_state').value"))["v"] == 1
+
+
+def test_option_packs_reach_the_editor_through_the_extension(page, base):
+    """The extension sends the packs index with the init, and fetches a list for the editor when it asks (h3pb:cat)."""
+    load(page, base)
+    page.evaluate("window.__packs=true; window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    assert fr.evaluate("[...packsOn]") == ["library"]
+    assert not any(c.startswith("/h3pb/pack/") for c in page.evaluate("__api.calls"))  # nothing fetched to open
+    fr.evaluate("setTab('shots');$('s1_setting').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}))")
+    fr.wait_for_function("PKR&&PKR.os&&PKR.os.length>100")
+    assert "/h3pb/pack/library/fields.setting" in page.evaluate("__api.calls")
+    fr.fill("#pickQ", "lighthouse")
+    fr.wait_for_function("PKR.q==='lighthouse'&&PKR.hits&&PKR.hits.length")
+    fr.press("#pickQ", "Enter")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    st = json.loads(page.evaluate("n.widget('builder_state').value"))
+    assert st["vals"]["s1_setting"] == "in a lighthouse" and st["packs"] == ["library"], st
+    assert "in a lighthouse" in UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
+
+
+def test_an_older_server_without_packs_still_opens(page, base):
+    load(page, base)
+    page.evaluate("window.n=createNode(); n.widgets.find(x=>x.type==='button').callback()")
+    fr = builder_frame(page)
+    assert fr.evaluate("PACKS") is None and fr.evaluate("[...packsOn]") == []
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert "packs" not in json.loads(page.evaluate("n.widget('builder_state').value"))
 
 
 def test_server_unreachable_falls_back(page, base):

@@ -36,6 +36,14 @@ export const api = {
       }
       return new Response(null, { status: 405 });
     }
+    // the option packs: served when window.__packs is set (a server from before packs answers 404, as here otherwise)
+    const pk = /^\/h3pb\/pack\/([^/]+)\/([^/]+)$/.exec(route);
+    if (window.__packs && pk) {
+      const file = decodeURIComponent(pk[2]).replace(/[^A-Za-z0-9_.-]+/g, "_") + ".json";
+      const r = await fetch(`/stub/packs/${pk[1]}/${file}`);
+      return r.ok ? r : new Response(JSON.stringify({ error: "no such pack or category" }), { status: 404 });
+    }
+    if (window.__packs && route === "/h3pb/packs") return fetch("/stub/packs/index.json");
     const file = { "/h3pb/config": "/stub/config.json", "/embeddings": "/stub/embeddings.json" }[route];
     return file ? fetch(file) : new Response("not found", { status: 404 });
   },

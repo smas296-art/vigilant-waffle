@@ -55,6 +55,21 @@ too, each with a test that failed first:
 4. Weight 0 is never drawn. A varied field whose options all have weight 0 stops the run and names the field.
 5. The registration test no longer depends on which packages are installed.
 
+### Option packs and the library
+
+Asked for on 2026-12-16 so the options can grow to a library of any size without the editor slowing down. Design record:
+[option packs](docs/superpowers/specs/2026-12-16-option-packs-design.md).
+
+1. Pack format v2: options in packs under `options/`, each option with a stable id, earlier wordings as aliases, tags; a
+   JSON Schema, `tools/check_packs.py` and a GitHub Actions workflow. `core` is today's options word for word.
+2. Lists fetched when needed, from a small index (`/h3pb/packs`, `/h3pb/pack/<pack>/<list>`).
+3. A search-as-you-type picker for long lists that draws only the rows on screen; long lists stay out of the page.
+4. Search keys prebuilt by `tools/build_packs.py`, searched in a background worker.
+5. The **library** pack: 925 more options, on per node. Nodes saved before packs keep drawing from the built-in options.
+
+Next: scene and object cards (a place with its objects, each with material, colour, condition, position and motion),
+built on the packs.
+
 ### Megapixels row
 
 The Video size card had a Draft switch with two sizes of its own. It now has a Megapixels row: Native, 0.3, 0.4, or a

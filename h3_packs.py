@@ -460,7 +460,8 @@ def index(root=OPTIONS):
             cats[name] = n
         out.append({"id": p["id"], "title": p["title"], "description": p["description"],
                     "count": sum(cats.values()), "categories": cats})
-    return {"format": FORMAT, "packs": out}
+    # earlier wordings, so the editor shows a saved workflow's reworded option under its current words, as the node runs it
+    return {"format": FORMAT, "packs": out, "aliases": aliases(root)}
 
 
 def category_payload(pack_id, name, root=OPTIONS):

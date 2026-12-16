@@ -21,7 +21,8 @@ There are two nodes:
 - **References.** Up to 9 pictures (roles: frame anchor, subject definition, style reference, multi-panel reference sheet), 3 videos (each with an optional soundtrack) and 3 audio files, the most ComfyUI's reference node accepts, with retention markers such as `fully_preserved` and `fully_copy`. They are numbered the way ComfyUI's **MiniMax H3 Reference to Video** node numbers them, and the editor shows which socket each one plugs into. The task types in the summary are worked out from what each reference is used for; an audio file can be a speaker's voice or a layer of the sound.
 - **Connected to the H3 nodes.** `length`, `seconds`, `width` and `height` inputs, a `ref_image_size` output, and (inside ComfyUI) a source strip and a Wiring card that read the workflow around the node, preview with the real wired length and size, and offer one-click fixes.
 - **Prompt checker.** Catches the mistakes MiniMax's and ComfyUI's H3 guides warn about (details below). It can warn, stop the run, or stay off.
-- **Your own options.** Every list lives in `prompt_options.json`. Edit it and press **R** in ComfyUI to refresh the dropdowns.
+- **Option packs and a library.** The lists live in option packs under `options/`: the built-in options (`core`), a **library** of 925 more places, times, weather, light, framings, styles, people, animals, creatures, vehicles, looks, clothes, actions, sounds, music, voices and cast details, and any pack of your own. A long list opens a search-as-you-type picker instead of a giant dropdown, and the library's lists are only fetched when one is needed. See [Option packs](#option-packs).
+- **Your own options.** Add a pack of your own, or edit `prompt_options.json` as before; press **R** in ComfyUI to refresh the dropdowns.
 
 ## Install
 
@@ -89,7 +90,7 @@ A tab per shot. **Add shot** adds one after the last (it takes the second half o
 
 The **Audio** tab holds `overall_soundscape` (ambient, action and non-verbal sound, an extra sentence, a silent switch) and `non_diegetic_music` (instrumentation, tempo, rhythm, dynamics, a "No score" switch).
 
-The **Config** tab shows `prompt_options.json`. Inside ComfyUI it is read-only: the node reads `prompt_options.json` from its own folder when the prompt is queued, so a config typed into the editor would change the preview and not the queued prompt. Edit the file and reopen the editor; it is loaded each time the editor opens. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you. The stand-alone page still lets you edit the config and try it out.
+The **Config** tab has a switch per option pack (the library) for this node, then `prompt_options.json`. Inside ComfyUI the file is read-only: the node reads `prompt_options.json` from its own folder when the prompt is queued, so a config typed into the editor would change the preview and not the queued prompt. Edit the file and reopen the editor; it is loaded each time the editor opens. If a saved setting is no longer in the file, the editor keeps it, marks it "(not in config)" and warns you. The stand-alone page still lets you edit the config and try it out.
 
 **Varying fields on each run.** Inside ComfyUI, the small icon on each dropdown or chip row is a **dice**: click it to make that field vary every time you queue. It shows only where a draw can change the prompt. **Vary all / Vary none** set them in bulk, the footer counts "N vary per run · M combinations", and **Preview a run** shows one possible result. The node's `seed` and `pick_mode` then work as described under [Making many prompts](#making-many-prompts-random-and-step-through).
 
@@ -246,6 +247,26 @@ Any option list in `prompt_options.json` can be an object of `"option": weight` 
 
 Here light rain comes up three times as often as heavy rain. A weight of 0 means never: random mode skips it and step-through leaves it out. If every option of a field you vary has weight 0, nothing can be picked, so the run stops and names the field. Plain lists still work and give every option the same weight. This works for subject groups too (`"human": {"woman": 2, "man": 1}`).
 
+## Option packs
+
+The options come in packs, folders under `options/`, each with a `pack.json` and one file per list (a **category**, named after where the list sits: `fields.setting`, `subjects.identity`, `cast.hair`, ...).
+
+- **core** holds the built-in options, word for word what `prompt_options.json` always held. That file is now made from `core` by `python tools/build_packs.py`, and the nodes still read it: anything in it that you changed by hand wins over `core`, so a `prompt_options.json` you edited keeps working.
+- **library** is an *extra* pack: it only adds options (925 of them, written to fit the sentences they go into), and it is on or off **per node**. A new builder node has it on. A node saved before packs existed has it off, so its seeds keep drawing exactly what they drew; turn it on in the Config tab if you want that node to draw from it too. The node saves its choice (`"packs": ["library"]` in its state), and the queued prompt draws from the same lists the editor shows. The classic dropdown node only ever has the built-in options.
+- **Fetched when needed.** The editor first gets a small index of the packs. A list of the library is fetched the first time something needs it: its picker opening, marking its field to vary, Vary all, Shuffle, Preview a run, or a saved value that is in it. A list that can't be fetched leaves the built-in options and says so.
+- **The picker.** A list longer than 30 options keeps only the picked option in the page and opens a picker: type to search (by the words, earlier wordings and tags; a word that starts with what you typed comes first), arrow keys and Enter to pick, Esc to close. It draws only the rows on screen, and the search runs in a background worker with each option's search key prebuilt by `tools/build_packs.py`, so a list of any size stays smooth. The cast's chip rows show their first options and **More…**.
+- **Stand-alone page.** `docs/index.html` fetches the library from `docs/options/`. `?packs=` in its address turns every pack off; `?packs=library` turns just that one on.
+
+**An option** is its words, or an object:
+
+```json
+{"id": "in-a-misty-forest", "text": "in a misty forest", "w": 2, "aliases": ["in a foggy forest"], "tags": ["outdoor", "nature"]}
+```
+
+`id` stays the same when you reword the option: change `text` and put the old words in `aliases`. A workflow saved with the old words then shows, saves and runs them as the new words (in the editor and the builder node; the classic node's dropdowns are not reworded). `w` is the weight (1 when left out), `tags` are search words.
+
+**Your own pack.** Make a folder `options/mine/` with `pack.json` (`{"format": 2, "id": "mine", "title": "Mine"}`) and a file per list (`{"format": 2, "category": "fields.setting", "options": [...]}`, or `"groups": {"human": [...]}` for a grouped list). A pack is a base pack unless it says `"base": false`: a base pack is always on and can also change an earlier option by its `id` or hide it (`{"id": "on-a-desert-highway", "hide": true}`); an extra pack only adds. Then run `python tools/check_packs.py`: it checks every file against `options/schema.json`, ids, aliases, what an extra pack may do, and whether `prompt_options.json` and `docs/options/` are up to date (`python tools/build_packs.py` rewrites them). GitHub Actions runs it on every push.
+
 ## Prompt checker
 
 `check_level` is `warn` (default), `strict: stop on problems` or `off`. It flags:
@@ -279,6 +300,8 @@ sh tests/run_py.sh                        # Python tests, no ComfyUI needed
 python tests/browser/test_embed.py        # the editor, stand-alone and embedded (needs Playwright)
 python tests/browser/test_extension.py    # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
 python tests/browser/test_parity_ui.py    # editor preview == queued prompt, 60 random setups, and function by function
+python tests/browser/test_packs_ui.py     # option packs in the editor: fetched when needed, the picker and its worker, parity
+python tools/check_packs.py               # the option packs: schema, ids, aliases, generated files up to date
 python tools/check_workflow.py examples/ref2va_builder.json   # the example workflow is sound
 ```
 
@@ -294,6 +317,7 @@ The browser suites accept test names as arguments to run just those. They serve 
 - the size and length maths, the `length`, `seconds`, `width` and `height` sockets, the size table, megapixel sizes against the Resolution Selector's formula (every number its box can hold, in every shape), the pixel-budget note and the `ref_image_size` output
 - that a workflow saved before those sockets existed keeps every builder link on the same slot
 - reference numbering: soundtracks before standalone audio, gaps, unused sources, hand-edited values
+- option packs: `core` compiles to `prompt_options.json` byte for byte, a node without packs draws exactly as before, the library only adds, layering and hiding by id, rewording through aliases, a hand-edited `prompt_options.json`, and the checker catching its mistakes (`tests/test_packs.py`)
 - the example workflow: links agree at both ends, widget counts, and the preview saved in it
 
 ## What isn't confirmed
@@ -328,6 +352,7 @@ These parts are my best reading of the sources, or my own choices, not quotes fr
 - The seven looks and what each sets are my choices, from the existing options.
 - The lists for age, build, hair, mood, colours, marks, accents, extras, relations and formations, the sizes a relation or formation needs, and where a formation places people are my choices.
 - The sample options in `prompt_options.json` are placeholders. Replace them with your own.
+- The library's options are my choices. They are written to fit the sentences they go into, but H3 has not been tried with each one.
 
 **Not yet tried in a real ComfyUI** (the tests run against a stand-in; reports welcome)
 - The megapixel sizes next to a real Resolution Selector with Multiple 32: the same shape and number should give the same `width` and `height`. The maths was copied from ComfyUI v0.47.0's source and gives the three sizes ComfyUI's H3 guide names (0.4 is 864×480 at 16:9 and 640×640 at 1:1; 0.98 is 1344×768 at 16:9), but the two have not been run side by side.
