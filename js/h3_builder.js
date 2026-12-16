@@ -483,8 +483,13 @@ const APP_INPUT = '[data-testid="app-mode-widget-item"],[data-testid="builder-wi
 class Card extends HTMLElement {
   #watch = null;
   #frame = 0;
+  #tick = 0;
   connectedCallback() {
     this.dataset.ctx = this.closest(APP_INPUT) ? "app" : "node";
+    // ComfyUI's canvas checks the sources line whenever it draws the node (onDrawForeground, below). Under Nodes 2.0 and in
+    // an app it never draws it, so the card checks for itself: now, and once a second for as long as it is on the page.
+    this.refresh?.();
+    this.#tick = setInterval(() => document.hidden || this.refresh?.(), 1000);
     fit(this);
     // fitted a frame later: a card that changes its own height while it is being measured is an error in the console
     this.#watch ??= new ResizeObserver(() => {
@@ -496,11 +501,23 @@ class Card extends HTMLElement {
   disconnectedCallback() {
     this.#watch?.disconnect();
     cancelAnimationFrame(this.#frame);
+    clearInterval(this.#tick);
   }
 }
 if (!customElements.get("h3pb-card")) customElements.define("h3pb-card", Card);
 
 const OWN_SOURCES = "length: this node · size: this node";
+
+// A source that is renamed, bypassed or muted fires no connection event on this node, and while a workflow loads the
+// nodes behind the links are not all there yet. So the sources line is checked again whenever the node is drawn, and by
+// the card itself (a few links followed; nothing is written unless the line changed).
+function refreshSources(node) {
+  try {
+    if (node.__h3pb?.line != null && node.__h3pb.line !== sourcesLine(node)) paintFace(node);
+  } catch {
+    // drawing must go on
+  }
+}
 
 function paintFace(node) {
   const face = node.__h3pb?.face;
@@ -549,6 +566,7 @@ function setup(node) {
   const face = el("h3pb-card", "h3pb-face");
   face.title = "Click to edit";
   face.addEventListener("click", () => openEditor(node));
+  face.refresh = () => refreshSources(node);
   node.__h3pb = { face };
   const panel = node.addDOMWidget("h3pb_summary", "h3pb_summary", face, { serialize: false, getMinHeight: () => FACE_H, getMaxHeight: () => FACE_H });
   panel.label = "Prompt"; // what ComfyUI's App Mode lists this input as. Its name stays: saved apps point at it.
@@ -994,17 +1012,10 @@ app.registerExtension({
       paintFace(this);
       return r;
     };
-    // A source that is renamed, bypassed or muted fires no connection event on this node, and while a workflow loads
-    // the nodes behind the links are not all there yet. So when the node is drawn, the sources line is checked again
-    // (a few links followed; nothing is written unless the line changed).
     const drawn = nodeType.prototype.onDrawForeground;
     nodeType.prototype.onDrawForeground = function () {
       const r = drawn?.apply(this, arguments);
-      try {
-        if (this.__h3pb?.line != null && this.__h3pb.line !== sourcesLine(this)) paintFace(this);
-      } catch {
-        // drawing must go on
-      }
+      refreshSources(this);
       return r;
     };
   },

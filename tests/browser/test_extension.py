@@ -1592,6 +1592,34 @@ def test_card_in_an_app_names_a_wired_source(page, base):
     assert "'Float (Duration)' (seconds input)" in page.evaluate("card.querySelector('.h3pb-l').innerText")
 
 
+def test_sources_line_is_kept_true_without_a_redraw(page, base):
+    """Under ComfyUI's Nodes 2.0, and in an app, the canvas never draws the node (no onDrawForeground): the card looks for itself."""
+    load(page, base)
+    page.evaluate("""(()=>{window.__timers=new Set();const si=window.setInterval,ci=window.clearInterval;
+      window.setInterval=(...a)=>{const id=si(...a);__timers.add(id);return id};window.clearInterval=id=>{__timers.delete(id);ci(id)}})()""")
+    page.evaluate(f"window.w=h3Workflow(); window.n=w.builder; n.configure({{widgets_values:[{json.dumps(json.dumps(REF))},0,'x','warn']}})")
+    page.evaluate("link(w.seconds,0,n,'seconds')")
+    line = "document.querySelector('.h3pb-face .h3pb-l').textContent"
+    assert "'Float (Duration)' (seconds input)" in page.evaluate(line)
+    # a source renamed: no connection event reaches the builder's node
+    page.evaluate("w.seconds.title='Clip seconds'")
+    page.wait_for_function(line + ".includes(\"'Clip seconds' (seconds input)\")", timeout=5000)
+    # a source bypassed hands nothing on, as when queued
+    page.evaluate("w.seconds.mode=4")
+    page.wait_for_function(line + ".includes('length: this node')", timeout=5000)
+    assert page.evaluate("document.querySelector('.h3pb-face').classList.contains('h3pb-wired')") is False
+    # moved into an app's list of inputs the card is right at once, not a moment later
+    page.evaluate("w.seconds.mode=0; w.seconds.title='Seconds'")
+    into_app(page)
+    assert "'Seconds' (seconds input)" in page.evaluate(line)
+    # a card that is on no page looks at nothing, and starts again when it is back
+    assert page.evaluate("__timers.size") == 1
+    page.evaluate("card.remove()")
+    assert page.evaluate("__timers.size") == 0
+    page.evaluate("document.querySelector('.node').append(card)")
+    assert page.evaluate("__timers.size") == 1
+
+
 def test_empty_and_unreadable_cards_say_what_to_do(page, base):
     load(page, base)
     page.evaluate("window.n=createNode()")
