@@ -1668,10 +1668,13 @@ function pickRows(s){const os=optsOf(s).filter(o=>!o.disabled&&!(o.parentElement
   const keys=os.map(o=>{const g=o.parentElement.tagName==="OPTGROUP"?o.parentElement.label:"";return KEYS.get(o.value)||fold((o.dataset.x?o.value:o.textContent)+(g?" "+g:""))});
   return{os,keys,id:"L"+(++listN)}}
 function openPicker(s,typed=""){if(!s)return;closePicker();
-  const box=$("pick");PKR={s,scrollTop:$("editor").scrollTop,rows:[],hits:null,act:0,q:"",loading:catPending(s._cat)};box.hidden=false;placePicker();
+  // Even a cached list has no rows until pickRows runs. Clear the previous menu
+  // in the loading state before displaying a count or starting a typed search.
+  const picker={s,scrollTop:$("editor").scrollTop,hits:null,act:0,q:"",loading:true};
+  PKR=picker;$("pick").hidden=false;placePicker();
   $("pickQ").value=typed;$("pickQ").focus();paintPick();
-  const go=()=>{if(!PKR||PKR.s!==s)return;Object.assign(PKR,pickRows(s),{loading:false});onPickQ()};
-  if(PKR.loading)needCats([s._cat]).then(go);else go()}
+  const go=()=>{if(PKR!==picker)return;Object.assign(picker,pickRows(s),{loading:false});onPickQ()};
+  if(catPending(s._cat))needCats([s._cat]).then(go);else go()}
 function placePicker(){if(!PKR)return;const s=PKR.s,box=$("pick"),a=s.offsetParent?s:($("ch_"+s.id)||s.closest(".f")||s),r=a.getBoundingClientRect(),W=Math.min(Math.max(r.width,300),innerWidth-16),
     below=innerHeight-r.bottom-8,up=below<260&&r.top>below;
   box.style.width=W+"px";box.style.left=Math.max(8,Math.min(r.left,innerWidth-W-8))+"px";

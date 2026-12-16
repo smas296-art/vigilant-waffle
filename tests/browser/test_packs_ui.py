@@ -86,6 +86,20 @@ def test_opening_a_field_fetches_its_list_only(page, base):
     assert page.evaluate("catReqs") == ["library/fields.setting", "library/fields.lighting"]
 
 
+def test_cached_picker_reopens_and_accepts_a_selection(page, base):
+    fr = open_packs(page, base, {})
+    fr.click("#tabs [data-t=shots]")
+    fr.click("#s1_setting")
+    fr.wait_for_function("PKR && PKR.os && PKR.os.length")
+    fr.press("#pickQ", "Escape")
+    fr.click("#s1_setting")
+    fr.fill("#pickQ", "space st")
+    fr.wait_for_function("PKR && PKR.hits && PKR.q === 'space st'")
+    fr.click("#pickAct")
+    assert fr.evaluate("v('s1_setting')") == "on a space station"
+    assert page.evaluate("catReqs") == ["library/fields.setting"]
+
+
 def test_search_runs_in_the_worker_and_picks(page, base):
     fr = open_packs(page, base, {})
     assert fr.evaluate("SW!==null")
