@@ -10,7 +10,7 @@ yours in a pull request or an issue.
 | 0.47.0 (stand-in) | 1.59.15 (stand-in) | 3.10, 3.11, 3.12, 3.13 | Linux (CI) | 0.9.0 | pass: Python tests, browser tests against `tests/browser/fake_comfy` | 2026-12-16 |
 | *real install* | | | | | **not yet checked** | |
 
-The first row is what CI proves on every push: the nodes and their wording on three Python versions, and the editor and the
+The first row is what CI proves on every push: the nodes and their wording on four Python versions, and the editor and the
 ComfyUI extension in Chromium against a stand-in laid out the way frontend 1.59.15 serves extensions. It is not a real
 ComfyUI. The rows below it come from real installs only.
 

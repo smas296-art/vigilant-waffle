@@ -1,8 +1,8 @@
 """Seeded random parity: the editor's preview must equal the node's queued prompt for editor states nobody wrote by hand.
 
 test_parity_ui.py checks 60 hand-planned setups, each aimed at a rule. This file adds breadth: every case is drawn from one
-seed (mode, shot count, length, every dropdown, lines, on-screen text, look, chips, size, references, cut proportions, which
-fields stay the user's), so a run covers combinations no one thought to plan. The same seed always gives the same cases.
+seed (mode, shot count, length, every dropdown, the cast card, the group and the extras, lines, on-screen text, look, chips,
+size, references, frame anchors, task picks, cut proportions, which fields stay the user's), so a run covers combinations no one thought to plan. The same seed always gives the same cases.
 
     python tests/browser/test_parity_fuzz.py                 200 cases from seed 1 (what CI runs on every push)
     python tests/browser/test_parity_fuzz.py --n 2000 --seed 99
@@ -85,6 +85,19 @@ def case_js(seed):
         for(let n=1;n<=refCount('videos');n++)$('video'+n+'_soundtrack').value=pick(SOUNDTRACK);
         for(let n=1;n<=refCount('audios');n++)$('audio'+n+'_role').value=pick(AUD);
         for(let j=1;j<=3;j++)$('subj'+j+'_source').value=pick(SRC.concat(['(none)']))}}
+      /* fields without dice, which the shuffle above never sets: the rest of the cast card, the group, the extras, frame
+         anchors, an audio file as a voice, the task picks. setv adds an option the list lacks (a pack's, or the user's own):
+         "a-list actor" and "the-man" begin like an article and are none (art2) */
+      const setv=(id,x)=>{{const e=$(id);if(!e)return;if(e.tagName==='SELECT'&&![...e.options].some(o=>o.value===x)){{const o=document.createElement('option');o.value=x;o.textContent=x;e.append(o)}}e.value=x}};
+      const any=id=>{{const e=$(id);if(e&&e.options&&e.options.length)e.value=pick([...e.options].map(o=>o.value))}};
+      for(let j=1;j<=3;j++){{setv('subj'+j+'_proportions',pick(['','','very long legs and a short torso','a barrel chest and thin legs']));
+        any('subj'+j+'_accent');any('subj'+j+'_retention');
+        if(coin(.15))setv('subj'+j+'_identity',pick(['human · a-list actor','human · the-man','human · A-lister']))}}
+      any('relation');any('formation');any('extras_who');any('extras_doing');$('extras_pic').checked=coin(.3);
+      for(let i=1;i<=5;i++){{any('s'+i+'_anchor');any('s'+i+'_amp');any('s'+i+'_speed')}}
+      for(let n=1;n<=3;n++){{any('audio'+n+'_voice_of');any('video'+n+'_role')}}
+      $('task_auto').checked=coin(.7);any('task_1');if($('task_2'))any('task_2');
+      $('silent').checked=coin(.1);$('nomus').checked=coin(.15);
       paintSegs();fixCuts();
       /* cut proportions: even, or hand-set (sometimes out of order, which both sides must sort the same way) */
       if(coin(.5))for(let i=2;i<=5;i++)$(`s${{i}}_cutp`).value=(R()*0.9998+0.0001).toFixed(4);

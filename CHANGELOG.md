@@ -7,7 +7,7 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
-- The **general** option pack: 835 everyday options across every list (places, times, weather, light, framings, camera,
+- The **general** option pack: 832 everyday options across every list (places, times, weather, light, framings, camera,
   styles, people, clothes, actions, sounds, music, voices, the cast's details), on for every new builder node.
 - `"default": false` in a pack's `pack.json` keeps it off for new nodes.
 - Seven indie film packs (418 options), off for a new node: shot grammar, lighting setups, low-budget locations, film
@@ -25,6 +25,24 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 - The library's ages "in their forties" and "in their fifties" read "forty-something" and "fifty-something", so they
   fit before a noun ("A forty-something woman" instead of "A in their forties woman"). A saved node with the old words is
   read with the new ones, and its random picks are the same options as before.
+
+### Fixed
+- The editor's preview and the queued prompt now agree for a person or thing whose name starts like an article and is
+  none ("a-list actor", "the-man"): the editor wrote "a-list actor ..." where the node wrote "An a-list actor ...". The
+  node's text is unchanged; the editor now reads the first word as the node does.
+- The editor no longer asks Google Fonts for its typefaces, so opening it makes no request outside your computer. It uses
+  the fonts already on the system, as it did whenever the request failed.
+- A mistake in one of your own option packs, or in `prompt_options.json`, no longer stops both nodes from loading. The
+  broken pack is left out (the built-in options are used for a broken `prompt_options.json`), and the startup log and the
+  node's warnings say which file and what to fix. A broken built-in (core) pack is still an error.
+- A `builder_state` damaged by hand or cut off (a number where words belong, a source "Picture x", a length of 1e999)
+  stops the run with "builder_state isn't in the format the editor writes" instead of a Python error.
+- Docs: the general pack has 832 options (not 835), and CI runs four Python versions.
+
+### Tests
+- The random parity check now also draws the rest of the cast card, the group, the extras, frame anchors, audio voices,
+  task picks and names that start like an article. It finds the mismatch above in 28 of 200 cases without the fix.
+- `tests/run_py.sh` runs each test file once (it ran each twice).
 
 ## [0.9.0] - 2026-12-16
 

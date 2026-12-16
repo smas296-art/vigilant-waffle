@@ -342,6 +342,62 @@ def test_search_keys_fold_case_accents_and_include_aliases_and_tags():
     assert P.search_key(o) == "in a cafe in a coffee shop indoor"
 
 
+
+def test_a_broken_pack_of_your_own_is_left_out_and_said():
+    """One mistake in a pack must not stop every node: the pack is left out, the rest is as before, and it is said."""
+    with tmp_options() as root:
+        before = P.config(root=root)
+        write(os.path.join(root, "mine", "pack.json"), {"format": 2, "id": "mine"})
+        with open(os.path.join(root, "mine", "fields.setting.json"), "w", encoding="utf-8") as f:
+            f.write('{"format": 2, "category": "fields.setting", "options": ["in my garden",]}')  # a trailing comma
+        assert P.config(root=root) == before
+        said = P.problems(root)
+        assert len(said) == 1 and "options/mine/fields.setting.json" in said[0] and '"mine" is left out' in said[0], said
+        assert check_packs.pack_problems(root), "the checker still refuses it"
+        write(os.path.join(root, "mine", "fields.setting.json"), {"format": 2, "category": "fields.setting", "options": ["in my garden"]})
+        assert "in my garden" in P.config(root=root)["fields"]["setting"] and not P.problems(root)
+
+
+def test_a_base_pack_that_does_not_fit_over_core_is_left_out_and_said():
+    with tmp_options() as root:
+        before = P.config(root=root)
+        write(os.path.join(root, "mine", "pack.json"), {"format": 2, "id": "mine"})
+        write(os.path.join(root, "mine", "a.json"), {"format": 2, "category": "fields.setting", "groups": {"x": ["in my garden"]}})
+        assert P.config(root=root) == before
+        assert any("grouped in one pack" in m and "mine" in m for m in P.problems(root)), P.problems(root)
+
+
+def test_a_broken_core_pack_is_still_an_error():
+    with tmp_options() as root:
+        with open(os.path.join(root, "core", "fields.setting.json"), "w", encoding="utf-8") as f:
+            f.write("{")
+        try:
+            P.config(root=root)
+        except P.PackError as e:
+            assert "options/core/fields.setting.json" in str(e)
+        else:
+            raise AssertionError("no error")
+
+
+def test_a_broken_prompt_options_file_falls_back_to_the_built_in_options():
+    """A hand edit that breaks prompt_options.json: the nodes run on the built-in options and the run says so."""
+    good, real = P.config(), P.LEGACY
+    d = tempfile.mkdtemp()
+    try:
+        P.LEGACY = os.path.join(d, "prompt_options.json")
+        with open(P.LEGACY, "w", encoding="utf-8") as f:
+            f.write('{\n  oops\n')
+        assert P.config() == good
+        said = P.problems()
+        assert len(said) == 1 and "prompt_options.json isn't valid JSON" in said[0] and "built-in options are used" in said[0], said
+        out = run(st({}))
+        assert said[0] in out[6], out[6]
+    finally:
+        P.LEGACY = real
+        shutil.rmtree(d)
+    assert not P.problems() and P.config() == good
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

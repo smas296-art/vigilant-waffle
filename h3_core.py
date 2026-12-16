@@ -536,10 +536,19 @@ def pic_tied(kw, mode, j):
     src = kw.get(f"subj{j}_source", "(none)")
     if not frame_pics:
         return None
-    k = int(src.split()[1]) if src.startswith("Picture") else 0
+    k = pic_number(src)
     if k in frame_pics:
         return k
     return 1 if j == 1 else None  # subject 1 stays in Picture 1, as before, even with a leftover source
+
+
+PIC_SOURCE_RE = re.compile(r"Picture ([0-9]+)")
+
+
+def pic_number(src):
+    """The n of a source "Picture n", or 0 for anything else (a video, no source, a hand-edited value that is no source)."""
+    m = PIC_SOURCE_RE.fullmatch(src) if isinstance(src, str) else None
+    return int(m.group(1)) if m else 0
 
 
 def is_human(kw, j):
@@ -1658,7 +1667,7 @@ class H3PromptBuilder:
                         if j != 1:
                             notes.append((False, f"Subject {j} has no source, so it's written as someone new to the scene. "
                                                  f"If they're already in {either}, set their source to that picture."))
-                    elif not (src.startswith("Picture") and int(src.split()[1]) in frame_pics):
+                    elif pic_number(src) not in frame_pics:
                         if j == 1:
                             notes.append((False, f"Subject 1's source <{src}> isn't in {mode}, so they stay tied to <Picture 1>."))
                         else:

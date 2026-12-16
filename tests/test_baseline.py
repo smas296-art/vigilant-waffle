@@ -77,6 +77,13 @@ def without_empty_marks(case):
     return case
 
 
+def said_in_words(got, want):
+    """True when a recorded Python error (a KeyError for an option that is not in any list) now stops the run as the
+    node's own "isn't in the format the editor writes", naming that same error. Nothing else may differ."""
+    return (isinstance(got, dict) and isinstance(want, dict) and want["type"] in ("KeyError", "TypeError", "AttributeError", "IndexError", "OverflowError")
+            and got == {"type": "ValueError", "error": f"{ui.BAD_SHAPE} ({want['type']}: {want['error']})"})
+
+
 def compare(key, run, phantoms=0):
     cases = BASE[key]
     assert len(cases) >= MIN[key], (key, len(cases))
@@ -87,6 +94,8 @@ def compare(key, run, phantoms=0):
             drawn += 1
             want = without_sound_note(run(without_empty_marks(case)))
             assert isinstance(got, list) and not any(empty_subject(line, case["state"]["vals"]) for line in got[3].split("\n")), (key, k, got)
+        if said_in_words(got, want):  # the recording holds the Python error a damaged state gave; now the node says it in words
+            continue
         if got != want:
             bad.append(k)
             if len(bad) == 1:
