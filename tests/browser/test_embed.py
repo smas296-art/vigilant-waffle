@@ -5659,6 +5659,107 @@ def test_identity_with_no_options_of_its_type_is_explained(page, base):
     assert msg in frame.locator("#warns").inner_text(), (msg, frame.locator("#warns").inner_text())
 
 
+def test_direction_matches_node_and_preserves_other_subjects_and_shots(page, base):
+    st = {"v": 1, "wording": 4, "ui": {"mode": "t2va", "len": 243, "shots": 2},
+          "vals": {"subj1_identity": "human · woman", "subj2_identity": "human · man",
+                   "subj3_identity": "human · dancer", "subj1_source": "Picture 1", "pic1_role": "subject definition",
+                   "s1_subj1_action": "interaction · hands an object to the other subject", "s1_subj1_target": "Subject 2",
+                   "s2_extra": "A fresh angle."}}
+    frame, fr = open_embedded(page, base, {"state": st})
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#s1_subj1_details summary").click()
+    before = fr.evaluate("stateForSave().vals")
+    directions = {"expression": "looks thoughtful", "gesture": "raises a hand", "gaze": "Subject 3",
+                  "posture": "relaxes their shoulders", "orientation": "turns into profile",
+                  "movement": "moves toward the camera", "intensity": "moves subtly"}
+    for key, value in directions.items():
+        frame.locator("#s1_subj1_" + key).select_option(value)
+    current = fr.evaluate("stateForSave().vals")
+    assert {k for k in current if current[k] != before.get(k)} == {"s1_subj1_" + k for k in directions}
+    for mode in ("t2va", "i2va", "fl2va", "l2va", "ref2va"):
+        frame.locator(f"#modes [data-m={mode}]").click()
+        prompt = fr.evaluate("last.plain")
+        assert prompt == node_run(fr.evaluate("stateForSave()"))[0], mode
+        assert "looks thoughtful" in prompt and "raises a hand" in prompt
+        assert "looks thoughtful" not in fr.evaluate("last.shots[1]")
+    assert "hands an object to <Subject 2>" in prompt and "looks at <Subject 3>" in prompt
+    fr.evaluate("$('s1_subj3_here').click()")
+    assert "looks at <Subject 3>" not in fr.evaluate("last.plain")
+    assert node_run(fr.evaluate("stateForSave()"))[0] == fr.evaluate("last.plain")
+    fr.evaluate("removePerson(3)")
+    assert fr.evaluate("v('s1_subj1_gaze')") == ""
+
+
+def test_direction_presets_pins_inheritance_and_duplicate(page, base):
+    frame, fr = open_embedded(page, base, {"state": {}})
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#s1_subj1_details summary").click()
+    card = frame.locator("#sis1_1")
+    card.locator(".dirMenu").select_option("builtin:Subtle reaction")
+    card.get_by_text("Apply", exact=True).click()
+    card.get_by_text("Save as…", exact=True).click()
+    card.locator(".dirSave input").fill("Reaction")
+    card.locator(".dirSave button").first.click()
+    frame.locator("#s1_subj1_expression_pin").click()
+    frame.locator("#s1_subj1_expression").select_option("frowns")
+    card.get_by_text("Clear direction", exact=True).click()
+    assert fr.evaluate("[v('s1_subj1_expression'),v('s1_subj1_gesture')]") == ["frowns", ""]
+    card.locator(".dirMenu").select_option("saved:Reaction")
+    card.get_by_text("Apply", exact=True).click()
+    assert fr.evaluate("[v('s1_subj1_expression'),v('s1_subj1_gesture')]") == ["frowns", "nods"]
+    frame.locator("#s1_extra").fill("The door opens.")
+    frame.locator("#duplicateShot").click()
+    assert fr.evaluate("[ui.shots,ui.shotTab,v('s2_subj1_expression'),v('s2_extra')]") == [2, 2, "frowns", "The door opens."]
+    frame.locator("#undo").click()
+    assert fr.evaluate("ui.shots") == 1
+    frame.locator("#redo").click()
+    frame.locator("#shotTab2").click()
+    frame.locator("#s2_subj1_details summary").click()
+    frame.locator("#s2_subj1_expression").select_option("looks worried")
+    frame.locator("#s2_subj1_gesture").select_option("waves")
+    frame.locator("#inheritDirection").click()
+    assert fr.evaluate("[v('s2_subj1_expression'),v('s2_subj1_gesture')]") == ["looks worried", "nods"]
+    frame.locator("#previewShot").click()
+    assert frame.locator("#shotText").inner_text() == fr.evaluate("last.shots[1]")
+    frame.locator("#f_s2_motion .lock").click()
+    frame.locator("#lockShot").click()
+    state, result = saved_run(page, frame)
+    assert state["vary"] == [] and result[0] == fr.evaluate("last.plain")
+    frame, fr = open_embedded(page, base, {"state": state})
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#shotTab2").click()
+    assert frame.locator("#lockShot").inner_text() == "Unlock shot"
+    assert frame.locator("#sis1_1 .dirMenu option[value='saved:Reaction']").count() == 1
+    frame.locator("#shotDel1").click()
+    assert fr.evaluate("v('s1_subj1_expression')") == "looks worried"
+    assert fr.evaluate("stateForSave().vals.s1_fixed") is True
+
+
+def test_direction_does_not_replace_a_hand_edit(page, base):
+    frame, fr = open_embedded(page, base, {"state": {}})
+    frame.locator("#editBtn").click()
+    frame.locator("#editBox").fill("Manual scene.")
+    frame.locator("#tabs [data-t=shots]").click()
+    frame.locator("#s1_subj1_details summary").click()
+    frame.locator("#s1_subj1_expression").select_option("frowns")
+    frame.locator("#previewShot").click()
+    assert frame.locator("#shotOverride").is_visible()
+    assert "frowns" in frame.locator("#shotText").inner_text()
+    assert saved_run(page, frame)[1][0] == "Manual scene."
+
+
+def test_shot_lock_stops_standalone_shuffle(page, base):
+    page.goto(base + "/docs/index.html?packs=")
+    page.click("#tabs [data-t=shots]")
+    page.click("#lockShot")
+    fields = "Object.fromEntries(shotIds(1).map(k=>[k,v(k)]))"
+    before = page.evaluate(fields)
+    page.evaluate("shuffleCore()")
+    assert page.evaluate(fields) == before
+    page.click("#lockShot")
+    assert page.evaluate("!fixedField('s1_setting')")
+
+
 if __name__ == "__main__":
     n, errors, only = 0, [], sys.argv[1:]  # optional test names, to run just those
     with serve() as base, sync_playwright() as p:

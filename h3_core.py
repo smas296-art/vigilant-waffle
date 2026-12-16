@@ -959,6 +959,32 @@ def listing(items):
     return ", ".join(items[:-1]) + " and " + items[-1]
 
 
+def directed_action(get, i, j, action, present, name, named, notes):
+    """Combine optional predicates for this shot only, matching directedAction in the editor."""
+    def field(key):
+        value = get(f"subj{j}_{key}")
+        return value.strip() if isinstance(value, str) else ""
+
+    gaze = field("gaze")
+    match = re.fullmatch(r"Subject ([0-9]+)", gaze)
+    if match:
+        target = int(match[1])
+        if target == j or target not in present:
+            notes.append((False, f"Shot {i}: Subject {j} needs a different visible gaze target."))
+            gaze = ""
+        else:
+            gaze = "looks at " + name(target, False)[0]
+            named.add(target)
+    if gaze and action.startswith("looks at ") and gaze != action:
+        gaze = "then " + gaze
+    orientation = field("orientation")
+    if orientation and action == "faces the camera":
+        action = ""
+    parts = (action, orientation, field("posture"), field("movement"), field("gesture"),
+             field("expression"), gaze, field("intensity"))
+    return listing(dict.fromkeys(x for x in parts if x))
+
+
 def intro_groups(present, introduced, pic_of):
     """Who first appears together: of the subjects in a shot (`present`, in slot order) that no earlier text has
     named, those in the same input picture, and those in none (0), each as one group when there are two or more.
@@ -1796,6 +1822,8 @@ class H3PromptBuilder:
                     if who:
                         act = act.replace("the other subject", name(who, False)[0])
                         named.add(who)
+                if W >= 2:
+                    act = directed_action(g, i, j, act, present, name, named, notes)
                 if W >= 2 and known and not act and not comma:  # introduced already and nothing new: no "is present in the scene"
                     bare.append(txt)
                     continue

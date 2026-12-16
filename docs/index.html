@@ -301,6 +301,32 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .lk b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lk span{display:block;font-size:11.5px;color:var(--mut);line-height:1.4;margin-top:2px}
 .lk.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc2)}
+/* Shot-specific direction. Existing action and target remain directly accessible. */
+.shotTools,.dirTools,.dirSave,.dirTop{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.shotTools{margin:0 0 12px}
+.shotTools .ib,.dirTools .ib,.dirSave .ib{padding:5px 9px;font-size:12px}
+.shotTools .ib:disabled,.dirTools .ib:disabled{opacity:.5;cursor:default}
+.shotTools [aria-pressed=true],.pinDir[aria-pressed=true]{color:var(--acc);background:var(--acc2);border-color:var(--acc3)}
+.shotExcerpt{flex:1 0 100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--panel)}
+.shotExcerpt p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 var(--mono)}
+.subjectList{display:grid;gap:10px}
+.subjectList .sis{min-width:0;border-left:3px solid var(--pc)}
+.dirTop .tg{flex:1;min-width:104px;font-weight:600}
+.dirTop small{color:var(--mut);overflow-wrap:anywhere}
+.dirFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(162px,100%),1fr));gap:10px}
+.dirMore{border-top:1px solid var(--bd);padding-top:6px}
+.dirMore summary{color:var(--acc);font-size:13px;cursor:pointer;font-weight:600}
+.dirMore summary span{font-weight:400;color:var(--mut);margin-left:8px;overflow-wrap:anywhere}
+.dirTools,.dirSave{margin-top:10px}
+.dirTools select,.dirSave input[type=text]{flex:1;min-width:120px;font-size:12px;padding-block:6px}
+.dirTools .ib{background:var(--panel)}
+.dirMore .dirFields{margin-top:10px}
+.pinDir{padding:2px 5px}
+.pinDir svg{height:13px;width:13px}
+.dirHint{font-size:11.5px;color:var(--mut);margin-top:8px}
+@media(max-width:500px){.dirFields{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}}
+.dirFooter{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+
 .sis{display:grid;gap:8px;align-content:start;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px}
 .ln{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px 10px;align-items:end;background:var(--bg);border:1px solid var(--bd);border-radius:11px;padding:10px;margin-bottom:8px}
 .ln[hidden]{display:none}
@@ -1372,7 +1398,7 @@ let WIRED={length:false,seconds:false,width:false,height:false};  // which of th
 const WORDING=4,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
   wordingOf=w=>{const n=typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN;return n>=4?4:n>=3?3:n>=2?2:1};
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
-const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
+const fixedField=id=>protectedField(id)||(EMBED?!locks.has(id):locks.has(id));
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch",person:1};
 let cfg=DEF,locks=new Set(),restoring=false,last={plain:"",blocks:[],W:[],words:0},INIT=null,batch=[],bopt={n:20,f:"sep",u:true,mode:"rand",start:1};
 const range=n=>Array.from({length:n},(_,k)=>k+1);
@@ -1612,7 +1638,8 @@ const flat=g=>flatP(g).map(p=>p[0]);
    the lists that have been fetched. A list only ever takes in every turned-on pack that adds to it, in pack order, the way
    h3_packs.merged() does for the node, so the preview and a run draw from the same list. A list is fetched when something
    needs it: a picker opening, a dice mark, Vary all, Shuffle, Preview a run, or a saved value the options file lacks. */
-const CAT_RES=[[/^s[0-9]+_subj[0-9]+_action$/,()=>"subjects.action"],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
+const CAT_RES=[[/^s[0-9]+_subj[0-9]+_(expression|gaze|orientation|posture|movement|gesture|intensity)$/,m=>"direction."+m[1]],
+  [/^s[0-9]+_subj[0-9]+_action$/,()=>"subjects.action"],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
   [/^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
   [/^s[0-9]+_([a-z_]+)$/,m=>"fields."+m[1]],[/^snd_([a-z_]+)$/,m=>"soundscape."+m[1]],[/^mus_([a-z_]+)$/,m=>"music."+m[1]],
   [/^extras_who$/,()=>"cast.extras"],[/^extras_doing$/,()=>"cast.extras_doing"],[/^relation$/,()=>"cast.relations"],[/^formation$/,()=>"cast.formations"]];
@@ -1738,6 +1765,247 @@ function startIntro(){
     if(v(id)!==FRESH[id])SAMPLE[id]=value;
   }
 }
+/* Direction choices are verb phrases. Packs can extend direction.<field>.
+   They are fixed until edited, so existing random pools and seeds do not change. */
+const DIR={
+  expression:["smiles faintly","looks thoughtful","looks surprised","looks worried","frowns","laughs quietly"],
+  gaze:["looks into the camera","looks off screen","looks to the left","looks to the right","looks down","looks up"],
+  orientation:["faces forward","turns three-quarters to the left","turns three-quarters to the right","turns into profile","turns away"],
+  posture:["relaxes their shoulders","stands upright","leans forward","leans back","crouches"],
+  movement:["moves toward the camera","moves away from the camera","moves left","moves right","holds still"],
+  gesture:["nods","raises a hand","adjusts their collar","folds their arms","waves","points ahead","holds the product up for inspection"],
+  intensity:["moves subtly","moves with measured energy","moves energetically"]
+};
+const DIR_KEYS=Object.keys(DIR),DIRECTION_FIELDS=["action","target",...DIR_KEYS];
+const DIRECTIONS={
+  "Neutral introduction":{action:FRONT},
+  "Confident entrance":{action:"locomotion"+SEP+"walks slowly forward",posture:"stands upright",gaze:"looks into the camera"},
+  "Candid observation":{expression:"looks thoughtful",gaze:"looks off screen",posture:"leans forward"},
+  "Subtle reaction":{expression:"smiles faintly",gesture:"nods",intensity:"moves subtly"},
+  "Dramatic reveal":{action:"interaction"+SEP+"turns to look at the camera",expression:"looks surprised"},
+  "Conversational engagement":{action:"interaction"+SEP+"looks at the other subject",gesture:"nods"},
+  "Product presentation":{action:FRONT,gesture:"holds the product up for inspection"},
+  "Fashion showcase":{movement:"moves toward the camera",gesture:"adjusts their collar"},
+  "Character turnaround":{orientation:"turns into profile",posture:"stands upright"},
+  "Departure":{orientation:"turns away",movement:"moves away from the camera"}
+};
+const DIR_STORE="h3pb.directions.v1";
+const subjectPrefix=(i,j)=>"s"+i+"_subj"+j+"_";
+function savedDirections(){
+  const list=store.get(DIR_STORE,[]);
+  return Array.isArray(list)?list.filter(x=>isObj(x)&&typeof x.name==="string"&&isObj(x.fields)):[];
+}
+function directionList(key,j){
+  const values=["",...DIR[key]];
+  if(key==="gaze")for(const k of range(cfg.subjects.max_subjects))if(k!==j)values.push("Subject "+k);
+  const extra=pairs(cfg.direction?.[key]).map(([x])=>x).filter(x=>typeof x==="string"&&x.trim());
+  return [...new Set([...values,...extra])];
+}
+const pinned=(prefix,k)=>v(prefix+"pins").split(",").includes(k);
+function directionButton(label,run,props={}){
+  return h("button",{type:"button",class:"ib",onclick:run,...props},label);
+}
+function pinDirection(prefix,k){
+  commit();
+  const pins=new Set(v(prefix+"pins").split(",").filter(Boolean));
+  pins.has(k)?pins.delete(k):pins.add(k);
+  $(prefix+"pins").value=[...pins].join(",");
+  if(k==="action"&&pins.has(k)&&EMBED)locks.delete(prefix+k);
+  paintLocks();render();commit();
+}
+function directionSnapshot(prefix){
+  return Object.fromEntries(DIRECTION_FIELDS.map(k=>[k,v(prefix+k)]));
+}
+function writeDirection(i,j,fields){
+  const p=subjectPrefix(i,j);
+  for(const k of DIRECTION_FIELDS){
+    if(pinned(p,k))continue;
+    const x=typeof fields[k]==="string"?fields[k]:k==="target"?"(auto)":"";
+    putVal(p+k,x);
+    if(EMBED)locks.delete(p+k);
+  }
+}
+function applyDirection(i,j,fields){
+  commit();writeDirection(i,j,fields);paintLocks();render();commit();
+}
+function refreshDirectionMenu(menu){
+  const saved=savedDirections(),current=menu.value;
+  menu.replaceChildren(new Option("Choose direction…",""),
+    ...Object.keys(DIRECTIONS).map(key=>new Option(key,"builtin:"+key)),
+    ...saved.map(x=>new Option("Saved · "+x.name,"saved:"+x.name)));
+  if([...menu.options].some(o=>o.value===current))menu.value=current;
+  if(menu.onchange)menu.onchange();
+}
+function selectDirection(i,j,menu){
+  const key=menu.value;
+  if(!key)return;
+  const fields=key.startsWith("saved:")?savedDirections().find(x=>x.name===key.slice(6))?.fields:DIRECTIONS[key.slice(8)];
+  if(!fields)return;
+  const visible=range(cfg.subjects.max_subjects).filter(n=>n!==j&&v("subj"+n+"_identity")&&v(subjectPrefix(i,n)+"here"));
+  if(key==="builtin:Conversational engagement"&&!visible.length){
+    toast("Include a second subject for a conversation.","alert");return;
+  }
+  const values={...fields};
+  if(key==="builtin:Conversational engagement"){
+    const selected=+v("presetPartner");
+    values.target="Subject "+(visible.includes(selected)?selected:visible[0]);
+  }
+  for(const k of ["target","gaze"]){
+    const match=/^Subject (\d+)$/.exec(values[k]||"");
+    if(match&&!visible.includes(+match[1]))values[k]=k==="target"?"(auto)":"";
+  }
+  applyDirection(i,j,values);
+}
+function directionPanel(i,j){
+  const p=subjectPrefix(i,j);
+  const menu=h("select",{class:"dirMenu","aria-label":"Direction preset for Subject "+j,data:{nosave:"1"}});
+  refreshDirectionMenu(menu);
+  const name=h("input",{type:"text",placeholder:"Name this direction",maxLength:60,"aria-label":"Direction name",data:{nosave:"1"}});
+  const save=()=>{
+    const title=name.value.trim();if(!title){name.focus();return}
+    const list=savedDirections();
+    if(list.some(x=>x.name===title)&&!confirm("Replace this saved direction?"))return;
+    const next=[{name:title,fields:directionSnapshot(p)},...list.filter(x=>x.name!==title)];
+    store.set(DIR_STORE,next);
+    if(JSON.stringify(savedDirections()[0])!==JSON.stringify(next[0])){toast("Could not save this direction.","alert");return}
+    document.querySelectorAll(".dirMenu").forEach(refreshDirectionMenu);
+    menu.value="saved:"+title;name.value="";saveRow.hidden=true;refreshRemove();
+    toast(lsOK?"Direction saved in this browser":"Direction saved for this session","check");
+  };
+  const saveRow=h("div",{class:"dirSave",hidden:true},name,directionButton("Save",save),
+    directionButton("Cancel",()=>{saveRow.hidden=true}));
+  name.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();e.stopPropagation();save()}};
+  const remove=directionButton("Delete",()=>{
+    if(!menu.value.startsWith("saved:")||!confirm("Delete this saved direction?"))return;
+    store.set(DIR_STORE,savedDirections().filter(x=>x.name!==menu.value.slice(6)));
+    document.querySelectorAll(".dirMenu").forEach(refreshDirectionMenu);
+    refreshRemove();
+  },{hidden:true});
+  const refreshRemove=()=>{remove.hidden=!menu.value.startsWith("saved:")};
+  menu.onchange=refreshRemove;
+  const controls=DIR_KEYS.map(k=>{
+    const src=()=>directionList(k,j);
+    return sel(p+k,src(),cap(k),{src});
+  });
+  return h("details",{class:"dirMore",id:p+"details"},
+    h("summary",{},"Direction",h("span",{id:p+"summary"})),
+    h("div",{class:"dirTools"},menu,directionButton("Apply",()=>selectDirection(i,j,menu)),remove,
+      directionButton("Save as…",()=>{saveRow.hidden=false;name.focus()})),
+    saveRow,h("div",{class:"dirFields"},...controls),
+    h("div",{class:"dirFooter"},
+      i>1?directionButton("Inherit from Shot "+(i-1),()=>applyDirection(i,j,directionSnapshot(subjectPrefix(i-1,j)))):null,
+      directionButton("Clear direction",()=>applyDirection(i,j,{}))),
+    h("div",{class:"dirHint"},"Pin fields to keep them when applying, inheriting or clearing a direction."));
+}
+function buildDirections(){
+  for(const i of range(maxShots()))for(const j of range(cfg.subjects.max_subjects)){
+    const card=$("sis"+i+"_"+j),p=subjectPrefix(i,j);
+    const presence=card.querySelector(".tg"),action=$("f_"+p+"action"),target=$("f_"+p+"target");
+    card.parentElement.className="subjectList";
+    card.replaceChildren(h("div",{class:"dirTop"},presence,h("small",{id:p+"sourceLabel"})),
+      h("div",{class:"dirFields"},action,target),directionPanel(i,j),
+      h("input",{type:"hidden",id:p+"pins",value:""}));
+    for(const k of DIRECTION_FIELDS){
+      const id=p+k,fl=$("f_"+id).querySelector(".fl"),label="Pin "+k+" for Subject "+j;
+      fl.firstChild.style.marginRight="auto";
+      fl.append(h("button",{type:"button",class:"mini pinDir",id:id+"_pin",title:label,"aria-label":label,
+        onclick:()=>pinDirection(p,k)},svg("lock")));
+    }
+  }
+}
+function paintDirections(i){
+  for(const j of range(cfg.subjects.max_subjects)){
+    const p=subjectPrefix(i,j),s="subj"+j+"_",card=$("sis"+i+"_"+j);
+    card.hidden=!v(s+"identity");
+    if(card.hidden)continue;
+    const source=v(s+"source"),pic=picOf(j);
+    $(p+"sourceLabel").textContent="Subject "+j+(ui.mode==="ref2va"&&source!=="(none)"?" · "+source:pic?" · Picture "+pic:"");
+    const used=DIR_KEYS.filter(k=>v(p+k));
+    $(p+"summary").textContent=used.length?used.map(cap).join(", "):"Expression, gaze, movement…";
+    for(const k of DIRECTION_FIELDS){
+      const button=$(p+k+"_pin"),on=pinned(p,k);
+      if(button.getAttribute("aria-pressed")!==String(on)){
+        button.setAttribute("aria-pressed",String(on));
+        button.replaceChildren(svg(on?"lock":"unlock"));
+      }
+    }
+    for(const o of $(p+"gaze").options){
+      const match=/^Subject (\d+)$/.exec(o.value);
+      if(match)o.disabled=!v("subj"+match[1]+"_identity")||!v(subjectPrefix(i,match[1])+"here");
+    }
+  }
+}
+
+/* One toolbar follows the selected shot. Preview uses the actual composed shot,
+   including cut timing and reference labels, without parsing the prompt text. */
+function buildShotTools(){
+  const excerpt=h("div",{class:"shotExcerpt",hidden:true,id:"shotExcerpt"},
+    directionButton("Copy shot",()=>copyText($("shotText").textContent,"Shot copied"),{id:"copyShot"}),
+    h("span",{id:"shotOverride",class:"dirHint",hidden:true}," Generated preview only. The node sends your hand edit."),
+    h("p",{id:"shotText"}));
+  const preview=directionButton("Preview",()=>{
+    excerpt.hidden=!excerpt.hidden;
+    preview.setAttribute("aria-expanded",String(!excerpt.hidden));
+  },{id:"previewShot","aria-controls":"shotExcerpt","aria-expanded":"false"});
+  $("shotTabs").after(h("div",{class:"shotTools"},
+    directionButton("Duplicate",duplicateShot,{id:"duplicateShot",title:"Append a copy and split the final shot’s time"}),
+    directionButton("Inherit direction",inheritDirection,{id:"inheritDirection",title:"Copy the previous shot’s direction for subjects in both shots"}),
+    directionButton("Lock shot",toggleShotLock,{id:"lockShot",title:"Keep shot fields fixed during random runs and step-through. Cast and audio remain shared."}),
+    preview,excerpt));
+  for(const i of range(maxShots()))$("shot"+i).append(h("input",{type:"checkbox",id:"s"+i+"_fixed",hidden:true}));
+}
+function paintShotTools(){
+  const i=ui.shotTab,frozen=v("s"+i+"_fixed"),text=last.shots?.[i-1];
+  $("duplicateShot").disabled=ui.shots>=maxShots();
+  $("inheritDirection").disabled=i===1;
+  $("lockShot").textContent=frozen?"Unlock shot":"Lock shot";
+  $("lockShot").setAttribute("aria-pressed",String(frozen));
+  $("shotText").textContent=text||"This shot falls outside the connected clip length.";
+  $("copyShot").disabled=!text;
+  $("shotOverride").hidden=!EDIT;
+  paintDirections(i);
+}
+function duplicateShot(){
+  if(ui.shots>=maxShots())return;
+  const from=ui.shotTab,to=ui.shots+1;
+  // Snapshot before splitting: changing shot count can reapply clip-wide coverage.
+  const copy=shotIds(from).flatMap(id=>{
+    const dest=id.replace(/^s\d+_/,"s"+to+"_");
+    return !$(dest)||dest.endsWith("_cutp")?[]:[[dest,v(id),locks.has(id),held.has(id)]];
+  });
+  addShot();
+  for(const [id,value,locked,keep] of copy){
+    putVal(id,value);
+    if(locked)locks.add(id);
+    if(keep)held.add(id);
+  }
+  syncLines();paintLocks();render();commit();
+}
+function inheritDirection(){
+  const i=ui.shotTab;
+  if(i<2)return;
+  const ids=range(cfg.subjects.max_subjects).filter(j=>v("subj"+j+"_identity")&&
+    v(subjectPrefix(i-1,j)+"here")&&v(subjectPrefix(i,j)+"here"));
+  if(!ids.length){toast("No subjects appear in both shots.","info");return}
+  commit();
+  for(const j of ids)writeDirection(i,j,directionSnapshot(subjectPrefix(i-1,j)));
+  paintLocks();render();commit();
+}
+function toggleShotLock(){
+  commit();
+  const i=ui.shotTab,e=$("s"+i+"_fixed");
+  e.checked=!e.checked;
+  if(EMBED&&e.checked)for(const id of shotIds(i))locks.delete(id);
+  paintLocks();render();commit();
+  toast(e.checked?"Shot "+i+" fixed for random runs":"Shot "+i+" unlocked","check");
+}
+function protectedField(id){
+  const m=/^s(\d+)_/.exec(id);
+  if(!m)return false;
+  if(v("s"+m[1]+"_fixed"))return true;
+  return id.endsWith("_action")&&pinned(id.slice(0,-6),"action");
+}
+
 function shotPresetCard(){
   const role=(id,label)=>h("label",{},label,h("select",{id,data:{nosave:"1"},onchange:paintShotPresets}));
   const box=card("Shot presets",[h("button",{type:"button",class:"mini",onclick:()=>setTab("subjects")},svg("crowd"),"Edit cast")],
@@ -1786,6 +2054,8 @@ function applyShotPreset(p){
   if($("preset_"+p.id).disabled)return;
   commit();
   for(const [id,value] of Object.entries(shotChanges(p))){
+    const m=/^(s[0-9]+_subj[0-9]+_)(action|target)$/.exec(id);
+    if(m&&pinned(m[1],m[2]))continue;
     putVal(id,value);
     if(isGov(id))own.add(id);
     if(EMBED)locks.delete(id); // a fixed preset must survive the next queued run
@@ -2019,7 +2289,7 @@ const dice=()=>h("button",{type:"button",class:"mini",title:"Shuffle this card (
 const note=(id,text)=>h("div",{class:"note"},svg("info"),h("span",{id},text||""));
 function card(title,acts,...kids){return h("div",{class:"card"},h("div",{class:"ch"},h("h3",{},title),h("span",{class:"sp"}),...(acts||[])),...kids)}
 function seg(el,items,get,set){el.replaceChildren(...items.map(([val,lab])=>h("button",{type:"button",class:get()===val?"on":"",onclick:()=>{set(val);seg(el,items,get,set)}},lab)))}
-function toggleLock(id){const go=()=>{locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()};
+function toggleLock(id){const go=()=>{if(protectedField(id))return;locks.has(id)?locks.delete(id):locks.add(id);paintLocks();render()};
   if(locks.has(id)===EMBED)return go();withCats([catOf(id)].filter(Boolean),go)}  // a field that will vary needs its whole list
 function paintLocks(){document.querySelectorAll(".f").forEach(f=>{const b=f.querySelector(".lock");if(!b)return;const on=locks.has(f.id.slice(2));f.classList.toggle("locked",on);b.classList.toggle("on",on);b.replaceChildren(svg(EMBED?"dice":on?"lock":"unlock"))});paintDice();paintLockInfo()}
 /* What a draw can land on: the field's options that are offered (not another type's, not "(as in the picture)", not an empty
@@ -2029,7 +2299,7 @@ function drawable(s){let o=optsOf(s).filter(x=>!x.disabled&&x.value!==AS_PIC&&!(
 /* Could varying this field (or locking it) change anything? Not a field of a shot that is not in use, the action of someone who is
    not in the shot, anything of a subject with no identity, or a field with fewer than two values to draw from (a vintage car
    holds nothing). Such a field shows no dice, unless it is marked already, so the mark can be taken off; comboSpace() skips it. */
-function diceUseful(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
+function diceUseful(id){const s=$(id);if(!s||!s.dataset.shuf||protectedField(id))return false;
   let m=id.match(/^s(\d+)_/);if(m&&+m[1]>ui.shots)return false;
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m&&(!v(`subj${m[2]}_identity`)||!v(`s${m[1]}_subj${m[2]}_here`)))return false;
   m=id.match(/^subj(\d+)_/);if(m&&!v(`subj${m[1]}_identity`))return false;
@@ -2044,7 +2314,7 @@ function drawn(id){const s=$(id);if(!s||!s.dataset.shuf)return false;
   m=id.match(/^s(\d+)_subj(\d+)_action$/);if(m)return who(m[2])&&!!v(`s${m[1]}_subj${m[2]}_here`);
   m=id.match(CAST_DICE);if(m)return castDice(m[1],m[2]);
   m=id.match(/^subj(\d+)_/);return!m||who(m[1])}
-function paintDice(){document.querySelectorAll(".f>.fl>.lock").forEach(b=>{const id=b.closest(".f").id.slice(2);b.hidden=!locks.has(id)&&!diceUseful(id)})}
+function paintDice(){document.querySelectorAll(".f>.fl>.lock").forEach(b=>{const id=b.closest(".f").id.slice(2);b.hidden=protectedField(id)||(!locks.has(id)&&!diceUseful(id))})}
 /* embedded: how many fields a run really draws (render() repaints it, since a look or its switch changes the answer) */
 function paintLockInfo(){$("lockInfo").textContent=locks.size?(EMBED?`${varyCount([...locks])} vary per run`:`${locks.size} locked`):"";
   /* ... and how many combinations stepping through them makes: the node's "combination 1 of N" */
@@ -2373,6 +2643,7 @@ function pickPerson(j){ui.person=j;render();castFocus("castPick"+j)}
    and are now aimed at "(auto)", the labels of the audio files that were their voice and are now nobody's (named only where
    Full reference shows them)]. A voice is never handed on to whoever takes the slot next. */
 function detachPerson(j){const all=range(cfg.subjects.max_subjects),L=refLabels(),voices=[];let solo=0,joint=0,aimed=0;
+  for(const i of range(maxShots()))for(const o of all){const gaze=$(subjectPrefix(i,o)+"gaze");if(gaze&&gaze.value==="Subject "+j)gaze.value=""}
   for(const i of range(maxShots())){
     for(const k of range(MAX_LINES)){const e=$(`s${i}_l${k}_who`);if(!e)continue;const ids=parseWho(e.value,all);if(!ids.includes(j))continue;
       const rest=ids.filter(x=>x!==j).join(",");if(trim(v(`s${i}_l${k}_text`)))rest?joint++:solo++;e.value=rest}
@@ -2934,6 +3205,7 @@ function build(){
       txt(`s${i}_extra`,"extra text for this shot",true,"","Anything the dropdowns don't cover"));
     c.id="shot"+i;c.querySelector(".ch h3").after(h("span",{class:"pill",id:"shotTime"+i}));ps.append(c);
   }
+  buildDirections();buildShotTools();
   /* audio */
   const nomus=tog("nomus","No score (N/A)");nomus.id="f_nomus";  // a look can set it; set by hand it carries the dot
   const audio=mkp("audio");
@@ -3104,7 +3376,7 @@ function setMode(m){commit();const was=!!FRAME_PICS[ui.mode],now=!!FRAME_PICS[m]
 function showShot(){paintShotPresets();for(const i of range(maxShots())){const c=$("shot"+i);if(c)c.hidden=!(i===ui.shotTab&&i<=ui.shots)}paintDestinations()}
 /* ---------- shot tabs: add and remove single shots ---------- */
 let stKey="";
-function paintShotTabs(){const el=$("shotTabs");if(!el)return;const n=ui.shots,max=maxShots(),key=n+"|"+max;
+function paintShotTabs(){const el=$("shotTabs");if(!el)return;paintShotTools();const n=ui.shots,max=maxShots(),key=n+"|"+max;
   if(stKey!==key||!el.firstChild){stKey=key;
     el.replaceChildren(...range(n).map(i=>h("div",{class:"stab",id:"stab"+i},
         h("button",{type:"button",id:"shotTab"+i,role:"tab",title:`Show Shot ${i}`,onclick:()=>{ui.shotTab=i;showShot();paintShotTabs();drawTimeline()}},h("b",{},"Shot "+i),h("span",{id:"shotTabTime"+i})),
@@ -3172,6 +3444,24 @@ function dragCut(e,i,hd){e.preventDefault();hd.setPointerCapture(e.pointerId);hd
 function cam(m,a,s){const vb=MOTIONS[m];if(!vb)return"";return`The camera${{slow:" slowly",fast:" quickly"}[s]||""} ${vb}${{small:" by a small amount",large:" by a large amount"}[a]||""}.`}
 /* `frames` is the clip length the prompt is written for: the one the node will really use when the graph shows it (real()),
    otherwise the editor's own. A wired width or height replaces that side of the size, as in the node. */
+/* Keep in sync with h3_core.directed_action. Resolve gaze independently of action targets. */
+function directedAction(g,i,j,act,present,nameOf,named,W){
+  const get=k=>{const x=g("subj"+j+"_"+k);return typeof x==="string"?trim(x):""};
+  let gaze=get("gaze");
+  const match=/^Subject ([0-9]+)$/.exec(gaze);
+  if(match){
+    const k=+match[1];
+    if(k===j||!present.includes(k)){
+      W.push(["shots","Shot "+i+": Subject "+j+" needs a different visible gaze target."]);
+      gaze="";
+    }else{gaze="looks at "+nameOf(k,false)[0];named.add(k)}
+  }
+  if(gaze&&act.startsWith("looks at ")&&gaze!==act)gaze="then "+gaze;
+  const orientation=get("orientation");
+  if(orientation&&act==="faces the camera")act="";
+  return listing([...new Set([act,orientation,get("posture"),get("movement"),get("gesture"),
+    get("expression"),gaze,get("intensity")].filter(Boolean))]);
+}
 function compose(frames=real().frames){
   const R=real(),W=[],asked=ui.shots,dur=frames/24,mode=ui.mode,ref=mode==="ref2va",ms=cfg.subjects.max_subjects;
   /* cut times follow the length; a shot that has no tenth of a second left is not written, here or in any note */
@@ -3248,6 +3538,7 @@ function compose(frames=real().frames){
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
         if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm);named.add(who)}}
+      act=directedAction(g,i,j,act,present,nameOf,named,W);
       if(known&&!act&&!c){bare.push(t);continue}  // introduced already and nothing new: no "is present in the scene"
       named.add(j);
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
@@ -3339,7 +3630,7 @@ function compose(frames=real().frames){
     plain=blocks.map(b=>b.k+":\n"+b.t).join("\n\n");
   }
   varyNotes(W);
-  return{blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage,tasks};
+  return{shots,blocks,plain,W,words:desc.split(/\s+/).filter(Boolean).length,ref,dur,wh,inPic,frames,cutx,nums,marks,stage,tasks};
 }
 
 /* ---------- painting ---------- */
@@ -3634,7 +3925,10 @@ function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang
   for(const[k,x]of Object.entries(s.vals)){if(!/^s[2-9]_cut$/.test(k)||(k+"p") in s.vals)continue;const cut=cutSeconds(x);if(cut!==null)vals[k+"p"]=cutpText(cut/(own/24))}
   for(const[k,x]of Object.entries(s.vals)){const m=k.match(/^s([0-9]+)_(spk|line|lang)$/);if(!m)continue;const nk=`s${m[1]}_l1_${NEW[m[2]]}`;if(nk in s.vals)continue;
     if(m[2]==="spk"){const ids=speakerIds(x,cfg.subjects.max_subjects);vals[nk]=ids?ids.sort((a,b)=>a-b).join(","):""}else vals[nk]=x}
-  for(const k of Object.keys(vals)){const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|proportions|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
+  for(const k of Object.keys(vals)){
+    if(/^s[0-9]+_subj[0-9]+_(pins|expression|gaze|orientation|posture|movement|gesture|intensity)$/.test(k)&&typeof vals[k]!=="string")delete vals[k];
+    if(/^s[0-9]+_fixed$/.test(k)&&typeof vals[k]!=="boolean")delete vals[k];
+    const m=k.match(/^(?:s[0-9]+_(?:l[0-9]+_(who|verb|lang|text|off)|ost|ost_on)|subj[0-9]+_(?:age|build|proportions|hair|mood|palette|marks|accent|position)|extras_(?:who|doing|(pic))|relation|formation)$/);
     if((m&&typeof vals[k]!==(m[1]==="off"||m[2]==="pic"?"boolean":"string"))||!choiceOk(k,vals[k]))delete vals[k]}
   return{...s,vals}}
 /* h3_ui.choice_ok: false for a reference field whose value is not one it can hold (a hand-edited state): a subject's source, a
@@ -3859,7 +4153,10 @@ function start(state){
    ComfyUI serves this page itself, so the window that opened it has this page's origin: messages are sent to that origin only
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
-function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
+function stateForSave(){const s=getState();
+  // Avoid adding default-only direction fields to existing workflows.
+  for(const [id,x] of Object.entries(s.vals))if(!x&&/^s[0-9]+_(fixed|subj[0-9]+_(pins|expression|gaze|orientation|posture|movement|gesture|intensity))$/.test(id))delete s.vals[id];
+  return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)&&!protectedField(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */

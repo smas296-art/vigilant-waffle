@@ -106,6 +106,20 @@ The result is the same whatever order you click looks and chips in. A field you 
 
 A tab per shot. **Add shot** adds one after the last (it takes the second half of the last shot and copies its place and conditions); the trash button removes one (later shots move up, and the removed shot's lines are gone). Each shot has framing and camera, place and conditions, the people in the shot with what each does and toward whom, the frame anchor (full reference), on-screen text, spoken lines and extra text.
 
+#### Directing a subject
+
+On **Shots**, choose a shot and open **Direction** on a subject's card. Identity, reference and wardrobe come from Cast & stage. Direction belongs to this subject in this shot. Empty fields add no words.
+
+- Set expression, gaze, orientation, posture, movement, gesture or intensity. Use **Toward** for the recipient of an action and **Gaze** for the person being watched. A gaze target must appear in this shot. Removing someone clears gazes aimed at their slot.
+- Select a direction and press **Apply**. The ten starting points include Subtle reaction, Candid observation and Character turnaround. **Save as** stores a combination in this browser. The applied values travel with the workflow. If browser storage is unavailable the library lasts for the session.
+- Pin values to protect them during preset changes, inheritance and clearing. Direct edits are still possible. **Inherit from Shot** copies just that subject's direction. **Inherit direction** copies it for everyone present in both shots. Both take a snapshot of the preceding shot.
+- **Duplicate** appends a copy of the selected shot, including dialogue, notes, direction and variation marks. It splits the final shot's time. **Lock shot** protects the shot’s own fields from random and step-through draws. Shared cast and audio remain independent. In ComfyUI this clears the shot’s variation marks. Undo restores the previous marks.
+- **Preview** shows the generated shot including timing and reference labels. **Copy shot** copies that text. While **Edit by hand** is active, the node continues to send your manual prompt.
+
+Optional packs can extend the flat lists `direction.expression`, `direction.gaze`, `direction.orientation`, `direction.posture`, `direction.movement`, `direction.gesture` and `direction.intensity`. Use a singular verb phrase like `raises an eyebrow` without final punctuation. These are fixed directions. The existing action field retains its dice.
+
+#### Lines and text
+
 - **Spoken lines.** **Add line** gives up to 4 per shot. Each line has a speaker (a person, or several: "Woman + Man", "Everyone"), a verb (says, asks, replies, whispers, shouts, murmurs, calls out, sings), a language and an **Off-screen voiceover** switch. See [Several people in one clip](#several-people-in-one-clip).
 - **"(as in the picture)".** In picture modes, shot 1's style and each shot's framing, place, time of day, atmosphere and lighting can be "(as in the picture)", and they start there: the field adds no words, so the prompt describes no scene, light or hour your picture doesn't show. When nothing follows the framing, it ends with a full stop (`Close-up. The woman shown in <Picture 1> walks slowly forward.`), not a colon. It is never drawn by the dice. In text-only and full reference it has no picture to refer to; a state that still holds it adds nothing and the checker asks you to pick a value.
 - **On-screen text.** Words that are seen in the picture, written verbatim on a surface you pick (a sign, a neon sign, a banner, a label, a poster, a subtitle, a phone screen, a chalkboard): `A neon sign reading "OPEN" is clearly visible.` A `"` inside the text becomes `'`, with a note. The negative-phrasing check leaves this text alone.
