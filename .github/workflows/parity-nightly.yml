@@ -1,0 +1,33 @@
+name: parity-nightly
+# A bigger random parity run with a new seed every night, so the editor and the node are compared on states no push has
+# tried. A failure names its seed; the mismatching states are attached to the run. Can also be started by hand.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "How many random cases"
+        default: "2000"
+      seed:
+        description: 'Seed (a number, or "random")'
+        default: "random"
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python tests/browser/test_parity_fuzz.py
+        env:
+          H3_FUZZ_N: ${{ github.event.inputs.cases || '2000' }}
+          H3_FUZZ_SEED: ${{ github.event.inputs.seed || 'random' }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-mismatches
+          path: tests/browser/fuzz_failures/
+          if-no-files-found: ignore

@@ -1910,7 +1910,7 @@ class H3PromptBuilder:
         place1 = kw.get("s1_setting", "")
         env1 = ", ".join(x for x in ["" if W >= 2 and place1 == AS_PIC else place1, kw.get("s1_time_of_day", "")] if x)
         labs = ", ".join(f"<Subject {label_of[j]}>" for j in slots)
-        summ = f"[{' + '.join(tasks)}] A {secs(dur, "0.1")}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
+        summ = f"[{' + '.join(tasks)}] A {secs(dur, '0.1')}-second video in {shot_count} shot(s)" + (f" featuring {labs}" if labs else "") + (f", {env1}" if env1 else "") + "."
         desc = " ".join(shots)
         words = len(desc.split())
         if words < 350 and level != CHECKS[2]:

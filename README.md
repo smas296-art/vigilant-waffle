@@ -303,9 +303,15 @@ python tests/browser/test_embed.py        # the editor, stand-alone and embedded
 python tests/browser/test_extension.py    # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
 python tests/browser/test_parity_ui.py    # editor preview == queued prompt, 60 random setups, and function by function
 python tests/browser/test_packs_ui.py     # option packs in the editor: fetched when needed, the picker and its worker, parity
+python tests/browser/test_parity_fuzz.py  # editor preview == queued prompt on 200 seeded random states (--n, --seed)
 python tools/check_packs.py               # the option packs: schema, ids, aliases, generated files up to date
+python tools/check_config.py              # prompt_options.json: schema, templates, looks (also takes a path to your own copy)
 python tools/check_workflow.py examples/ref2va_builder.json   # the example workflow is sound
 ```
+
+On a real install, `python tools/comfy_smoke.py` checks the builder inside a running ComfyUI ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)),
+and `python tools/h3_eval_set.py` writes a set of prompts to check against the H3 model ([docs/H3_VALIDATION.md](docs/H3_VALIDATION.md)).
+Versions and releases: [CHANGELOG.md](CHANGELOG.md) and [docs/RELEASING.md](docs/RELEASING.md).
 
 The browser suites accept test names as arguments to run just those. They serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
 - that nodes saved before the redesign, and the classic node, keep their exact text (`tests/test_baseline.py`, 410 recorded cases, random and step-through included). One change is on purpose: nobody is drawn into an empty subject slot any more, which 11 of the recorded cases did

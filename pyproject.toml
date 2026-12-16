@@ -1,0 +1,19 @@
+[project]
+name = "minimax-h3-prompt-builder"
+version = "0.9.0"  # keep equal to __version__ in __init__.py and the top entry of CHANGELOG.md (tests/test_version.py)
+description = "Prompt builder nodes for MiniMax H3 video: an editor with live preview, casts, conversations, cuts, looks and option packs, written in the layout MiniMax's guides use."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Repository = "https://github.com/smas296-art/vigilant-waffle"
+Documentation = "https://github.com/smas296-art/vigilant-waffle#readme"
+"Bug Tracker" = "https://github.com/smas296-art/vigilant-waffle/issues"
+
+[tool.comfy]
+PublisherId = "smas296-art"  # change to your Comfy Registry publisher id before the first publish
+DisplayName = "MiniMax H3 Prompt Builder"
