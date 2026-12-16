@@ -496,9 +496,10 @@ function fit(face) {
 }
 
 // The card is an element of its own so that it knows where ComfyUI puts it, and with what room. ComfyUI's App Mode moves
-// a widget's element out of the node into the app's list of inputs (frontend 1.59: AppModeWidgetList.vue marks each input
-// there with a test id and with its key), and back when the app is left.
-const APP_INPUT = '[data-testid="app-mode-widget-item"],[data-testid="builder-widget-item"],[data-widget-key]';
+// a widget's element out of the node into the app's list of inputs, and back when the app is left. Frontend 1.59 marks that
+// list three ways (AppModeWidgetList.vue: each input has a test id and its key; LinearControls.vue: the list has a test
+// id). Any one of them says "app"; with none, the card is the short one it is on a node, which works anywhere.
+const APP_INPUT = '[data-testid="app-mode-widget-item"],[data-testid="builder-widget-item"],[data-widget-key],[data-testid="linear-widgets"]';
 class Card extends HTMLElement {
   #watch = null;
   #frame = 0;

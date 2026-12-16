@@ -1560,9 +1560,13 @@ def test_card_knows_when_it_is_in_an_app(page, base):
         assert page.evaluate("card.dataset.ctx") == "app", kind
         page.evaluate("document.querySelector('.node').append(card); item.remove()")
         assert page.evaluate("card.dataset.ctx") == "node", kind
-    # a ComfyUI that names its list another way still marks each input of an app with its key
-    page.evaluate("(()=>{const item=document.createElement('div');item.dataset.widgetKey='1:h3pb_summary';document.body.append(item);item.append(card)})()")
-    assert page.evaluate("card.dataset.ctx") == "app"
+    # the app's list of inputs is marked three ways (each input: a test id and its key; the list: a test id). Any one is
+    # enough, should a later ComfyUI drop another.
+    for mark in ("item.dataset.widgetKey='1:h3pb_summary'", "item.dataset.testid='linear-widgets'"):
+        page.evaluate(f"(()=>{{const item=document.createElement('div');{mark};document.body.append(item);item.append(card);window.item=item}})()")
+        assert page.evaluate("card.dataset.ctx") == "app", mark
+        page.evaluate("document.querySelector('.node').append(card); item.remove()")
+        assert page.evaluate("card.dataset.ctx") == "node", mark
 
 
 def test_card_in_an_app_has_its_own_edit_button(page, base):
