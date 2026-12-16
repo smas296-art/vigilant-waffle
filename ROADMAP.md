@@ -55,6 +55,22 @@ too, each with a test that failed first:
 4. Weight 0 is never drawn. A varied field whose options all have weight 0 stops the run and names the field.
 5. The registration test no longer depends on which packages are installed.
 
+### Megapixels row
+
+The Video size card had a Draft switch with two sizes of its own. It now has a Megapixels row: Native, 0.3, 0.4, or a
+typed number from 0.1 to 16.
+
+- A number gives the size that ComfyUI's Resolution Selector gives for it with Multiple set to 32. The maths is copied
+  from ComfyUI v0.47.0 (`comfy_extras/nodes_resolution.py`): one megapixel is 1024x1024 pixels, each side goes to the
+  nearest multiple of 32, and an exact half goes to the even step. It is the same in `h3_core.py` (`mp_size`) and in
+  the editor (`mpSize`), and `tests/browser/test_parity_ui.py` compares the two number by number.
+- Saved as `tier: "mp"` with the number as text in the new field `mp`. A node saved with the Draft switch on
+  (`tier: "draft"`) keeps its exact size, which the old table still gives; the editor shows it as an "Earlier draft"
+  chip until another size is picked. The two differ: the earlier 0.4 draft is 832x480 at 16:9, and 0.4 megapixels is
+  864x480.
+- The note above 1344x768 pixels stays. The classic node is as it was, and no prompt text changes: the size is not
+  part of the prompt.
+
 ### Needs someone with a running ComfyUI
 
 These cannot be proven in the test stand-in. Reports from a real install are very welcome:
@@ -69,6 +85,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 8. On a workflow saved before the builder had its `ref_image_size` output, the output appears after a reload, the earlier links stay, and a new link from it into the reference node's `ref_image_size` input survives save and reload.
 9. Dragging a person on the stage with a finger (touch screen or tablet) moves them without scrolling the page.
 10. In a frontend that turns widgets into input sockets, the links to `length`, `seconds`, `width` and `height` of a saved workflow still land on those sockets (the slots the file stores counted them alone).
+11. The same shape and megapixel number give the same `width` and `height` here and in a Resolution Selector node with Multiple 32 (try 0.3, 0.4, 0.98 and 1 in each shape).
 
 ### Ideas not in the plan
 

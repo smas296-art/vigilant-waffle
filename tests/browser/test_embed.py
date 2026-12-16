@@ -1128,63 +1128,134 @@ def core_mod():
     return load_core()
 
 
-def test_size_chips_and_draft_toggle(page, base):
-    core = core_mod()
+MP_CHIPS = "[...document.querySelectorAll('#mpSeg button')].map(b=>b.textContent)"
+MP_NOW = "[v('tier'),v('mp'),$('mpBox').value,last.wh]"
+MP_COLS = {"0.3": 0, "0.4": 1, "0.98": 2, "1": 3, "2": 4}  # the columns of tests/test_clip.py's SELECTOR table
+
+
+def selector_table():
+    """ComfyUI's Resolution Selector sizes at Multiple 32, as tests/test_clip.py has them written down."""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import test_clip
+    return test_clip.SELECTOR
+
+
+def test_size_chips_and_megapixels(page, base):
+    core, SELECTOR = core_mod(), selector_table()
     frame, fr = open_embedded(page, base, {"state": PLAIN, "embeddings": []})
-    assert fr.evaluate("[!!$('aspect'),v('shape'),v('tier'),v('draft'),v('refsize'),last.wh]") == [False, "16:9", "native", "0.3", "match", [1344, 768]]
+    assert fr.evaluate("[!!$('aspect'),v('shape'),v('tier'),v('draft'),v('mp'),v('refsize'),last.wh]") == [False, "16:9", "native", "0.3", "", "match", [1344, 768]]
     assert fr.evaluate("[...document.querySelectorAll('#shapeSeg button')].map(b=>b.textContent)") == ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "Custom"]
     assert fr.evaluate(SEG_ON, "shapeSeg") == ["16:9"]
-    assert shown(fr, ["shapeSeg", "f_tierDraft", "draftSeg", "cwF", "chF", "refsizeRow"]) == ["shapeSeg", "f_tierDraft"]
-    # chips, then the draft switch, then the draft size: each is one click and one undo step
+    # the Megapixels row stands where the Draft switch stood: Native, 0.3, 0.4, and a box for any other number
+    assert shown(fr, ["shapeSeg", "mpRow", "mpSeg", "mpBox", "cwF", "chF", "refsizeRow"]) == ["shapeSeg", "mpRow", "mpSeg", "mpBox"]
+    assert fr.evaluate("[!!$('tierDraft'),!!$('draftSeg'),!!$('f_tierDraft')]") == [False, False, False]
+    assert fr.evaluate(MP_CHIPS) == ["Native", "0.3", "0.4"] and fr.evaluate(SEG_ON, "mpSeg") == ["Native"]
+    assert fr.evaluate("[$('mpBox').type,$('mpBox').min,$('mpBox').max,$('mpBox').step,$('mpBox').value]") == ["number", "0.1", "16", "0.01", ""]
+    assert "megapixels" in frame.locator("#mpRow").inner_text().lower()
+    info = lambda: frame.locator("#sizeInfo").inner_text()  # noqa: E731
+    assert info() == ("1344×768. Only 1344×768 is the documented native size; the other Native sizes stay within its pixel count. "
+                      "0.3 and 0.4 megapixels are small sizes for quick tests."), info()
+    assert fr.evaluate("[...document.querySelectorAll('#mpSeg button')].every(b=>b.title.length>20)")  # each chip says what it is for
+    # a shape, a chip, the other chip, then a typed number: each is one step and one undo step
     page.wait_for_timeout(400)
     frame.locator("#shapeSeg button", has_text="1:1").click()
     assert fr.evaluate("[v('shape'),last.wh]") == ["1:1", [768, 768]] and fr.evaluate(SEG_ON, "shapeSeg") == ["1:1"]
     assert "768×768" in frame.locator("#sizeInfo").inner_text() and "768×768" in frame.locator("#words").inner_text()
     page.wait_for_timeout(400)
-    frame.locator("#f_tierDraft").click()
-    assert fr.evaluate("[v('tier'),$('tierDraft').checked,last.wh]") == ["draft", True, [576, 576]]
-    assert shown(fr, ["draftSeg"]) == ["draftSeg"] and fr.evaluate(SEG_ON, "draftSeg") == ["0.3 MP"]
+    frame.locator("#mpSeg button", has_text="0.3").click()
+    assert fr.evaluate(MP_NOW) == ["mp", "0.3", "0.3", [576, 576]] and fr.evaluate(SEG_ON, "mpSeg") == ["0.3"]
     page.wait_for_timeout(400)
-    frame.locator("#draftSeg button", has_text="0.4 MP").click()
-    assert fr.evaluate("[v('draft'),last.wh]") == ["0.4", [640, 640]] and fr.evaluate(SEG_ON, "draftSeg") == ["0.4 MP"]
+    frame.locator("#mpSeg button", has_text="0.4").click()
+    assert fr.evaluate(MP_NOW) == ["mp", "0.4", "0.4", [640, 640]] and fr.evaluate(SEG_ON, "mpSeg") == ["0.4"]
+    assert "640×640" in frame.locator("#sizeInfo").inner_text() and "640×640" in frame.locator("#words").inner_text()
+    page.wait_for_timeout(400)
+    frame.locator("#mpBox").fill("0.5")
+    assert fr.evaluate(MP_NOW) == ["mp", "0.5", "0.5", [736, 736]] and fr.evaluate(SEG_ON, "mpSeg") == []  # no chip for it: the box shows it
+    assert info() == "736×736, the size ComfyUI's Resolution Selector gives for 0.5 megapixels with Multiple set to 32.", info()
     page.wait_for_timeout(400)
     plain = fr.evaluate("last.plain")
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save")["state"]
-    got = {k: saved["vals"].get(k) for k in ("shape", "tier", "draft", "refsize", "aspect", "tierDraft")}
-    assert got == {"shape": "1:1", "tier": "draft", "draft": "0.4", "refsize": "match", "aspect": None, "tierDraft": None}, got
+    got = {k: saved["vals"].get(k) for k in ("shape", "tier", "draft", "mp", "refsize", "aspect", "mpBox", "tierDraft")}
+    assert got == {"shape": "1:1", "tier": "mp", "draft": "0.3", "mp": "0.5", "refsize": "match", "aspect": None, "mpBox": None, "tierDraft": None}, got
     out = node_run(saved)
-    assert out[0] == plain and out[4:6] == (640, 640) and out[7] == "match", out[4:]
-    for want in ([576, 576], [768, 768], [1344, 768]):
+    assert out[0] == plain and out[4:6] == (736, 736) and out[7] == "match", out[4:]
+    for want in ([640, 640], [576, 576], [768, 768], [1344, 768]):
         fr.evaluate("undo()")
         assert fr.evaluate("last.wh") == want, (want, fr.evaluate("last.wh"))
-    assert fr.evaluate("[v('shape'),v('tier'),$('tierDraft').checked]") == ["16:9", "native", False] and fr.evaluate(SEG_ON, "shapeSeg") == ["16:9"]
-    # every cell of the table is the node's size for the same saved state
-    cells = fr.evaluate("""(()=>{const out=[];for(const sh of SHAPES.filter(x=>x!=='custom'))for(const[t,d]of[['native','0.3'],['draft','0.4'],['draft','0.3']]){
-      $('shape').value=sh;$('tier').value=t;$('draft').value=d;render();out.push([sh,t,d,last.wh,stateForSave(),last.W.map(w=>w[1])])}return out})()""")
-    assert len(cells) == 18
-    for sh, t, d, wh, state, warns in cells:
-        assert tuple(wh) == core.SIZES[sh]["native" if t == "native" else d], (sh, t, d, wh)
-        assert node_run(state)[4:6] == tuple(wh) and not [w for w in warns if "pixel budget" in w or "snapped" in w], (sh, t, d)
-    # Custom: its own width and height, no draft sizes; snapped as before, with the node's sentence
+    assert fr.evaluate("[v('shape'),v('tier'),v('mp'),$('mpBox').value]") == ["16:9", "native", "", ""]  # the box follows an undo too
+    assert fr.evaluate(SEG_ON, "shapeSeg") == ["16:9"] and fr.evaluate(SEG_ON, "mpSeg") == ["Native"]
+    # every cell is the node's size for the same saved state: native, megapixels, and the draft sizes of earlier versions
+    cells = fr.evaluate("""(()=>{const out=[];for(const sh of SHAPES.filter(x=>x!=='custom'))
+      for(const[t,d,m]of[['native','0.3',''],['draft','0.4',''],['draft','0.3','2'],['mp','0.3','0.3'],['mp','0.3','0.4'],['mp','0.4','0.98'],['mp','0.3','1'],['mp','0.3','2']]){
+      $('shape').value=sh;$('tier').value=t;$('draft').value=d;$('mp').value=m;render();out.push([sh,t,d,m,last.wh,stateForSave(),last.W.map(w=>w[1])])}return out})()""")
+    assert len(cells) == 48
+    for sh, t, d, m, wh, state, warns in cells:
+        want = SELECTOR[sh][MP_COLS[m]] if t == "mp" else core.SIZES[sh]["native" if t == "native" else d]
+        assert tuple(wh) == want, (sh, t, d, m, wh)
+        out, over = node_run(state), wh[0] * wh[1] > 1344 * 768
+        assert out[4:6] == tuple(wh), (sh, t, d, m, out[4:6])
+        assert bool([w for w in warns if "pixel budget" in w]) is over and bool(notes_of(out, "pixel budget")) is over, (sh, t, m, warns)
+        assert not [w for w in warns if "snapped" in w], (sh, t, m)
+    assert len([c for c in cells if c[4][0] * c[4][1] > 1344 * 768]) >= 12  # 1 and 2 megapixels are above the budget in every shape
+    # Native takes the number away again, and so does emptying the box
+    fr.evaluate("$('shape').value='16:9';$('tier').value='mp';$('mp').value='0.4';render()")
+    assert fr.evaluate(MP_NOW) == ["mp", "0.4", "0.4", [864, 480]]
+    frame.locator("#mpSeg button", has_text="Native").click()
+    assert fr.evaluate(MP_NOW) == ["native", "", "", [1344, 768]] and fr.evaluate(SEG_ON, "mpSeg") == ["Native"]
+    frame.locator("#mpBox").fill("0.98")
+    assert fr.evaluate(MP_NOW) == ["mp", "0.98", "0.98", [1344, 768]] and fr.evaluate(SEG_ON, "mpSeg") == []
+    frame.locator("#mpBox").fill("")
+    assert fr.evaluate(MP_NOW) == ["native", "", "", [1344, 768]] and fr.evaluate(SEG_ON, "mpSeg") == ["Native"]
+    # typed key by key, the box is left alone while it is typed in ("0." comes before "0.98")
+    frame.locator("#mpBox").click()
+    page.keyboard.type("0.98")
+    assert fr.evaluate(MP_NOW) == ["mp", "0.98", "0.98", [1344, 768]]
+    # a chip's own number, typed, lights the chip
+    frame.locator("#mpBox").fill("0.40")
+    assert fr.evaluate("[v('tier'),v('mp'),last.wh]") == ["mp", "0.40", [864, 480]] and fr.evaluate(SEG_ON, "mpSeg") == ["0.4"]
+    # outside the selector's 0.1 to 16 the nearer end is used, and the line under the row says so
+    assert info() == "864×480, the size ComfyUI's Resolution Selector gives for 0.4 megapixels with Multiple set to 32.", info()
+    frame.locator("#mpBox").fill("20")
+    assert fr.evaluate("[v('tier'),v('mp'),last.wh]") == ["mp", "20", [5472, 3072]]
+    assert info() == ("5472×3072, the size ComfyUI's Resolution Selector gives for 16 megapixels with Multiple set to 32. "
+                      "The selector takes 0.1 to 16, so 16 is used."), info()
+    assert node_run(fr.evaluate("stateForSave()"))[4:6] == (5472, 3072)
+    frame.locator("#mpBox").fill("0.01")
+    assert fr.evaluate("last.wh") == [416, 256] and info().endswith("for 0.1 megapixels with Multiple set to 32. The selector takes 0.1 to 16, so 0.1 is used."), info()
+    assert node_run(fr.evaluate("stateForSave()"))[4:6] == (416, 256)
+    # above the pixel budget: the same note as the node's, here too
+    frame.locator("#mpBox").fill("1")
+    assert fr.evaluate("last.wh") == [1376, 768] and BUDGET.format(1376, 768) in fr.evaluate("last.W.map(w=>w[1])")
+    assert BUDGET.format(1376, 768) in notes_of(node_run(fr.evaluate("stateForSave()")), "pixel budget")
+    frame.locator("#mpBox").fill("0.98")
+    # a connected width or height input takes over its side: the line says the size, then what the megapixels alone give
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"width": gsrc("W", 640)})))
+    assert fr.evaluate("last.wh") == [640, 768]
+    assert info() == ("640×768. This node's width/height input is connected, so that side of the size comes from there. "
+                      "Without it, 0.98 megapixels gives 1344×768, as in ComfyUI's Resolution Selector with Multiple set to 32."), info()
+    assert node_run(fr.evaluate("stateForSave()"), width=640)[4:6] == (640, 768)
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of()))
+    assert info() == "1344×768, the size ComfyUI's Resolution Selector gives for 0.98 megapixels with Multiple set to 32.", info()
+    # Custom: its own width and height, no megapixels; snapped as before, with the node's sentence
     frame.locator("#shapeSeg button", has_text="Custom").click()
-    assert shown(fr, ["f_tierDraft", "draftSeg", "cwF", "chF"]) == ["cwF", "chF"]
+    assert shown(fr, ["mpRow", "mpSeg", "mpBox", "cwF", "chF"]) == ["cwF", "chF"]
     frame.locator("#cw").fill("1350")
     frame.locator("#ch").fill("770")
-    assert fr.evaluate("last.wh") == [1344, 768]
+    assert fr.evaluate("last.wh") == [1344, 768] and info() == "1344×768. Only 1344×768 is the documented native size.", info()
     snap = "Custom size 1350×770 snapped to 1344×768 (sizes must be multiples of 32)."
     assert snap in fr.evaluate("last.W.map(w=>w[1])")
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save", 2)["state"]
-    assert saved["vals"]["shape"] == "custom" and saved["vals"]["tier"] == "draft"  # kept, and ignored for a custom size
+    assert [saved["vals"][k] for k in ("shape", "tier", "mp")] == ["custom", "mp", "0.98"]  # kept, and ignored for a custom size
     out = node_run(saved)
     assert out[4:6] == (1344, 768) and snap in notes_of(out, "snapped"), out[4:]
     # reopening shows what was saved
-    saved["vals"].update(shape="3:4", tier="draft", draft="0.4")
+    saved["vals"].update(shape="3:4", tier="mp", mp="0.4")
     frame, fr = open_embedded(page, base, {"state": saved, "embeddings": []})
-    assert [fr.evaluate(SEG_ON, "shapeSeg"), fr.evaluate(SEG_ON, "draftSeg"), fr.evaluate("$('tierDraft').checked"), fr.evaluate("last.wh")] == \
-        [["3:4"], ["0.4 MP"], True, [544, 736]]
-    assert node_run(saved)[4:6] == (544, 736)
+    assert [fr.evaluate(SEG_ON, "shapeSeg"), fr.evaluate(SEG_ON, "mpSeg"), fr.evaluate("$('mpBox').value"), fr.evaluate("last.wh")] == \
+        [["3:4"], ["0.4"], "0.4", [576, 736]]
+    assert node_run(saved)[4:6] == (576, 736) and fr.evaluate("JSON.stringify(stateForSave())===LOADED")
     # the reference picture size is for Full reference only; it becomes the node's ref_image_size output
     fr.evaluate("setMode('ref2va')")
     assert shown(fr, ["refsizeRow"]) == ["refsizeRow"] and len(fr.evaluate(SEG_ON, "refsizeSeg")) == 1
@@ -1195,7 +1266,11 @@ def test_size_chips_and_draft_toggle(page, base):
     assert saved["vals"]["refsize"] == "max" and node_run(saved)[7] == "max"
     # values the editor never writes take their defaults, here as in the node, before Save as well
     for vals, want in (({"shape": "5:4", "tier": 5, "draft": 0.4}, [1344, 768]), ({"shape": 7, "tier": "draft", "draft": 0.4}, [736, 416]),
-                       ({"shape": "1:1", "tier": "draft", "draft": "0.5", "refsize": True}, [576, 576])):
+                       ({"shape": "1:1", "tier": "draft", "draft": "0.5", "refsize": True}, [576, 576]),
+                       ({"shape": "1:1", "tier": "mp", "mp": 0.4}, [768, 768]), ({"shape": "1:1", "tier": "mp", "mp": "abc"}, [768, 768]),
+                       ({"shape": "1:1", "tier": "mp"}, [768, 768]), ({"shape": "1:1", "tier": "MP", "mp": "0.4"}, [768, 768]),
+                       ({"shape": "4:3", "tier": "mp", "mp": " 4e-1\n"}, [736, 576]), ({"shape": "5:4", "tier": "mp", "mp": "99"}, [5472, 3072]),
+                       ({"shape": "1:1", "tier": "mp", "mp": "0.410400390625"}, [640, 640])):  # exactly half a step: to the even one, as in ComfyUI
         st = json.loads(json.dumps(PLAIN))
         st["vals"].update(vals)
         frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
@@ -1204,6 +1279,55 @@ def test_size_chips_and_draft_toggle(page, base):
         frame.locator("#bSave").click()
         again = node_run(wait_msg(page, "h3pb:save")["state"])
         assert again[4:6] == out[4:6] and again[7] == out[7] == "match", vals
+
+
+def test_earlier_draft_size_is_kept_until_another_is_picked(page, base):
+    """A node saved with the Draft switch on (tier "draft") keeps its exact size. The row shows that size as one more
+    chip, lit, and opening the editor changes nothing; picking anything else replaces it, and undo brings it back."""
+    core = core_mod()
+    for shape, draft in (("16:9", "0.4"), ("21:9", "0.3"), ("1:1", "0.4"), ("4:3", "0.4"), ("9:16", "0.3")):
+        st = json.loads(json.dumps(PLAIN))
+        st["vals"].update(shape=shape, tier="draft", draft=draft)
+        w, h = core.SIZES[shape][draft]
+        chip = f"Earlier draft {w}×{h}"
+        frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+        assert fr.evaluate("[v('tier'),v('draft'),v('mp'),$('mpBox').value,last.wh]") == ["draft", draft, "", "", [w, h]], (shape, draft)
+        assert fr.evaluate(MP_CHIPS) == ["Native", "0.3", "0.4", chip] and fr.evaluate(SEG_ON, "mpSeg") == [chip]
+        assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # so Cancel does not ask
+        assert node_run(st)[4:6] == (w, h) == node_run(fr.evaluate("stateForSave()"))[4:6]
+        info = frame.locator("#sizeInfo").inner_text()
+        assert info == f"{w}×{h}, a draft size saved by an earlier version of the node. It is kept as it is until you pick another.", info
+        frame.locator("#mpSeg button", has_text="Earlier draft").click()  # the chip it is on: nothing changes
+        assert fr.evaluate("[v('tier'),last.wh]") == ["draft", [w, h]] and fr.evaluate("JSON.stringify(stateForSave())===LOADED")
+    # a connected input takes over its side of an earlier draft size too
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of({"height": gsrc("H", 640)})))
+    assert fr.evaluate("last.wh") == [416, 640]
+    assert frame.locator("#sizeInfo").inner_text() == (
+        "416×640. This node's width/height input is connected, so that side of the size comes from there. "
+        "Without it, the draft size saved by an earlier version is 416×736.")
+    fr.evaluate("setGraph(%s)" % json.dumps(graph_of()))
+    # the last one, 9:16 at the earlier 0.3 draft (416x736): another shape keeps the earlier draft, at that shape's size
+    page.wait_for_timeout(400)
+    frame.locator("#shapeSeg button", has_text="16:9").click()
+    assert fr.evaluate("[v('tier'),last.wh]") == ["draft", [736, 416]] and fr.evaluate(SEG_ON, "mpSeg") == ["Earlier draft 736×416"]
+    fr.evaluate("$('draft').value='0.4';render()")
+    assert fr.evaluate("last.wh") == [832, 480] and fr.evaluate(SEG_ON, "mpSeg") == ["Earlier draft 832×480"]
+    # 0.4 megapixels is 864x480 in ComfyUI, not the earlier draft's 832x480: picking it is a change, and the extra chip goes
+    page.wait_for_timeout(400)
+    frame.locator("#mpSeg button", has_text="0.4").click()
+    assert fr.evaluate(MP_NOW) == ["mp", "0.4", "0.4", [864, 480]]
+    assert fr.evaluate(MP_CHIPS) == ["Native", "0.3", "0.4"] and fr.evaluate(SEG_ON, "mpSeg") == ["0.4"]
+    assert "saved by an earlier version" not in frame.locator("#sizeInfo").inner_text()
+    page.wait_for_timeout(400)
+    fr.evaluate("undo()")
+    assert fr.evaluate("[v('tier'),v('mp'),$('mpBox').value,last.wh]") == ["draft", "", "", [832, 480]]
+    assert fr.evaluate(SEG_ON, "mpSeg") == ["Earlier draft 832×480"]
+    # typing a number replaces it too
+    frame.locator("#mpBox").fill("0.3")
+    assert fr.evaluate(MP_NOW) == ["mp", "0.3", "0.3", [736, 416]] and fr.evaluate(MP_CHIPS) == ["Native", "0.3", "0.4"]
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert [saved["vals"][k] for k in ("tier", "mp")] == ["mp", "0.3"] and node_run(saved)[4:6] == (736, 416)
 
 
 def test_old_1024_square_offers_768(page, base):
@@ -2941,6 +3065,20 @@ def test_match_shrinks_note(page, base):
     assert "At a draft size that leaves little of each picture." in cell()
     fr.evaluate("$('draft').value='0.4';render()")
     assert "(about 640×640 here)" in cell() and flagged(), cell()
+    # a small megapixel size is flagged the same way (half the pixel budget or less); a larger one is not
+    fr.evaluate("$('tier').value='mp';$('mp').value='0.3';render()")
+    assert fr.evaluate("last.wh") == [736, 416] and "(about 544×544 here)" in cell() and flagged(), cell()
+    assert "At a draft size that leaves little of each picture." in cell()
+    fr.evaluate("$('mp').value='0.45';render()")
+    assert fr.evaluate("last.wh") == [928, 512] and flagged(), cell()
+    fr.evaluate("$('mp').value='0.5';render()")
+    assert fr.evaluate("last.wh") == [960, 544] and not flagged() and "At a draft size" not in cell(), cell()
+    fr.evaluate("$('mp').value='0.98';render()")
+    assert fr.evaluate("last.wh") == [1344, 768] and not flagged() and "(about 1024×1024 here)" in cell(), cell()
+    fr.evaluate("$('mp').value='abc';render()")  # not a number: the native size, so nothing to flag
+    assert fr.evaluate("last.wh") == [1344, 768] and not flagged(), cell()
+    fr.evaluate("$('mp').value='0.4';render()")
+    assert fr.evaluate("last.wh") == [864, 480] and "(about 640×640 here)" in cell() and flagged(), cell()
     # the H3 node set to max: nothing to flag
     fr.evaluate("setGraph(%s)" % json.dumps(graph_of(h3=[h3_ref("max")])))
     assert "max: references keep up to 2048 px on the short edge, which is slower, set on 'MiniMax H3 Reference to Video'." in cell() and not flagged(), cell()
@@ -3131,6 +3269,9 @@ REF2 = dict(REF, wording=2)                                                     
 REF_DRAFT = dict(REF2, vals=dict(REF["vals"], tier="draft"))                         # 736x416
 REF_MAX = dict(REF2, vals=dict(REF["vals"], refsize="max"))
 DRAFT_MAX = dict(REF2, vals=dict(REF["vals"], tier="draft", refsize="max"))
+REF_MP = dict(REF2, vals=dict(REF["vals"], tier="mp", mp="0.3"))                     # 736x416 again, from a megapixel number
+MP_MAX = dict(REF2, vals=dict(REF["vals"], tier="mp", mp="0.3", refsize="max"))
+REF_098 = dict(REF2, vals=dict(REF["vals"], tier="mp", mp="0.98"))                   # 1344x768
 T2V = {"v": 1, "wording": 2, "ui": {"mode": "t2va", "len": 124, "lenMode": "preset", "shots": 2}, "vals": {"s1_weather": "in thick fog"}, "vary": []}
 I2V, FL2V = dict(T2V, ui=dict(T2V["ui"], mode="i2va")), dict(T2V, ui=dict(T2V["ui"], mode="fl2va"))
 PIC = gsrc("Load Image", type="LoadImage", output="IMAGE")
@@ -3198,6 +3339,10 @@ RULES = [
     ("match at a draft size, set on this node", REF_DRAFT, graph_of(h3=[h3_all("max")]), ["refsize_draft"], {}),
     ("match at a draft size, set on the H3 node", REF_DRAFT, graph_of(h3=[h3_all("match", ref_image_size=None)]), ["refsize_draft"], {}),
     ("max at a draft size", DRAFT_MAX, graph_of(h3=[h3_all("match")]), [], {}),
+    ("match at a small megapixel size, set on this node", REF_MP, graph_of(h3=[h3_all("max")]), ["refsize_draft"], {}),
+    ("match at a small megapixel size, set on the H3 node", REF_MP, graph_of(h3=[h3_all("match", ref_image_size=None)]), ["refsize_draft"], {}),
+    ("max at a small megapixel size", MP_MAX, graph_of(h3=[h3_all("match")]), [], {}),
+    ("match at 0.98 megapixels", REF_098, graph_of(h3=[h3_all("max")]), [], {}),
     # frame pictures
     ("the first frame is not connected", I2V, graph_of(h3=[h3_img()]), ["frame_missing"], {}),
     ("the first frame's loader is bypassed", I2V, graph_of(h3=[h3_img(first_frame=dict(PIC, bypassed=True))]), ["frame_off"], {}),

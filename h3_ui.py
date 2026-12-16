@@ -124,7 +124,7 @@ def choice_ok(k, x):
 # becomes a custom 1024x1024 (never a silent change of size); any other label was read as a custom size and still is.
 OLD_ASPECT = {a: "custom" if a.startswith("1:1") else a.split(" ")[0] for a in core.ASPECTS if a != "custom"}
 CAST_DICE_RE = re.compile(r"subj([1-9][0-9]*)_([a-z]+)")
-SIZE_FIELDS = ("shape", "tier", "draft", "refsize")  # text fields of the size card
+SIZE_FIELDS = ("shape", "tier", "draft", "mp", "refsize")  # text fields of the size card
 
 
 def own_length(vals, u):

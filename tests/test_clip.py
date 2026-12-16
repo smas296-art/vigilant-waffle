@@ -1,7 +1,9 @@
 """The Clip settings that reach ComfyUI's H3 nodes: the seconds, width and height sockets, the editor node's own size
-table with draft sizes, and the ref_image_size output. Runs without ComfyUI:  python tests/test_clip.py"""
+table with draft sizes, sizes from a megapixel number, and the ref_image_size output. Runs without ComfyUI:
+python tests/test_clip.py"""
 import importlib
 import json
+import math
 import re
 
 from _load import load_core, load_package, PKG
@@ -167,6 +169,107 @@ def test_size_table():
     assert (out[4], out[5]) == (1344, 768), out[4:6]
 
 
+# ---- megapixels: tier "mp" and the number in "mp", the same sizes as ComfyUI's Resolution Selector at Multiple 32 ----
+RATIO = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:3": (4, 3), "3:4": (3, 4), "21:9": (21, 9)}
+# shape -> the selector's size at 0.3, 0.4, 0.98, 1 and 2 megapixels (worked out from its source once, and written down)
+SELECTOR = {"16:9": ((736, 416), (864, 480), (1344, 768), (1376, 768), (1920, 1088)),
+            "9:16": ((416, 736), (480, 864), (768, 1344), (768, 1376), (1088, 1920)),
+            "1:1": ((576, 576), (640, 640), (1024, 1024), (1024, 1024), (1440, 1440)),
+            "4:3": ((640, 480), (736, 576), (1184, 864), (1184, 896), (1664, 1248)),
+            "3:4": ((480, 640), (576, 736), (864, 1184), (896, 1184), (1248, 1664)),
+            "21:9": ((864, 352), (992, 416), (1536, 672), (1568, 672), (2208, 960))}
+
+
+def selector(shape, megapixels, multiple=32):
+    """ResolutionSelector.execute as it stands in ComfyUI v0.47.0 (comfy_extras/nodes_resolution.py), line for line."""
+    w_ratio, h_ratio = RATIO[shape]
+    total_pixels = megapixels * 1024 * 1024
+    scale = math.sqrt(total_pixels / (w_ratio * h_ratio))
+    width = round(w_ratio * scale / multiple) * multiple
+    height = round(h_ratio * scale / multiple) * multiple
+    return width, height
+
+
+def mp(shape, text, **sockets):
+    out = run(st({"shape": shape, "tier": "mp", "mp": text}), **sockets)
+    return out[4], out[5]
+
+
+def test_megapixels_give_the_selectors_sizes():
+    # the three sizes ComfyUI's H3 guide names: 0.4 is 864x480 at 16:9 and 640x640 at 1:1, and 0.98 is 1344x768 at 16:9
+    assert mp("16:9", "0.4") == (864, 480) and mp("1:1", "0.4") == (640, 640) and mp("16:9", "0.98") == (1344, 768)
+    assert list(SELECTOR) == list(RATIO) == core.SHAPES[:-1]
+    for shape, row in SELECTOR.items():
+        for text, want in zip(("0.3", "0.4", "0.98", "1", "2"), row):
+            assert mp(shape, text) == want == selector(shape, float(text)), (shape, text, mp(shape, text))
+    # every number the selector's own box can hold (0.10 to 16.00 in steps of 0.01), in every shape
+    for shape in RATIO:
+        for k in range(10, 1601):
+            text = f"{k / 100:.2f}"
+            got = core.size_of(shape, "mp", None, text)
+            assert got == selector(shape, float(text)), (shape, text, got)
+            assert got[0] % 32 == 0 and got[1] % 32 == 0 and min(got) >= 32, (shape, text, got)
+
+
+def test_megapixels_round_a_tie_as_the_selector_does():
+    # exactly 20.5 steps of 32: Python's round() goes to the even step (20, so 640) where rounding half up gives 672
+    assert selector("1:1", 0.410400390625) == (640, 640) and selector("16:9", 0.2308502197265625) == (640, 384)
+    assert mp("1:1", "0.410400390625") == (640, 640)
+    assert mp("16:9", "0.2308502197265625") == (640, 384)
+    assert mp("1:1", "0.451416015625") == selector("1:1", 0.451416015625) == (704, 704)  # 21.5 steps: 22 either way
+
+
+def test_megapixels_limits_and_odd_values():
+    # the selector takes 0.1 to 16: a number outside that is read as the nearer end
+    for text, same_as in (("0.05", "0.1"), ("0", "0.1"), ("-3", "0.1"), ("-Infinity", "0.1"), ("1e-999", "0.1"),
+                          ("16.01", "16"), ("20", "16"), ("1e999", "16"), ("Infinity", "16")):
+        assert mp("16:9", text) == mp("16:9", same_as), text
+    assert mp("16:9", "0.1") == (416, 256) and mp("16:9", "16") == (5472, 3072) and mp("21:9", "16") == (6272, 2688)
+    # a number as both the editor and the node read text: spaces around it, a sign, an exponent, no digit before the point
+    for text in (" 0.4\n", "+0.4", "4e-1", ".4", "0.40", "\t.4e0 "):
+        assert mp("16:9", text) == (864, 480), text
+    assert mp("16:9", "1.") == (1376, 768)
+    # anything else is not a number: the shape's native size, as if no megapixels were set
+    for odd in ("", " ", "abc", "0,4", "0.4 MP", "0x1", "1_0", "nan", "inf", "\u0660.\u0664", "0.4.0", "--1",
+                None, 0.4, 1, True, ["0.4"], {"mp": "0.4"}):
+        for shape in ("16:9", "1:1", "21:9"):
+            assert mp(shape, odd) == core.SIZES[shape]["native"], (shape, odd)
+            assert core.size_of(shape, "mp", None, odd) == core.SIZES[shape]["native"], (shape, odd)
+    assert run(st({"shape": "1:1", "tier": "mp"}))[4:6] == (768, 768)  # no number saved at all
+    assert core.megapixels_of("0.4") == 0.4 and core.megapixels_of("99") == 16.0 and core.megapixels_of("0") == 0.1
+    assert core.megapixels_of("") is None and core.megapixels_of(0.4) is None and core.megapixels_of(None) is None
+
+
+def test_megapixels_leave_the_other_sizes_alone():
+    # only tier "mp" reads the number: a native size and an earlier draft size are what they were, whatever "mp" holds
+    for shape, (native, d4, d3) in TABLE.items():
+        for vals, want in (({"mp": "0.4"}, native), ({"tier": "native", "mp": "2"}, native), ({"tier": "draft", "mp": "2"}, d3),
+                           ({"tier": "draft", "draft": "0.4", "mp": "0.3"}, d4), ({"tier": "draft", "draft": "0.3", "mp": "0.4"}, d3)):
+            out = run(st({"shape": shape, **vals}))
+            assert (out[4], out[5]) == want, (shape, vals, out[4:6])
+    # a custom size ignores it, as it ignores the tier
+    out = run(st({"shape": "custom", "cw": "640", "ch": "480", "tier": "mp", "mp": "2"}))
+    assert (out[4], out[5]) == (640, 480), out[4:6]
+    # a shape the editor never writes is 16:9, as before
+    assert mp("5:4", "0.4") == mp(7, "0.4") == (864, 480)
+    # a wired side replaces that side, as before
+    out = run(st({"shape": "16:9", "tier": "mp", "mp": "0.4"}), width=1000)
+    assert (out[4], out[5]) == (992, 480) and "Size comes from the width/height inputs: 992×480." in notes(out), out
+    # the earlier wording does not know the field (and the classic node has no such input: test_classic_outputs_still_seven)
+    out = run(st({"shape": "1:1", "tier": "mp", "mp": "0.4"}, wording=None))
+    assert (out[4], out[5]) == (1344, 768), out[4:6]
+
+
+def test_megapixels_above_the_pixel_budget_get_the_note():
+    out = run(st({"shape": "16:9", "tier": "mp", "mp": "1"}))
+    assert (out[4], out[5]) == (1376, 768) and BUDGET.format(1376, 768) in notes(out), out[6]
+    run(st({"shape": "16:9", "tier": "mp", "mp": "1"}), level=1)  # a note, so strict still runs
+    out = run(st({"shape": "1:1", "tier": "mp", "mp": "0.98"}))
+    assert (out[4], out[5]) == (1024, 1024) and BUDGET.format(1024, 1024) in notes(out), out[6]
+    for shape, text in (("16:9", "0.98"), ("16:9", "0.99"), ("1:1", "0.96"), ("21:9", "0.98"), ("4:3", "0.4")):
+        assert not [n for n in notes(run(st({"shape": shape, "tier": "mp", "mp": text}))) if "pixel budget" in n], (shape, text)
+
+
 def test_wired_size():
     for wording in (2, None):
         out = run(st({"shape": "1:1"}, wording=wording), width=1000)
@@ -250,8 +353,9 @@ def test_old_aspect_upgrades():
     assert (run(st({"aspect": "1:1 · 1024×1024", "shape": "9:16"}))[4:6]) == (768, 1344)
     assert "shape" not in ui.upgrade_vals({"cw": "640"})
     # a new field that is not text takes its default on both sides (the editor's migrate drops it too)
-    up = ui.upgrade_vals({"shape": 5, "tier": True, "draft": 0.4, "refsize": ["max"]})
-    assert not {"shape", "tier", "draft", "refsize"} & set(up), up
+    up = ui.upgrade_vals({"shape": 5, "tier": True, "draft": 0.4, "refsize": ["max"], "mp": 0.4})
+    assert not {"shape", "tier", "draft", "refsize", "mp"} & set(up), up
+    assert ui.upgrade_vals({"tier": "mp", "mp": "0.4"}) == {"tier": "mp", "mp": "0.4"}
 
 
 # ---- cuts as proportions, up to five shots ----
@@ -454,7 +558,7 @@ def test_classic_outputs_still_seven():
     assert C.RETURN_NAMES == ("prompt", "length_frames", "duration_s", "random_picks", "width", "height", "warnings")
     it = C.INPUT_TYPES()
     names = list(it["required"]) + list(it["optional"])
-    assert not {"seconds", "width", "height", "shape", "tier", "draft", "refsize"} & set(names)
+    assert not {"seconds", "width", "height", "shape", "tier", "draft", "refsize", "mp"} & set(names)
     assert list(core.ASPECTS)[2] == "1:1 · 1024×1024" and it["required"]["aspect"] == (list(core.ASPECTS),)
     kw, _ = ui.classic_defaults()
     for k in ("mode", "length_frames", "shot_count"):

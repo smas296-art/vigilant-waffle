@@ -945,7 +945,8 @@ def snap32(x):
 
 # --- wording 2: the editor node's own sizes. ASPECTS above stays as it is: it is the classic node's dropdown. ---
 # Native sizes are the ASPECTS ones except the square, which is 768x768 here (1024x1024 is above the pixel budget).
-# The draft sizes (about 0.4 and 0.3 megapixels, for quick tests) are my picks. All multiples of 32.
+# The draft sizes (about 0.4 and 0.3 megapixels, for quick tests) are my picks from before the Megapixels row: the
+# editor no longer writes them (tier "draft"), and a node saved with one keeps its size. All multiples of 32.
 SHAPES = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "custom"]
 SIZES = {"16:9": {"native": (1344, 768), "0.4": (832, 480), "0.3": (736, 416)},
          "9:16": {"native": (768, 1344), "0.4": (480, 832), "0.3": (416, 736)},
@@ -956,12 +957,39 @@ SIZES = {"16:9": {"native": (1344, 768), "0.4": (832, 480), "0.3": (736, 416)},
 PIXEL_BUDGET = 1344 * 768  # the native size; a size above it gets a note
 
 
-def size_of(shape, tier, draft):
-    """(width, height) from the table, or None for a custom size (which ignores the tier). One default per field,
-    for anything the editor never writes: shape "16:9", tier "native", draft "0.3". The editor's sizeOf() is the same."""
+# Megapixels (tier "mp", with the number as text in "mp"): the sizes ComfyUI's Resolution Selector gives with its
+# Multiple at 32, which is what the H3 guide says to keep. Its box takes 0.1 to 16, and one megapixel is 1024x1024 pixels.
+MP_MIN, MP_MAX = 0.1, 16.0
+RATIOS = {shape: tuple(int(n) for n in shape.split(":")) for shape in SIZES}
+
+
+def megapixels_of(mp):
+    """The megapixel number a state holds, kept within the selector's range, or None when it is not text that reads
+    as a number (read as "wording" is: WORDING_RE). The editor's megapixelsOf() is the same."""
+    x = wording_number(mp) if isinstance(mp, str) else None
+    return None if x is None else min(MP_MAX, max(MP_MIN, x))
+
+
+def mp_size(shape, x):
+    """ResolutionSelector.execute of ComfyUI v0.47.0 (comfy_extras/nodes_resolution.py) with multiple 32: the same
+    steps in the same order, and Python's round(), which sends an exact half to the even step. The editor's mpSize()
+    is the same."""
+    w_ratio, h_ratio = RATIOS[shape]
+    scale = math.sqrt(x * 1024 * 1024 / (w_ratio * h_ratio))
+    return round(w_ratio * scale / 32) * 32, round(h_ratio * scale / 32) * 32
+
+
+def size_of(shape, tier, draft, mp=None):
+    """(width, height), or None for a custom size (which ignores the tier). One default per field, for anything the
+    editor never writes: shape "16:9", tier "native", draft "0.3"; and megapixels that are not a number give the
+    native size. The editor's sizeOf() is the same."""
     if shape == "custom":
         return None
-    row = SIZES[shape] if isinstance(shape, str) and shape in SIZES else SIZES["16:9"]
+    shape = shape if isinstance(shape, str) and shape in SIZES else "16:9"
+    row = SIZES[shape]
+    if tier == "mp":
+        x = megapixels_of(mp)
+        return row["native"] if x is None else mp_size(shape, x)
     return row["native"] if tier != "draft" else row["0.4" if draft == "0.4" else "0.3"]
 
 
@@ -1417,9 +1445,9 @@ class H3PromptBuilder:
             notes.append((False, msg))
         aspect = kw.pop("aspect", next(iter(ASPECTS)))
         cw, ch = int(kw.pop("custom_width", 1344)), int(kw.pop("custom_height", 768))
-        shape, tier, draft = kw.pop("shape", None), kw.pop("tier", None), kw.pop("draft", None)
-        # wording 2: the editor's shape, tier and draft size (h3_ui.upgrade_vals fills the shape from an old aspect)
-        wh = size_of(shape, tier, draft) if W >= 2 else ASPECTS.get(aspect)
+        shape, tier, draft, mp = kw.pop("shape", None), kw.pop("tier", None), kw.pop("draft", None), kw.pop("mp", None)
+        # wording 2: the editor's shape, tier, draft size and megapixels (h3_ui.upgrade_vals fills the shape from an old aspect)
+        wh = size_of(shape, tier, draft, mp) if W >= 2 else ASPECTS.get(aspect)
         if wh is None:
             wh = (snap32(cw), snap32(ch))
             if wh != (cw, ch):

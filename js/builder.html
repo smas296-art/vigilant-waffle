@@ -1420,8 +1420,9 @@ function real(){
   const sides=["width","height"].map(k=>{const x=on(k);return x&&x.value!=null?socketSide(x.value):null});
   return{frames,from,known,badSeconds,sock,on,sides};
 }
-/* The editor's own sizes: h3_core.SHAPES, SIZES, PIXEL_BUDGET and size_of. Native, then draft sizes of about 0.4 and 0.3 megapixels. */
-const SHAPES=["16:9","9:16","1:1","4:3","3:4","21:9","custom"],PIXEL_BUDGET=1344*768,
+/* The editor's own sizes: h3_core.SHAPES, SIZES, PIXEL_BUDGET, size_of, megapixels_of and mp_size. Native sizes; the draft sizes of
+   about 0.4 and 0.3 megapixels that earlier versions saved (tier "draft": kept, no longer offered); and megapixels (tier "mp"). */
+const SHAPES=["16:9","9:16","1:1","4:3","3:4","21:9","custom"],PIXEL_BUDGET=1344*768,MP_MIN=0.1,MP_MAX=16,
   SIZES={"16:9":{native:[1344,768],"0.4":[832,480],"0.3":[736,416]},"9:16":{native:[768,1344],"0.4":[480,832],"0.3":[416,736]},"1:1":{native:[768,768],"0.4":[640,640],"0.3":[576,576]},
     "4:3":{native:[1152,864],"0.4":[736,544],"0.3":[640,480]},"3:4":{native:[864,1152],"0.4":[544,736],"0.3":[480,640]},"21:9":{native:[1536,640],"0.4":[960,416],"0.3":[832,352]}};
 const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
@@ -1445,9 +1446,24 @@ function cutTenths(frames,ps){
   return out}
 /* An old cut time (seconds) as a number, or null when it is not a plain one. */
 const cutSeconds=x=>typeof x==="string"?(/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/.test(x)?+x:null):typeof x==="number"&&x===x?x:null;
-/* [width,height] from the table, or null for a custom size (which ignores the tier). One default per field for anything the editor never writes. */
-const sizeOf=(shape,tier,draft)=>{if(shape==="custom")return null;const row=has(SIZES,shape)?SIZES[shape]:SIZES["16:9"];return tier!=="draft"?row.native:row[draft==="0.4"?"0.4":"0.3"]};
+/* The megapixel number a state holds (the field "mp"), kept within the 0.1 to 16 that ComfyUI's Resolution Selector takes, or null
+   when it is not text that reads as a number (WORDING_RE: as Number() and Python's float() both read one). h3_core.megapixels_of. */
+const megapixelsOf=mp=>typeof mp==="string"&&WORDING_RE.test(mp)?Math.min(MP_MAX,Math.max(MP_MIN,+mp)):null;
+/* Python's round(): the nearest whole number, and an exact half goes to the even one (Math.round sends it up). */
+const roundEven=x=>{const f=Math.floor(x),d=x-f;return d>0.5||(d===0.5&&f%2!==0)?f+1:f};
+/* ComfyUI's Resolution Selector with its Multiple at 32 (ResolutionSelector.execute in ComfyUI v0.47.0; h3_core.mp_size): one
+   megapixel is 1024x1024 pixels. The same steps in the same order, so both sides round the same numbers. */
+const mpSize=(shape,x)=>{const[a,b]=shape.split(":").map(Number),scale=Math.sqrt(x*1024*1024/(a*b));return[roundEven(a*scale/32)*32,roundEven(b*scale/32)*32]};
+/* [width,height], or null for a custom size (which ignores the tier). One default per field for anything the editor never writes,
+   and megapixels that are not a number give the native size. */
+const sizeOf=(shape,tier,draft,mp)=>{if(shape==="custom")return null;const sh=has(SIZES,shape)?shape:"16:9",row=SIZES[sh];
+  if(tier==="mp"){const x=megapixelsOf(mp);return x===null?row.native:mpSize(sh,x)}
+  return tier!=="draft"?row.native:row[draft==="0.4"?"0.4":"0.3"]};
 const shapeNow=()=>{const x=v("shape");return x==="custom"||has(SIZES,x)?x:"16:9"};
+/* A size for quick tests: a draft size saved by an earlier version, or megapixels that come to half the pixel budget or less.
+   With "match", ComfyUI shrinks reference pictures to it, which leaves little of each. */
+const smallSize=()=>{if(shapeNow()==="custom")return false;const t=v("tier");if(t==="draft")return true;if(t!=="mp")return false;
+  const wh=sizeOf(v("shape"),t,v("draft"),v("mp"));return wh[0]*wh[1]*2<=PIXEL_BUDGET};
 /* h3_ui.OLD_ASPECT: the old size dropdown -> shape. The old square is above the pixel budget, so it becomes a custom 1024x1024. */
 const OLD_ASPECT={"16:9 \u00b7 1344\u00d7768 (native)":"16:9","9:16 \u00b7 768\u00d71344":"9:16","1:1 \u00b7 1024\u00d71024":"custom","4:3 \u00b7 1152\u00d7864":"4:3","3:4 \u00b7 864\u00d71152":"3:4","21:9 \u00b7 1536\u00d7640":"21:9"};
 const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
@@ -2219,9 +2235,12 @@ function build(){
       h("div",{class:"tlh"},h("label",{},"Cuts · drag a marker to move where a shot starts"),h("span",{class:"sp"}),h("button",{type:"button",class:"mini",id:"evenCuts",onclick:autoSpace,title:"Space the cuts evenly"},svg("spread"),"Even spacing")),
       h("div",{class:"tl",id:"tl"}),h("div",{class:"tlx"},h("span",{},"0.00s"),h("span",{id:"tlEnd"}))),
     /* Chips write these hidden fields, which are saved like any other: one default each, the same as h3_core's kw.get. */
-    card("Video size",[],...[["shape","16:9"],["tier","native"],["draft","0.3"],["refsize","match"]].map(([id,value])=>h("input",{type:"hidden",id,value})),
+    card("Video size",[],...[["shape","16:9"],["tier","native"],["draft","0.3"],["mp",""],["refsize","match"]].map(([id,value])=>h("input",{type:"hidden",id,value})),
       h("div",{class:"seg",id:"shapeSeg"}),
-      h("div",{class:"row",id:"draftRow",style:"margin-top:12px"},draftTog(),h("div",{class:"seg sm",id:"draftSeg"})),
+      /* megapixels: Native, the two quick-test sizes, and a box for any other number. The box shows the saved field "mp"; it is not saved itself. */
+      h("div",{id:"mpRow",style:"margin-top:12px"},h("div",{class:"fl"},h("label",{htmlFor:"mpBox"},"megapixels")),
+        h("div",{class:"row"},h("div",{class:"seg sm",id:"mpSeg"}),
+          h("input",{id:"mpBox",type:"number",min:MP_MIN,max:MP_MAX,step:0.01,placeholder:"or type 0.1 to 16",title:"Megapixels, as ComfyUI's Resolution Selector counts them",style:"max-width:170px",data:{nosave:"1"},oninput:typeMp}))),
       h("div",{class:"grid",id:"customRow",style:"margin-top:12px"},
         h("div",{class:"f",id:"cwF"},h("div",{class:"fl"},h("label",{htmlFor:"cw"},"width")),h("input",{id:"cw",type:"number",min:256,max:4096,step:32,value:1344,oninput:render})),
         h("div",{class:"f",id:"chF"},h("div",{class:"fl"},h("label",{htmlFor:"ch"},"height")),h("input",{id:"ch",type:"number",min:256,max:4096,step:32,value:768,oninput:render}))),
@@ -2346,15 +2365,29 @@ function build(){
   paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 /* ---------- video size ---------- */
-function draftTog(){const t=tog("tierDraft","Draft size, for quick tests",false,()=>{$("tier").value=$("tierDraft").checked?"draft":"native"});
-  t.id="f_tierDraft";t.querySelector("input").dataset.nosave="1";return t}  // the switch shows the saved field "tier"; it is not saved itself
-function paintSize(){const custom=shapeNow()==="custom",draft=v("tier")==="draft",put=id=>x=>{$(id).value=x;render()};
+/* Which chip of the Megapixels row is lit: "native", "0.3", "0.4", "typed" (another number: the box shows it, no chip does), or
+   "draft" for a draft size that an earlier version saved. Megapixels that are not a number give the native size, so: "native". */
+const mpKey=()=>{const t=v("tier");if(t==="draft")return"draft";const x=t==="mp"?megapixelsOf(v("mp")):null;return x===null?"native":x===0.3?"0.3":x===0.4?"0.4":"typed"};
+function pickMp(k){if(k==="draft")return;$("tier").value=k==="native"?"native":"mp";$("mp").value=k==="native"?"":k;render()}
+const MP_TIPS={native:"The native size for this shape",
+  "0.3":"0.3 megapixels: a small size for quick tests","0.4":"0.4 megapixels: the size ComfyUI's H3 templates open at",
+  draft:"Saved by an earlier version of this node. It stays until you pick another size."};
+let mpTyping=false;  // the megapixel box is being typed in: paintSize leaves its text alone ("0." on the way to "0.98")
+/* The box is empty (or holds no number yet): no typed megapixels, so a typed size goes back to Native; a chip's size stays. */
+function typeMp(){const t=$("mpBox").value;if(t!==""){$("tier").value="mp";$("mp").value=t}else if(v("tier")==="mp"){$("tier").value="native";$("mp").value=""}
+  mpTyping=true;try{render()}finally{mpTyping=false}}
+function paintSize(){const custom=shapeNow()==="custom",put=id=>x=>{$(id).value=x;render()},key=mpKey();
   seg($("shapeSeg"),SHAPES.map(x=>[x,x==="custom"?"Custom":x]),shapeNow,put("shape"));  // seg() repaints after a click, so each getter reads the field
-  seg($("draftSeg"),[["0.3","0.3 MP"],["0.4","0.4 MP"]],()=>v("draft")==="0.4"?"0.4":"0.3",put("draft"));
+  /* a draft size saved by an earlier version keeps a chip of its own for as long as it is the saved size; a click on a chip
+     renders, which paints this row again */
+  const old=key==="draft"?sizeOf(v("shape"),"draft",v("draft")):null;
+  $("mpSeg").replaceChildren(...[["native","Native"],["0.3","0.3"],["0.4","0.4"],...(old?[["draft",`Earlier draft ${old[0]}\u00d7${old[1]}`]]:[])].map(([k,lab])=>
+    h("button",{type:"button",class:key===k?"on":"",title:MP_TIPS[k],onclick:()=>pickMp(k)},lab)));
+  if(!mpTyping){const x=key==="native"||key==="draft"?null:megapixelsOf(v("mp")),want=x===null?"":String(x);if($("mpBox").value!==want)$("mpBox").value=want}
   seg($("refsizeSeg"),[["match","Scale down to the video's size (match)"],["max","Keep up to 2048 px (max)"]],()=>v("refsize")==="max"?"max":"match",put("refsize"));
-  $("tierDraft").checked=draft;$("draftRow").hidden=custom;$("draftSeg").hidden=!draft;$("customRow").hidden=!custom;$("cwF").hidden=!custom;$("chF").hidden=!custom;
+  $("mpRow").hidden=custom;$("customRow").hidden=!custom;$("cwF").hidden=!custom;$("chF").hidden=!custom;
   $("refsizeRow").hidden=ui.mode!=="ref2va"}
-function use768(){$("shape").value="1:1";$("tier").value="native";render();toast("Size set to 768\u00d7768")}
+function use768(){$("shape").value="1:1";$("tier").value="native";$("mp").value="";render();toast("Size set to 768\u00d7768")}
 /* ---------- dialogue rows ---------- */
 const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
 let seenShots=1;  // the most shots in use since the state was loaded (setState); not saved
@@ -2488,7 +2521,7 @@ function compose(frames=real().frames){
   for(const[id,val]of stale)if(v(id)===val)W.push([/^s\d+_/.test(id)?"shots":/^subj|^(relation|formation)$/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":/^(pic|audio|video|task)/.test(id)?"refs":"clip",`${id} is set to "${val}", which isn't in prompt_options.json. It's kept as it is.`]);
   if(ui.lenMode==="custom"&&+v("customLen")!==ui.len&&R.from==="own")W.push(["clip",`Custom length ${v("customLen")} snapped to ${ui.len} frames (lengths must be 17k+5).`,"fix"]);
   if(frames>362)W.push(["clip","Longer than H3's trained range (~124\u2013362 frames); untested."]);
-  let wh=sizeOf(v("shape"),v("tier"),v("draft"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
+  let wh=sizeOf(v("shape"),v("tier"),v("draft"),v("mp"));if(!wh){const cw=+v("cw")||1344,ch=+v("ch")||768;wh=[snap32(cw),snap32(ch)];if(wh[0]!==cw||wh[1]!==ch)W.push(["clip",`Custom size ${cw}\u00d7${ch} snapped to ${wh[0]}\u00d7${wh[1]} (sizes must be multiples of 32).`,"fix"])}
   wh=[R.sides[0]||wh[0],R.sides[1]||wh[1]];
   /* the old square preset arrives as a custom 1024x1024 (migrate): the note then offers the new square in one click */
   if(wh[0]*wh[1]>PIXEL_BUDGET)W.push(["clip",`${wh[0]}\u00d7${wh[1]} is above H3's pixel budget (1344\u00d7768 = 1,032,192 pixels).`,"",wh[0]===1024&&wh[1]===1024&&!R.sides[0]&&!R.sides[1]?{id:"use768",label:"Use 768\u00d7768",run:use768}:null]);
@@ -2721,7 +2754,16 @@ function render(){
   $("warns").replaceChildren(...r.W.flatMap(([tab,m,kind,act])=>[h("button",{type:"button",class:"w"+(kind==="fix"?" fix":""),onclick:()=>setTab(tab),title:"Go to "+tab},svg(kind==="fix"?"check":"alert"),h("span",{},m)),
     act?h("button",{type:"button",class:"chip",id:act.id,style:"margin-top:6px",onclick:act.run},act.label):null]).filter(Boolean));
   document.querySelectorAll("#tabs button").forEach(b=>{b.querySelector(".dot").hidden=!r.W.some(w=>w[0]===b.dataset.t&&w[2]!=="fix")});
-  $("sizeInfo").textContent=`${r.wh[0]}\u00d7${r.wh[1]}. Only 1344\u00d7768 is the documented native size; the other shapes stay within its pixel count, and the draft sizes are smaller still, for quick tests.`+(R.on("width")||R.on("height")?" This node's width/height input is connected, so that side of the size comes from there.":"");
+  /* the line under the size card: the size, and what the chosen kind of size is */
+  const mk=shapeNow()==="custom"?"custom":mpKey(),size=`${r.wh[0]}\u00d7${r.wh[1]}`,wired=R.on("width")||R.on("height"),
+    WIRED=" This node's width/height input is connected, so that side of the size comes from there.";
+  if(mk==="custom")$("sizeInfo").textContent=`${size}. Only 1344\u00d7768 is the documented native size.`+(wired?WIRED:"");
+  else if(mk==="native")$("sizeInfo").textContent=`${size}. Only 1344\u00d7768 is the documented native size; the other Native sizes stay within its pixel count. 0.3 and 0.4 megapixels are small sizes for quick tests.`+(wired?WIRED:"");
+  else{const own=sizeOf(v("shape"),v("tier"),v("draft"),v("mp")),mine=`${own[0]}\u00d7${own[1]}`,used=mk==="draft"?null:megapixelsOf(v("mp")),
+      ends=used!==null&&used!==+v("mp")?` The selector takes 0.1 to 16, so ${used} is used.`:"";
+    $("sizeInfo").textContent=mk==="draft"
+      ?(wired?`${size}.${WIRED} Without it, the draft size saved by an earlier version is ${mine}.`:`${size}, a draft size saved by an earlier version of the node. It is kept as it is until you pick another.`)
+      :(wired?`${size}.${WIRED} Without it, ${used} megapixels gives ${mine}, as in ComfyUI's Resolution Selector with Multiple set to 32.`:`${size}, the size ComfyUI's Resolution Selector gives for ${used} megapixels with Multiple set to 32.`)+ends}
   paintSrc(r,R);paintWire();paintOld();
   $("meter").hidden=!r.ref;if(r.ref){const f=$("mfill");f.style.width=Math.min(r.words/500,1)*100+"%";f.className=r.words<350?"":r.words<=500?"ok":"hi"}
   $("words").textContent=`${r.words} words`+(r.ref?" (aim for 350\u2013500)":"")+` \u00b7 ${r.wh[0]}\u00d7${r.wh[1]} \u00b7 ${r.frames} frames`;
@@ -2754,7 +2796,7 @@ function paintSrc(r,R){
   if(!H)put("srcRef","\u2014","No MiniMax H3 node found in this workflow.");
   else if(!isRef)put("srcRef","not used",`${srcName(H)} takes a first and a last frame, not reference pictures.`);
   else{const x=H.inputs.ref_image_size,mine=x&&!x.bypassed&&!x.muted&&x.id!=null&&x.id===GRAPH.builder.id&&x.output==="ref_image_size",other=x&&!x.bypassed&&!x.muted&&!mine;
-    const w=H.widgets.ref_image_size,set=mine?(v("refsize")==="max"?"max":"match"):other?null:w==="match"||w==="max"?w:null,s=snap32(Math.sqrt(r.wh[0]*r.wh[1])),draft=set==="match"&&shapeNow()!=="custom"&&v("tier")==="draft";
+    const w=H.widgets.ref_image_size,set=mine?(v("refsize")==="max"?"max":"match"):other?null:w==="match"||w==="max"?w:null,s=snap32(Math.sqrt(r.wh[0]*r.wh[1])),draft=set==="match"&&smallSize();
     const pics=Object.keys(H.inputs).filter(k=>/^ref_image_\d+$/.test(k)).sort((a,b)=>a.slice(10)-b.slice(10)),live=pics.filter(k=>H.inputs[k]&&!H.inputs[k].bypassed&&!H.inputs[k].muted);
     const dead=pics.filter(k=>H.inputs[k]&&(H.inputs[k].bypassed||H.inputs[k].muted)).map(k=>`${k}: ${srcName(H.inputs[k])} is ${offWord(H.inputs[k])}, so no picture arrives there.`);
     put("srcRef",set||(other?"set elsewhere":"not known"),
@@ -2838,7 +2880,7 @@ function wiringProblems(){
     if((st==="empty"||st==="nosock")&&theirs&&theirs!==mineSet)add("refsize",`${hn} has ref_image_size set to "${theirs}", but this node is set to "${mineSet}".`
       +(st==="nosock"?` It shows no ref_image_size socket to connect, so set ref_image_size to "${mineSet}" on ${hn} itself.`:" Connected, the H3 node uses this node's setting."),
       st==="empty"?fix("refsize","Connect ref_image_size",[L("ref_image_size","ref_image_size")]):null);
-    if(eff==="match"&&shapeNow()!=="custom"&&v("tier")==="draft"){const sq=snap32(Math.sqrt(wh[0]*wh[1]));
+    if(eff==="match"&&smallSize()){const sq=snap32(Math.sqrt(wh[0]*wh[1]));
       add("refsize_draft",`With "match", ComfyUI shrinks every reference picture to the clip's pixel count before the model sees it: about ${sq}×${sq} at this draft size, which leaves little of a face. `
         +(st==="mine"?`Choose "Keep up to 2048 px (max)" under Video size to keep the pictures large; that is slower.`:`Set ref_image_size to "max" on ${hn} to keep the pictures large; that is slower.`))}
     const pics=Object.keys(H.inputs).filter(k=>/^ref_image_\d+$/.test(k)).sort((a,b)=>a.slice(10)-b.slice(10)),dead=pics.filter(k=>H.inputs[k]&&(H.inputs[k].bypassed||H.inputs[k].muted)),
@@ -2894,7 +2936,7 @@ function getState(){const vals={};document.querySelectorAll("#panels select,#pan
 function migrate(s){const vals={...s.vals},NEW={spk:"who",line:"text",lang:"lang"};
   if("aspect" in s.vals&&!("shape" in s.vals)){const a=s.vals.aspect;vals.shape=typeof a==="string"&&has(OLD_ASPECT,a)?OLD_ASPECT[a]:"custom";
     if(typeof a==="string"&&has(OLD_ASPECT,a)&&vals.shape==="custom")vals.cw=vals.ch="1024"}
-  for(const k of["shape","tier","draft","refsize","look"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
+  for(const k of["shape","tier","draft","mp","refsize","look"])if(k in vals&&typeof vals[k]!=="string")delete vals[k];
   if("lookDice" in vals&&typeof vals.lookDice!=="boolean")delete vals.lookDice;  // h3_core: the switch is on unless it is false
   /* the task picks of a state saved before the task types were derived: kept, the switch off (a switch that is not true or false: as if missing) */
   if("task_auto" in vals&&typeof vals.task_auto!=="boolean")delete vals.task_auto;

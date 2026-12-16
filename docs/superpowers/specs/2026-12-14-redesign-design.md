@@ -20,7 +20,9 @@ body, lens or aperture: MiniMax's guides have no wording for them, so only H3's 
    act without a click.
 3. Saved characters live in ComfyUI's user data with Export and Import; the stand-alone page uses browser storage.
 4. Three speakers, plus background people as "extras".
-5. Draft size 0.3 MP by default, 0.4 MP as an option.
+5. Draft size 0.3 MP by default, 0.4 MP as an option. (Replaced on 2026-12-16, on the user's "go", by a Megapixels
+   row: Native, 0.3, 0.4 or a typed number, with ComfyUI's Resolution Selector maths. See the build plan, "After the
+   plan: the Megapixels row".)
 6. New options live in the editor node only. The classic dropdown node keeps its size and wording.
 7. Camera wording stays as it is today (no switch to other phrasing without asking).
 8. Speaker numbers (S1, S2, S3) follow who speaks first, as MiniMax's guide does, not the subject slot.

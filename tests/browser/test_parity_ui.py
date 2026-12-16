@@ -4,6 +4,7 @@ import difflib
 import importlib
 import json
 import os
+import random
 import re
 import sys
 
@@ -21,6 +22,9 @@ load_package()
 h3_ui = importlib.import_module(PKG + ".h3_ui")
 UI = h3_ui.H3PromptBuilderUI
 SHAPES = core.SHAPES
+# megapixels for every fourth setup, in turn: above the selector's range, the templates' 0.4, one with spaces and an exponent,
+# 0.98, one above the pixel budget, 0.3; the last always meets the custom shape, which ignores it
+MPS = ["20", "0.4", " 4e-1\n", "0.98", "1", "0.3", "2"]
 LINES = ["Over here", '"Wait for me"', "Look, a light!", "Hello there."]
 ODD = "It costs $& and $1, {line} or {lang}"  # nothing here may be read as a pattern
 AS_PIC = "(as in the picture)"
@@ -422,8 +426,10 @@ def setup_js(t):
         $('s2_ost').value={json.dumps(OST)}[({t}>>2)%4];$('s2_ost_on').value=SF[({t}>>1)%SF.length];
         $('s5_ost').value={json.dumps(OST)}[({t}>>3)%4]}}
       if({t}%9==4)$('s1_extra').value='A voice says "hello" to nobody';else if({t}%9==5)$('s1_extra').value='';
-      /* size: every shape in turn, native and both draft sizes; a custom size that snaps, and now and then the old square (above the budget) */
+      /* size: every shape in turn, native and both draft sizes of earlier versions; a custom size that snaps, and now and then the
+         old square (above the budget). On every fourth setup megapixels (MPS), and on some of those text that is not a number. */
       $('shape').value={json.dumps(SHAPES[t % len(SHAPES)])}; $('tier').value={t}%3==1?'draft':'native'; $('draft').value={t}%2?'0.4':'0.3';
+      if({t}%4==3){{$('tier').value='mp';$('mp').value=({t}>>2)%5==4?'abc':{json.dumps(MPS)}[({t}>>2)%{len(MPS)}]}}else $('mp').value='';
       $('refsize').value={t}%4==2?'max':'match';
       if({t}%14==13){{$('cw').value=1024;$('ch').value=1024}}else{{$('cw').value=1350;$('ch').value=770}}
       $('emb').value={json.dumps(['', 'film_grain'][t % 2])};
@@ -506,6 +512,43 @@ def test_socket_maths_match_the_node(page, base):
     assert fr.evaluate("[socketSide('640'),socketSide(null),socketSide(NaN),socketSide(Infinity)]") == [None] * 4
     assert [core.socket_side(x, "width", []) for x in (None, float("nan"), float("inf"))] == [None] * 3
     assert fr.evaluate("[MAX_SOCKET_FRAMES,MAX_RESOLUTION]") == [core.MAX_SOCKET_FRAMES, core.MAX_RESOLUTION]
+
+
+def test_megapixel_sizes_match_the_node(page, base):
+    """megapixelsOf, mpSize, sizeOf and roundEven in the editor are h3_core's megapixels_of, mp_size and size_of and Python's
+    round(): the same number for the same text, and the same size for it in every shape."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    rnd = random.Random(7)
+    texts = (["0.3", "0.4", "0.98", "1", "2", "16", "0.1", "0.10", "0.05", "0", "-3", "20", "16.01", "1e999", "-1e999", "Infinity", "-Infinity",
+              "+Infinity", "1e-999", " 0.4\n", "\t.4e0 ", "+0.4", "4e-1", ".4", "1.", "0.40", "", " ", "abc", "0,4", "0.4 MP", "0x1", "1_0", "nan",
+              "NaN", "inf", "\u0660.\u0664", "0.4.0", "--1", "1e", "e1", ".", "+", "\u00a00.4", "0.4\u00a0", "0.4\x0b", "0.4\x0c", "\uff19"]
+             + ["0.410400390625", "0.2308502197265625", "0.451416015625"]      # exactly half a step of 32
+             + [f"{k / 100:.2f}" for k in range(10, 1601)]                      # every number the selector's own box can hold
+             + [repr(rnd.uniform(0.05, 17)) for _ in range(3000)]               # long ones
+             + [repr((2 * k + 1) ** 2 / 4096) for k in range(5, 120)]           # exact halves in a square
+             + [repr((3 * (2 * k + 1) / 256) ** 2) for k in range(5, 120)])     # exact halves at 16:9
+    got = fr.evaluate("ts=>ts.map(megapixelsOf)", texts)
+    want = [core.megapixels_of(t) for t in texts]
+    assert got == want, [(t, a, b) for t, a, b in zip(texts, got, want) if a != b][:5]
+    assert want.count(None) >= 20 and 0.1 in want and 16.0 in want and len(texts) > 4800
+    plain = lambda wh: None if wh is None else list(wh)  # noqa: E731
+    shapes = core.SHAPES[:-1] + ["custom", "5:4", ""]
+    got = fr.evaluate("([ts,shapes])=>shapes.map(sh=>ts.map(t=>sizeOf(sh,'mp','0.3',t)))", [texts, shapes])
+    for sh, row in zip(shapes, got):
+        want = [plain(core.size_of(sh, "mp", "0.3", t)) for t in texts]
+        assert row == want, (sh, [(t, a, b) for t, a, b in zip(texts, row, want) if a != b][:5])
+    assert len({tuple(x) for x in got[0]}) > 150  # many different sizes, not one
+    # the rounding on its own: Python's round() for every half and its neighbours
+    xs = [k / 2 for k in range(800)] + [k + d for k in range(300) for d in (0.49999999999999994, 0.5000000000000001)] + [rnd.uniform(0, 600) for _ in range(2000)]
+    assert fr.evaluate("xs=>xs.map(roundEven)", xs) == [round(x) for x in xs]
+    assert [round(x) for x in (0.5, 1.5, 2.5, 20.5, 21.5)] == [0, 2, 2, 20, 22]  # an exact half goes to the even one
+    # megapixels that are not text, and the other tiers, as the node reads them
+    odd = [None, 0.4, 1, True, ["0.4"], {"mp": "0.4"}]
+    assert fr.evaluate("xs=>xs.map(megapixelsOf)", odd) == [core.megapixels_of(x) for x in odd] == [None] * 6
+    tiers = [("native", "0.3", "2"), ("draft", "0.4", "2"), ("draft", "0.3", "0.4"), ("mp", "0.4", "0.3"), ("MP", "0.3", "0.4"), ("", "", ""), ("mp", "0.3", "")]
+    got = fr.evaluate("([tiers,shapes])=>shapes.map(sh=>tiers.map(([t,d,m])=>sizeOf(sh,t,d,m)))", [tiers, shapes])
+    assert got == [[plain(core.size_of(sh, t, d, m)) for t, d, m in tiers] for sh in shapes]
+    assert fr.evaluate("[MP_MIN,MP_MAX,PIXEL_BUDGET]") == [core.MP_MIN, core.MP_MAX, core.PIXEL_BUDGET]
 
 
 def test_cast_functions_match_the_node(page, base):
@@ -793,6 +836,8 @@ def test_preview_equals_queued_prompt(page, base):
         seen["someone introduced before, quiet and not named"] += any("The shot shows " not in x for _, x in quiet)
         seen["a shot that says who it shows"] += any("The shot shows " in x for _, x in quiet)
         seen["a group sentence with no filler after it"] += any(" appear together" in x or " keep their appearance" in x for _, x in quiet)
+        is_mp = state["vals"]["tier"] == "mp" and state["vals"]["shape"] != "custom"
+        mp_x = core.megapixels_of(state["vals"]["mp"])
         for what, there in (("two or more lines in shot 1", shot1.count("<d>") >= 2), ("three lines in shot 1", shot1.count("<d>") == 3),
                             ("a line in shot 2", "[Shot 2]" in desc and "<d>" in desc.split("[Shot 2]")[1].split("[Shot 3]")[0]),
                             ("two speakers together", bool(re.search(r"\(S\d,S\d\) \w+( out)? together, <d>", desc))),
@@ -826,6 +871,10 @@ def test_preview_equals_queued_prompt(page, base):
                              and wh == list(core.SIZES[state["vals"]["shape"]][state["vals"]["draft"]])),
                             ("a native size other than 16:9", state["vals"]["tier"] == "native" and state["vals"]["shape"] not in ("custom", "16:9")
                              and wh == list(core.SIZES[state["vals"]["shape"]]["native"])),
+                            ("a megapixel size", is_mp and mp_x is not None and wh == list(core.size_of(state["vals"]["shape"], "mp", None, state["vals"]["mp"]))),
+                            ("megapixels that are not a number", is_mp and mp_x is None and wh == list(core.SIZES[state["vals"]["shape"]]["native"])),
+                            ("megapixels above the pixel budget", is_mp and mp_x is not None and wh[0] * wh[1] > core.PIXEL_BUDGET
+                             and any("is above H3's pixel budget" in w for w in warns)),
                             ("a custom size that snaps", any(w.startswith("Custom size 1350×770 snapped") for w in warns)),
                             ("a size above the pixel budget", any("is above H3's pixel budget" in w for w in warns)),
                             ("reference pictures at max", state["vals"]["refsize"] == "max")):
