@@ -3526,8 +3526,6 @@ function start(state){
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
 function stateForSave(){const s=getState();
-  // Avoid adding default-only direction fields to existing workflows.
-  for(const [id,x] of Object.entries(s.vals))if(!x&&/^s[0-9]+_(fixed|subj[0-9]+_(pins|expression|gaze|orientation|posture|movement|gesture|intensity))$/.test(id))delete s.vals[id];
   return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)&&!protectedField(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
