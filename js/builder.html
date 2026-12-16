@@ -345,6 +345,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .os:hover .cp,.os .cp:focus-visible{opacity:1}
 @media (hover:none){.os .cp{opacity:1}}
 .ot,.plain{font:12.5px/1.72 var(--mono);white-space:pre-wrap;word-break:break-word;margin:0}
+#editBox{display:block;width:100%;height:100%;min-height:300px;box-sizing:border-box;resize:vertical;border:0;background:transparent;color:inherit;padding:12px 14px;font:12.5px/1.72 var(--mono)}
 .plain{padding:12px 14px}
 .ot .l{color:var(--lab);font-weight:600}
 .ot .s{font-weight:700;background:var(--soft2);border-radius:5px;padding:0 4px}
@@ -378,8 +379,9 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
       <h3>Prompt</h3><span class="pill" id="modePill"></span>
       <span class="sp"></span>
       <div class="seg sm" id="viewSeg"></div>
-
+      <button type="button" class="mini" id="editBtn" title="Edit the whole prompt by hand. The node then sends your text as it is.">Edit by hand</button>
     </div>
+    <div class="note" id="editNote" hidden><span>Edited by hand: the node sends this text as it is. Settings you change don't reach it until you go back to the generated prompt.</span> <button type="button" class="mini" id="editOff">Back to generated</button></div>
     <div class="ob" id="ob"></div>
     <div class="meter" id="meter" hidden><i id="mfill"></i></div>
     <div class="wc"><span id="words"></span><span><span id="lockInfo"></span><span id="comboInfo"></span></span></div>
@@ -1357,12 +1359,18 @@ m_ref2va:'<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx
 /* ---------- small helpers ---------- */
 const $=id=>document.getElementById(id);
 const EMBED=new URLSearchParams(location.search).has("embedded");  // opened by the ComfyUI node's Edit button
-let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false,OLD2=false;  // OLD2: saved with wording 2 (paintOld)
+let stale=new Map(),EMB_LIST=[],LOADED="",FRESH={},OLD=false,OLD2=false,OLD3=false;  // OLD2, OLD3: saved with wording 2, 3 (paintOld)
+/* The prompt edited by hand: null, or {text: what the node sends instead of the generated prompt, base: the generated prompt it
+   started from, to tell when the settings have moved on}. Saved as state.edit; h3_ui.edited_text reads it the same way. */
+let EDIT=null;
+const editOf=x=>x&&typeof x==="object"&&typeof x.text==="string"&&x.text.trim()?{text:x.text,base:typeof x.base==="string"?x.base:""}:null;
+const outText=()=>EDIT?EDIT.text:last.plain;  // what the node sends
 let WIRED={length:false,seconds:false,width:false,height:false};  // which of the node's sockets are connected (embedded only)
-/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = the redesign's, 3 = this editor's
-   (the body first: look2). A number, or text that is one as both languages read it (WORDING_RE): 3 from 3 up, 2 from 2 up, else 1. */
-const WORDING=3,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
-  wordingOf=w=>{const n=typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN;return n>=3?3:n>=2?2:1};
+/* Wording version of a saved state, as h3_core.wording_of: 1 = the text before the redesign, 2 = the redesign's, 3 = the body first
+   (look2), 4 = this editor's (a reference leads: refLeads). A number, or text that is one as both languages read it (WORDING_RE):
+   4 from 4 up, 3 from 3 up, 2 from 2 up, else 1. */
+const WORDING=4,WORDING_RE=/^[ \t\n\r]*[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[ \t\n\r]*$/,
+  wordingOf=w=>{const n=typeof w==="number"?w:typeof w==="string"&&WORDING_RE.test(w)?+w:NaN;return n>=4?4:n>=3?3:n>=2?2:1};
 /* In stand-alone mode a padlock keeps a field fixed. In embedded mode the same toggle is a dice: the field varies on each run. */
 const fixedField=id=>EMBED?!locks.has(id):locks.has(id);
 const ui={mode:"t2va",len:124,lenMode:"preset",shots:1,tab:"clip",shotTab:1,view:"fmt",dtab:"batch",person:1};
@@ -2226,16 +2234,30 @@ const explain=(marker,label,src)=>({fully_preserved:`${label} keeps the look def
      the woman in <Picture 1>, in a long red wool coat, with short black hair
      the woman on the left of <Picture 1>  /  the red fox across the panels of <Picture 2>  /  a woman, on the left of the frame
      a man in a formal black suit, taking selected attributes from <Picture 1>  /  a man, loosely based on <Video 1> */
+/* A reference leads (h3_core REF_LEAD, HELD, FOLLOW_REF, ref_leads, held_back, held_note): someone whose source is a picture or a
+   video kept fully or partly takes their look from it, so no words about their body or look compete with it */
+const REF_LEAD=["fully_preserved","partially_preserved"],FOLLOW_REF=" Where the words and {src} differ, follow {src}.",
+  HELD=[["age","age"],["build","build"],["proportions","proportions"],["appearance","look"],["hair","hair"],["marks","marks"],["palette","colours"],["attire","wardrobe"]];
+const refLeads=j=>{const s=v(`subj${j}_source`);return typeof s==="string"&&(s.startsWith("Picture")||s.startsWith("Video"))&&REF_LEAD.includes(retentionOf(j))};
+/* the names of the look fields of subject j that their reference holds back; a partly kept look still writes the wardrobe, as a change */
+function heldBack(j){if(!refLeads(j))return[];const part=retentionOf(j)==="partially_preserved";
+  return HELD.filter(([a])=>!(part&&a==="attire")&&(["appearance","attire"].includes(a)?strip(v(`subj${j}_${a}`)):castVal(j,a))).map(x=>x[1])}
+function heldNote(j){const held=heldBack(j);if(!held.length)return"";
+  return`Subject ${j} takes their look from <${v(`subj${j}_source`)}>, so their ${listing(held)} ${held.length===1?"is":"are"} not written. `+
+    "For the words to lead, set their retention to attribute_transfer or weak_reference."+(v("refsize")==="max"?"":" For the closest likeness, set Reference size to Max.")}
 function refDefinition(j,sheet=false){const src=v(`subj${j}_source`),pos=detailOf(j,"position");
   if(typeof src!=="string"||!(src.startsWith("Picture")||src.startsWith("Video")))return look2(j)+(pos?`, ${pos} of the frame`:"");
   const loose=REF_LOOSE[retentionOf(j)];
   if(loose)return look2(j)+(pos?`, ${pos} of the frame`:"")+", "+subst(loose,{src:`<${src}>`});
   const where=sheet?`across the panels of <${src}>`:pos?`${pos} of <${src}>`:`in <${src}>`,[hair,marks,palette]=["hair","marks","palette"].map(a=>castVal(j,a));
+  if(refLeads(j)){const at=retentionOf(j)==="partially_preserved"?strip(v(`subj${j}_attire`)):"";  // who they are in it; a partly kept look may change clothes
+    return`the ${strip(v(`subj${j}_identity`))} ${where}`+(at?", now "+at:"")}
   return`the ${core2(j)} ${where}`+[strip(v(`subj${j}_attire`)),hair?"with "+hair:"",marks?"with "+marks:"",palette?"dressed in "+palette:""].filter(Boolean).map(x=>", "+x).join("")}
 /* -> [who <Subject N> is, as said where they first appear in the shots; what follows it there: their place in the frame, then what is
    of the moment].  the woman in a long red wool coat; [on the left of the frame, smiling faintly] */
 /* Someone with a body set: the heavyset woman with a barrel chest and thin legs, in a long red wool coat, the clothes fitted to that build */
 function refFirst(j){const attire=strip(v(`subj${j}_attire`)),pos=detailOf(j,"position"),more=(pos?[`${pos} of the frame`]:[]).concat(live2(j));
+  if(refLeads(j))return["",live2(j)];  // a reference leads: the definition says who they are; here, only what is of the moment
   if(hasBody(j)){const p=castVal(j,"proportions");return[`the ${core2(j)}`+(p?" with "+p:"")+(attire?(p?", ":" ")+attire+", "+FITTED:""),more]}
   return[`the ${core2(j)}`+(attire?" "+attire:""),more]}
 /* the note of a subject's retention line: the shots they are in; for someone who is in none, the shots they speak in */
@@ -3180,7 +3202,7 @@ function compose(frames=real().frames){
   /* own: this opens the subject's own sentence (not someone's action toward them) */
   const nameOf=(j,own=true)=>{
       if(ref&&own&&!intro.has(j)){intro.add(j);const[who,more]=refFirst(j);  // the label is described where it first appears (guide 5.3)
-        return[[mark(`<Subject ${lab[j]}>`,j),mark(who,j),...more].join(", "),true]}
+        return[[mark(`<Subject ${lab[j]}>`,j),who?mark(who,j):"",...more].filter(Boolean).join(", "),!!who||more.length>0]}
       const[t,c]=nameOf0(j,own);return[mark(t,j),c]},nameOf0=(j,own)=>{if(ref)return[`<Subject ${lab[j]}>`,false];  // (Full reference: nameOf itself, for the colours of the two parts)
     if(intro.has(j)){if(own&&fresh.has(j)){fresh.delete(j);const ex=live2(j);return[short(j)+ex.map(x=>", "+x).join(""),ex.length>0]}return[short(j),false]}
     intro.add(j);
@@ -3191,6 +3213,7 @@ function compose(frames=real().frames){
   /* someone whose body is described in words, not taken from an input picture or a reference source (h3_core worded()) */
   const worded=j=>{const s=v(`subj${j}_source`);return!picOf(j)&&!(ref&&typeof s==="string"&&(s.startsWith("Picture")||s.startsWith("Video")))};
   for(const j of slots){const m=worded(j)?lookNote(j):"";if(m)W.push(["subjects",m])}  // a pile of look details on top of a body set in words
+  if(ref)for(const j of slots){const m=heldNote(j);if(m)W.push(["subjects",m])}  // look fields that a reference holds back
   if(!ref)for(const m of sameNameNotes(slots))W.push(["subjects",m]);  // the short names carry any detail that tells two apart, not only a position
   for(let a=0;a<(ref?slots.length:0);a++)for(const b of slots.slice(a+1)){const A=slots[a],id=strip(v(`subj${A}_identity`)),pa=posOf(A),pb=posOf(b);
     if(id!==strip(v(`subj${b}_identity`))||(pa&&pb&&pa!==pb))continue;let where="";
@@ -3277,7 +3300,7 @@ function compose(frames=real().frames){
       defs.push(`${l} is ${refDefinition(j,isPic&&role(num).startsWith("reference sheet"))}.`);
       if(isPic||isVid){const mk=retentionOf(j),was=v(`subj${j}_retention`);  // someone described in words keeps nothing from a reference: no line
         if(was!==mk)W.push(["refs",`${l} has the retention marker "${was}", which isn't one of the guide's four, so fully_preserved is used.`]);
-        ret.push(`${l} (${shotsNote(here,spoke)}): ${mk} - ${explain(mk,l,"<"+src+">")}`);
+        ret.push(`${l} (${shotsNote(here,spoke)}): ${mk} - ${explain(mk,l,"<"+src+">")}`+(refLeads(j)?subst(FOLLOW_REF,{src:`<${src}>`}):""));
         if(isPic?role(num)==="(unused)":!inUse(`video${num}_role`))W.push(["refs",`${l} comes from <${src}>, but that ${isPic?"picture":"video"}'s role is still "unused".`])}
       if(!here.length&&!spoke.length)W.push(["subjects",`${l} is defined but isn't in any shot. Tick them into a shot.`])}
     for(const p of range(NP))if(role(p)==="style reference"){const l=`<Subject ${slots.length+styles.length+1}>`;styles.push(l);
@@ -3341,7 +3364,10 @@ function hl(t,k,marks=[]){const by=new Map(),lab={};
   if(/description/.test(k))s=s.replace(/ (<span class="s">\[Shot)/g,"\n\n$1");
   return s.replace(/\uE000([0-9]+)\uE001/g,(m,j)=>`<span class="p p${pcOf(+j)}" title="Subject ${+j}">`).replace(/\uE002/g,"</span>")}
 function paintOutput(r){
-  const ob=$("ob");
+  const ob=$("ob");$("editNote").hidden=!EDIT;$("editBtn").hidden=!!EDIT;
+  if(EDIT){let ta=$("editBox");if(!ta){ta=h("textarea",{id:"editBox","aria-label":"Prompt, edited by hand",spellcheck:"false"});
+      ta.oninput=()=>{if(ta.value.trim())EDIT.text=ta.value;snapshot()};ob.replaceChildren(ta)}
+    if(document.activeElement!==ta&&ta.value!==EDIT.text)ta.value=EDIT.text;return}
   if(ui.view==="plain")ob.replaceChildren(h("pre",{class:"plain"},r.plain));
   else {
     const targets={"alignment line":"clip",integrated_multimodal_description:"shots",detailed_description:"shots",
@@ -3396,7 +3422,9 @@ function render(){
   for(const id of["cntCard","vidCard","audCard","taskCard"])$(id).hidden=!ref;
   $("refNote").textContent=ref?"Roles decide how each picture is cited: reference sheets keep their own <Picture N>, style pictures become subjects, and frame anchors are tied to shots.":u.length?`In ${mode}, ${u.map(p=>`<Picture ${p}> (${fr[p]})`).join(" and ")} ${u.length>1?"are":"is"} cited in the alignment line automatically; use MiniMax H3 Image to Video. To say someone is already in a picture, set their source on the Cast & stage tab.`:"Text only uses no pictures. Switch mode at the top to use references.";
   for(const i of range(maxShots()))$(`f_s${i}_anchor`).classList.toggle("dim",!ref);
-  const r=composePlaced();last=r;paintOutput(r);
+  const r=composePlaced();last=r;
+  if(EDIT&&EDIT.base!==r.plain)r.W.unshift(["shots","The settings have changed since you edited the prompt by hand. The node still sends your edited text; Back to generated drops it."]);
+  paintOutput(r);
   $("taskPick").hidden=!!v("task_auto");$("taskWhy").hidden=!v("task_auto");$("taskWhy").textContent=r.ref?r.tasks.map(([t,why])=>`${t}: ${why}`).join("\n"):"";
   paintCast(r);paintStage(r);paintExtras();paintDice();paintShotPresets();
   /* A picture's card names who the prompt ties to it: the subjects with that picture who are in a shot that is written. "People"
@@ -3584,7 +3612,7 @@ function paintWire(){
   $("wireProbs").replaceChildren(...P.map(p=>h("div",{class:"wprob"+(p.level==="info"?" info":""),data:{id:p.id}},h("span",{},p.text),
     p.fix?h("button",{type:"button",class:"chip",id:"wfix_"+p.fix.id,disabled:!!FIX_WAIT,onclick:()=>askFix(p.fix)},p.fix.label):null)));
 }
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(Object.keys(SAMPLE).length?{sample:{...SAMPLE}}:{}),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{})}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(Object.keys(SAMPLE).length?{sample:{...SAMPLE}}:{}),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{}),...(EDIT?{edit:{...EDIT}}:{})}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
@@ -3620,7 +3648,7 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
   return!list||list.includes(x)}
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
-function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;if(!same)castOpen=new Set();
+function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;EDIT=editOf(s.edit);if(!same)castOpen=new Set();
   SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>(typeof x==="string"&&(GOV.test(id)||id==="snd_ambient")||id==="nomus"&&typeof x==="boolean")&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT")x=aliasOf(k,x);  // a reworded option: its current words
@@ -3690,7 +3718,7 @@ function shuffleCore(scope){
 /* Shuffle draws from the lists that are here now, and fetches the rest of what it could draw from for the next time. (A field
    marked to vary has its whole list already: toggleLock fetched it.) */
 function shuffle(scope){needCats(shufCats(scope));shuffleCore(scope);render();const o=$("outCard");o.classList.remove("flash");void o.offsetWidth;o.classList.add("flash");if(!scope)toast(EMBED?(locks.size?`Previewed a run \u00b7 ${varyCount([...locks])} vary`:"Nothing varies yet: click a field's dice to mark it"):locks.size?`Shuffled \u00b7 ${locks.size} locked`:"Shuffled","dice")}
-function copyAll(){copyText(last.plain,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==last.plain){hs.unshift({t:Date.now(),mode:ui.mode,plain:last.plain,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
+function copyAll(){const t=outText();copyText(t,"Prompt copied");const hs=store.get(HK,[]);if(!hs.length||hs[0].plain!==t){hs.unshift({t:Date.now(),mode:ui.mode,plain:t,state:getState()});store.set(HK,hs.slice(0,40))}if($("drawer").classList.contains("on")&&ui.dtab==="history")paintDrawer()}
 const badW=(x,path)=>{if(!x||typeof x!=="object"||Array.isArray(x))return null;for(const[k,w]of Object.entries(x)){if(typeof w==="number"&&w<0)return path+k;const r=badW(w,path+k+" > ");if(r)return r}return null};
 function onCfg(){if(EMBED){$("cfg").value=JSON.stringify(BASE,null,2);return}  // read-only inside ComfyUI: the box always shows the node's file
   try{const c=JSON.parse($("cfg").value);const bw=badW(c,"");if(bw)throw new Error(`Weight for "${bw}" must be 0 or more.`);for(const k of["max_shots","headers","fields","subjects","soundscape","music","dialogue_format"])if(!(k in c))throw new Error(`Missing "${k}".`);if(!c.subjects.max_subjects)throw new Error('Missing "subjects.max_subjects".');const s=getState();BASE=c;cfg=mergedCfg();build();FRESH=getState().vals;setState(s,true);$("err").textContent="";toast("Dropdowns rebuilt")}catch(e){$("err").textContent="Not applied: "+e.message}}
@@ -3803,7 +3831,9 @@ document.addEventListener("keydown",e=>{
   else if(/^[1-5]$/.test(k))setMode(MODES[+k-1][0]);else if(k==="[")setTab(TABS[(ti+TABS.length-1)%TABS.length][0]);else if(k==="]")setTab(TABS[(ti+1)%TABS.length][0]);else return;
   e.preventDefault()});
 applyTheme();
-$("copy").onclick=$("mCopy").onclick=copyAll;$("shuf").onclick=$("mShuf").onclick=()=>shuffle();
+$("copy").onclick=$("mCopy").onclick=copyAll;
+$("editBtn").onclick=()=>{EDIT={text:last.plain,base:last.plain};render();snapshot();$("editBox").focus()};
+$("editOff").onclick=()=>{EDIT=null;render();snapshot()};$("shuf").onclick=$("mShuf").onclick=()=>shuffle();
 $("mOut").onclick=()=>togglePreview(!document.querySelector(".app").classList.contains("preview"));
 $("undo").onclick=undo;$("redo").onclick=redo;$("reset").onclick=()=>{setState(INIT,true);snapshot();toast(`Reset \u00b7 ${MAC?"\u2318":"Ctrl"}+Z to undo`,"reset")};
 $("bBatch").onclick=()=>openDrawer("batch");$("bPresets").onclick=()=>openDrawer("presets");$("bHist").onclick=()=>openDrawer("history");$("bKeys").onclick=()=>openDrawer("keys");
@@ -3817,13 +3847,13 @@ function cleanState(st){
   if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
   if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
   return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),maxShots())},
-    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held,sample:st.sample};
+    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held,sample:st.sample,edit:st.edit};
 }
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
-  OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;OLD2=EMBED&&!!cs&&wordingOf(state.wording)===2;paintOld();
-  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample})}
+  OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;OLD2=EMBED&&!!cs&&wordingOf(state.wording)===2;OLD3=EMBED&&!!cs&&wordingOf(state.wording)===3;paintOld();
+  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample,edit:cs.edit})}
   else startIntro();
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());paintPacks();
 }
@@ -3831,7 +3861,7 @@ function start(state){
    ComfyUI serves this page itself, so the window that opened it has this page's origin: messages are sent to that origin only
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
-function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
+function stateForSave(){const s=getState();return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */
@@ -3839,9 +3869,13 @@ const OLD_TEXT="Saved with the earlier wording. Save to node switches this node 
 /* A node saved with wording 2 runs with it until Save. Its text differs from this preview only for a person with a build set,
    so only then does the note say so. */
 const OLD2_TEXT="Saved before builds were written first. The node keeps its earlier text for people with a build until Save; Save switches it to the text shown here.";
-function paintOld(){const e=$("oldNote"),two=!OLD&&OLD2&&castSlots().some(j=>strip(v(`subj${j}_identity`))&&hasBody(j));e.hidden=!OLD&&!two;if(e.hidden)return;
+/* A node saved with wording 2 or 3 runs with it until Save. In Full reference its text differs for someone whose look a reference leads. */
+const OLD3_TEXT="Saved before references led the words. The node keeps its earlier text for people taken from a picture or video until Save; Save switches it to the text shown here.";
+function paintOld(){const e=$("oldNote"),live=j=>strip(v(`subj${j}_identity`)),
+    two=!OLD&&OLD2&&castSlots().some(j=>live(j)&&hasBody(j)),three=!OLD&&!two&&(OLD2||OLD3)&&ui.mode==="ref2va"&&castSlots().some(j=>live(j)&&refLeads(j));
+  e.hidden=!OLD&&!two&&!three;if(e.hidden)return;
   if(e.firstElementChild.tagName==="SPAN")e.prepend(svg("info"));
-  if(two){e.querySelector("span").textContent=OLD2_TEXT;return}
+  if(two||three){e.querySelector("span").textContent=two?OLD2_TEXT:OLD3_TEXT;return}
   const R=real(),w=R.on("length")?"length":R.on("seconds")?"seconds":"",n=ui.shots;let more="";
   if(w&&n>1){const ps=range(n).slice(1).map(i=>cutpOf(v(`s${i}_cutp`),i,n)),a=cutTenths(ui.len,ps),b=cutTenths(R.frames,ps),
       head=` The ${w} input is wired: this node's cut times were set in seconds for its own ${ui.len} frames. After Save they are shares of the clip, so `;
@@ -3852,8 +3886,8 @@ function paintOld(){const e=$("oldNote"),two=!OLD&&OLD2&&castSlots().some(j=>str
 function saveToNode(){
   const R=real(),st=stateForSave(),dur=((R.known?R.frames:ui.len)/24).toFixed(2),k=range(cfg.subjects.max_subjects).filter(j=>v(`subj${j}_identity`)).length;
   st.summary=`${ui.mode} \u00b7 ${dur}s \u00b7 ${ui.shots} shot(s) \u00b7 ${k} subject(s)`+(st.vary.length?` \u00b7 ${varyCount(st.vary)} vary`:"");
-  st.preview=last.plain.slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
-  LOADED=JSON.stringify(stateForSave());OLD=OLD2=false;paintOld();$("saveErr").hidden=true;toHost({type:"h3pb:save",state:st});
+  st.preview=outText().slice(0,240);st.warnings=last.W.filter(w=>w[2]!=="fix").length;
+  LOADED=JSON.stringify(stateForSave());OLD=OLD2=OLD3=false;paintOld();$("saveErr").hidden=true;toHost({type:"h3pb:save",state:st});
 }
 function requestClose(){if(JSON.stringify(stateForSave())!==LOADED&&!confirm("Discard your changes?"))return;toHost({type:"h3pb:cancel"})}
 /* ComfyUI answered a Save with "this node is gone" (an undo there while this editor was open can do that). Nothing was written;

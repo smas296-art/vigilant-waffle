@@ -11,6 +11,15 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
   the prompt under its section names, and an **Edit prompt** button that opens the editor over the app (where it says
   **Save**). `examples/ref2va_builder.app.json` is the example workflow saved as an app, with the inputs Prompt, Picture 1
   and Seed. See "In an app (App Mode)" in the README.
+- Wording 4: a reference leads the words. In Full reference, someone whose source is a picture or a video kept as
+  fully_preserved is written only as who they are in it ("<Subject 1> is the woman in <Picture 1>."); their age, build,
+  proportions, look, hair, marks, colours and wardrobe are held back, and a shot adds only their expression, mood and what
+  they hold. partially_preserved does the same but writes a wardrobe that is set as a change ("now in a long red wool
+  coat"). Their retention line ends "Where the words and <Picture 1> differ, follow <Picture 1>." A note lists what is held
+  back and suggests Reference size Max. attribute_transfer and weak_reference keep the words. Nodes saved with wording 2
+  or 3 keep their text until they are saved again (the editor says so when it matters).
+- **Edit by hand** on the Prompt panel: edit the whole final prompt; the node sends that text as it is (saved as
+  `state.edit`). A note says when the settings have changed since; **Back to generated** drops the edit.
 - The **general** option pack: 832 everyday options across every list (places, times, weather, light, framings, camera,
   styles, people, clothes, actions, sounds, music, voices, the cast's details), on for every new builder node.
 - `"default": false` in a pack's `pack.json` keeps it off for new nodes.
