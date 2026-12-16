@@ -1603,6 +1603,179 @@ def test_empty_and_unreadable_cards_say_what_to_do(page, base):
     assert "builder_state isn't valid JSON" in text and "press Save" in text, text
 
 
+# ---------- the editor's window ----------
+ON = "document.getElementById('h3pb-overlay')?.classList.contains('h3pb-on')===true"
+# the settings the editor asks ComfyUI for are kept back until __release(): window.__asked says that it has asked
+HOLD = """(()=>{const f=__api.fetchApi.bind(__api); window.__asked=false; window.__hold=new Promise(r=>window.__release=r);
+  __api.fetchApi=async(route,o)=>{if(route==='/h3pb/config'){window.__asked=true;await window.__hold}return f(route,o)}})()"""
+# the window has stopped moving (its waiting mark pulses for as long as it is shown, and is not asked)
+STILL = "Promise.all(['#h3pb-overlay','#h3pb-overlay .h3pb-win'].flatMap(s=>document.querySelector(s).getAnimations()).map(a=>a.finished)).then(()=>1)"
+EDIT = "n.widgets.find(x=>x.type==='button').callback()"
+
+
+def test_editor_opens_in_comfyuis_theme(page, base):
+    """ComfyUI's page is light or dark. The editor, left on its "auto" theme, follows the page and not the system."""
+    for bg, want, system in (("rgb(23, 23, 24)", "dark", "light"), ("#ffffff", "light", "dark"), ("#202020", "dark", "light"), ("rgb(233, 233, 233)", "light", "dark")):
+        page.emulate_media(color_scheme=system)
+        card_node(page, base)
+        page.evaluate("bg=>{document.body.style.background=bg}", bg)
+        fr = open_editor(page)
+        assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") == want, bg
+        assert fr.evaluate("document.documentElement.dataset.theme") == want, bg
+        assert fr.evaluate("theme") == "auto", bg  # the editor's own setting is not touched
+        dark = fr.evaluate("(()=>{const [r,g,b]=getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).map(Number);return r+g+b<384})()")
+        assert dark is (want == "dark"), bg
+        close_editor(page, fr)
+    # a page that does not say (no background of its own) leaves the editor to the system's setting, as before
+    card_node(page, base)
+    fr = open_editor(page)
+    assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") is None
+    assert fr.evaluate("document.documentElement.dataset.theme") == "auto"
+    # light or dark chosen in the editor itself wins over ComfyUI's
+    fr.click("#themeBtn")
+    assert fr.evaluate("theme") == "light"
+    close_editor(page, fr)
+    page.evaluate("document.body.style.background='rgb(23, 23, 24)'")
+    fr = open_editor(page)
+    assert fr.evaluate("document.documentElement.dataset.theme") == "light"
+    assert page.evaluate("document.getElementById('h3pb-overlay').dataset.theme") == "light"  # the window waits in that colour too
+
+
+def test_editor_window_shows_when_the_editor_is_ready(page, base):
+    """No flash of an empty or a half-set page: the window shows a waiting mark until the editor has the node's settings."""
+    card_node(page, base)
+    page.evaluate(HOLD)
+    page.evaluate(EDIT)
+    page.wait_for_function("window.__asked")  # the editor has loaded and asked for its settings
+    page.wait_for_timeout(300)
+    got = page.evaluate("""(()=>{const o=document.getElementById('h3pb-overlay'), f=o.querySelector('iframe'), w=o.querySelector('.h3pb-wait');
+      return {on:o.classList.contains('h3pb-on'), frame:getComputedStyle(f).opacity, wait:!!w&&w.getClientRects().length>0&&getComputedStyle(w).visibility,
+              role:o.getAttribute('role'), modal:o.getAttribute('aria-modal')}})()""")
+    assert got == {"on": False, "frame": "0", "wait": "visible", "role": "dialog", "modal": "true"}, got
+    page.evaluate("__release()")
+    page.wait_for_function(ON)
+    page.wait_for_function("getComputedStyle(document.querySelector('#h3pb-overlay iframe')).opacity==='1'")
+    assert page.evaluate("(()=>{const w=document.querySelector('#h3pb-overlay .h3pb-wait');return !w||getComputedStyle(w).visibility==='hidden'||w.getClientRects().length===0})()")
+    fr = builder_frame(page)
+    assert fr.evaluate("document.hasFocus()")  # and the keyboard is in the editor
+    close_editor(page, fr)
+
+
+def test_editor_window_can_always_be_closed(page, base):
+    """An editor page that never answers (not found, or cut off) must not shut ComfyUI behind its window."""
+    card_node(page, base)
+    page.route("**/builder.html*", lambda r: r.fulfill(status=404, content_type="text/plain", body="404: Not Found"))
+    page.evaluate(EDIT)
+    page.wait_for_selector("#h3pb-overlay iframe", state="attached")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # a click beside the window does the same
+    page.evaluate(EDIT)
+    page.wait_for_selector("#h3pb-overlay iframe", state="attached")
+    page.mouse.click(4, 4)
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # left alone, the window shows what did arrive: not a waiting mark for ever
+    page.evaluate(EDIT)
+    page.wait_for_function(ON, timeout=5000)
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    # before the editor has the settings there is nothing to lose: Escape closes without a question
+    page.unroute("**/builder.html*")
+    asked = []
+    page.on("dialog", lambda d: asked.append(d.message))
+    page.evaluate(HOLD)
+    page.evaluate(EDIT)
+    page.wait_for_function("window.__asked")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    page.evaluate("__release()")
+    page.wait_for_timeout(200)
+    assert asked == [] and page.evaluate("!document.getElementById('h3pb-overlay')")
+
+
+def test_editor_window_fades_out_and_opens_again_at_once(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    page.wait_for_function(ON)
+    page.evaluate("""(()=>{window.__seen=[];new MutationObserver(()=>{const o=document.getElementById('h3pb-overlay');__seen.push(o?o.className:'gone')})
+      .observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class']})})()""")
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    seen = page.evaluate("__seen")
+    assert any("h3pb-out" in s for s in seen) and seen[-1] == "gone", seen
+    # opened again while the last window is still on its way out: one window, the new one
+    fr = open_editor(page)
+    page.evaluate("""new MutationObserver((_,mo)=>{const o=document.getElementById('h3pb-overlay');
+      if(o&&o.classList.contains('h3pb-out')){mo.disconnect();window.__old=o;n.widgets.find(x=>x.type==='button').callback()}})
+      .observe(document.body,{subtree:true,attributes:true,attributeFilter:['class']})""")
+    fr.click("#bCancel")
+    page.wait_for_function("window.__old&&!__old.isConnected")
+    assert page.evaluate("document.querySelectorAll('#h3pb-overlay').length") == 1
+    assert page.evaluate("!document.getElementById('h3pb-overlay').classList.contains('h3pb-out')")
+    fr = builder_frame(page)
+    fr.evaluate("document.getElementById('s1_weather').value='in heavy rain';render()")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert json.loads(page.evaluate("n.widget('builder_state').value"))["vals"]["s1_weather"] == "in heavy rain"
+    # someone who asked for less motion gets none: the window is gone at once
+    page.emulate_media(reduced_motion="reduce")
+    fr = open_editor(page)
+    page.evaluate("__seen.length=0")
+    fr.click("#bCancel")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert not any("h3pb-out" in s for s in page.evaluate("__seen")), page.evaluate("__seen")
+
+
+def test_focus_goes_back_to_where_the_editor_was_opened(page, base):
+    card_node(page, base)
+    into_app(page)
+    page.locator(".h3pb-face button").focus()
+    page.keyboard.press("Enter")
+    close_editor(page, builder_frame(page))
+    assert page.evaluate("document.activeElement===card.querySelector('button')")
+    # a Save draws the card anew: the focus is on its new button
+    page.keyboard.press("Enter")
+    fr = builder_frame(page)
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert page.evaluate("document.activeElement===card.querySelector('button')")
+    # opened from ComfyUI's canvas, where nothing on the page had the focus, nothing is given it
+    page.evaluate("document.activeElement.blur()")
+    close_editor(page, open_editor(page))
+    assert page.evaluate("document.activeElement===document.body")
+
+
+def test_editor_fills_a_phone_screen(page, base):
+    card_node(page, base)
+    fr = open_editor(page)
+    box = page.evaluate("(()=>{const r=document.querySelector('#h3pb-overlay iframe').getBoundingClientRect();return [r.width,r.height,innerWidth,innerHeight]})()")
+    assert box[0] < box[2] and box[1] < box[3], box  # a window on a desk
+    close_editor(page, fr)
+    page.set_viewport_size({"width": 390, "height": 844})
+    fr = open_editor(page)
+    page.evaluate(STILL)
+    box = page.evaluate("(()=>{const r=document.querySelector('#h3pb-overlay iframe').getBoundingClientRect();return [r.width,r.height]})()")
+    assert box == [390, 844], box
+    assert fr.is_visible("#bSave")
+
+
+def test_editor_opened_from_an_app_speaks_of_the_app(page, base):
+    """Whoever runs an app may never have seen a node: there the editor says Save, and names the app."""
+    card_node(page, base)
+    fr = open_editor(page)
+    assert fr.inner_text("#bSave").strip() == "Save to node" and fr.inner_text(".hdr .sub") == "MiniMax H3 · ComfyUI node"
+    close_editor(page, fr)
+    into_app(page)
+    page.click(".h3pb-face button")
+    fr = builder_frame(page)
+    assert fr.inner_text("#bSave").strip() == "Save" and fr.inner_text(".hdr .sub") == "MiniMax H3 · ComfyUI app"
+    assert "node" not in fr.get_attribute("#bSave", "title").lower()
+    fr.evaluate("document.getElementById('s1_weather').value='in heavy rain';render()")
+    fr.click("#bSave")
+    page.wait_for_function("!document.getElementById('h3pb-overlay')")
+    assert json.loads(page.evaluate("n.widget('builder_state').value"))["vals"]["s1_weather"] == "in heavy rain"
+
+
 if __name__ == "__main__":
     n, errors = 0, []
     root = site()

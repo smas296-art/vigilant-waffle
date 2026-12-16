@@ -71,9 +71,29 @@ function addStyle() {
   background:linear-gradient(to bottom,transparent,var(--h3-bg))}
 .h3pb-face[data-ctx=app] .h3pb-foot{display:flex}
 @media (max-width:767px),(pointer:coarse){.h3pb-btn{height:40px;font-size:14px}}
-#${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.55);
-  backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
-#${OVERLAY_ID} iframe{width:96vw;height:94vh;border:0;border-radius:14px;background:#f5f4f0;box-shadow:0 30px 80px rgba(0,0,0,.6)}`;
+#${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(6,7,10,.6);
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:h3pb-in .16s ease-out both}
+#${OVERLAY_ID} .h3pb-win{position:relative;width:min(96vw,1760px);height:94vh;border-radius:14px;overflow:hidden;background:#f3f5fa;
+  box-shadow:0 30px 80px rgba(0,0,0,.55);animation:h3pb-rise .22s cubic-bezier(.2,.8,.2,1) both}
+#${OVERLAY_ID}[data-theme=dark] .h3pb-win{background:#101319}
+@media (prefers-color-scheme:dark){#${OVERLAY_ID}:not([data-theme]) .h3pb-win{background:#101319}}
+#${OVERLAY_ID} iframe{position:absolute;inset:0;width:100%;height:100%;border:0;opacity:0;pointer-events:none;transition:opacity .16s ease-out}
+#${OVERLAY_ID}.h3pb-on iframe{opacity:1;pointer-events:auto}
+#${OVERLAY_ID} .h3pb-wait{position:absolute;inset:0;display:grid;place-items:center;color:#5145bf}
+#${OVERLAY_ID}[data-theme=dark] .h3pb-wait{color:#adabff}
+@media (prefers-color-scheme:dark){#${OVERLAY_ID}:not([data-theme]) .h3pb-wait{color:#adabff}}
+#${OVERLAY_ID} .h3pb-wait svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+  animation:h3pb-pulse 1.1s ease-in-out infinite alternate}
+#${OVERLAY_ID}.h3pb-on .h3pb-wait{display:none}
+#${OVERLAY_ID}.h3pb-out{pointer-events:none;animation:h3pb-out .14s ease-in both}
+#${OVERLAY_ID}.h3pb-out .h3pb-win{animation:h3pb-sink .14s ease-in both}
+@media (max-width:767px){#${OVERLAY_ID} .h3pb-win{width:100vw;height:100vh;height:100dvh;border-radius:0}}
+@keyframes h3pb-in{from{opacity:0}}
+@keyframes h3pb-out{to{opacity:0}}
+@keyframes h3pb-rise{from{opacity:0;transform:translateY(10px) scale(.985)}}
+@keyframes h3pb-sink{to{transform:translateY(6px) scale(.99)}}
+@keyframes h3pb-pulse{from{opacity:.35}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){#${OVERLAY_ID},#${OVERLAY_ID} *{animation:none!important;transition:none!important}}`;
   document.head.append(s);
 }
 
@@ -811,38 +831,87 @@ function liveNode(node) {
   return asked ? null : node;
 }
 
+// Light or dark, as ComfyUI's page is now: read from the page's own background, which every colour palette sets. "" when
+// the page does not say.
+function hostTheme() {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?/.exec(getComputedStyle(document.body).backgroundColor);
+  if (!m || (m[4] !== undefined && parseFloat(m[4]) < (m[4].endsWith("%") ? 50 : 0.5))) return "";
+  return 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] < 128 ? "dark" : "light";
+}
+
+// The theme the editor will come up in: its own setting when that is light or dark (builder.html keeps it in this origin's
+// storage), else ComfyUI's. The window waits in that colour, so nothing flashes when the editor appears.
+function editorTheme(host) {
+  try {
+    const own = JSON.parse(localStorage.getItem("h3pb.theme") ?? "null");
+    if (own === "light" || own === "dark") return own;
+  } catch {
+    // no storage, or not the editor's: ComfyUI's theme it is
+  }
+  return host;
+}
+
 function openEditor(node) {
-  if (document.getElementById(OVERLAY_ID)) return;
+  const up = document.getElementById(OVERLAY_ID);
+  if (up && !up.classList.contains("h3pb-out")) return; // one editor at a time
+  up?.remove(); // a window on its way out makes room at once
   addStyle();
-  const overlay = el("div");
+  const card = node.__h3pb?.face, host = hostTheme(), theme = editorTheme(host);
+  const from = document.activeElement; // where the keyboard was: it goes back there
+  const overlay = el("div"), win = el("div", "h3pb-win"), wait = el("div", "h3pb-wait");
   overlay.id = OVERLAY_ID;
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "H3 Prompt Builder");
+  if (theme) overlay.dataset.theme = theme;
+  wait.append(icon(SLATE));
   const frame = document.createElement("iframe");
   frame.title = "H3 Prompt Builder";
-  frame.src = `${BUILDER_URL}&v=${Date.now()}`; // ComfyUI only sends no-store for .js/.css; always load the current editor
-  overlay.append(frame);
+  // ComfyUI only sends no-store for .js/.css; always load the current editor. It is told ComfyUI's theme, and whether it
+  // was opened from an app's list of inputs, where nobody need know what a node is.
+  frame.src = `${BUILDER_URL}&v=${Date.now()}${host ? `&theme=${host}` : ""}${card?.dataset.ctx === "app" ? "&host=app" : ""}`;
+  win.append(wait, frame);
+  overlay.append(win);
   document.body.append(overlay);
 
   // The editor is served by ComfyUI itself, next to this file: messages go only to, and are taken only from, a page of this
   // origin in that frame. Should the frame ever show another site, it hears nothing and is not listened to.
   const ask = msg => frame.contentWindow?.postMessage(msg, location.origin);
+  let ready = false, sent = false, closed = false;
+  // The window appears when the editor has the node's settings: no empty page, no settings that change under the eye.
+  const show = () => overlay.classList.add("h3pb-on");
+  frame.addEventListener("load", () => setTimeout(() => ready || show(), 1500)); // a page that is not the editor is shown as it is
   const close = () => {
+    if (closed) return;
+    closed = true;
     removeEventListener("message", onMessage);
     removeEventListener("keydown", onKey, true);
-    overlay.remove();
+    // the keyboard goes back to where it was. A Save has drawn the card anew: then that is the card's new button.
+    const back = from?.isConnected ? from : from?.matches?.(".h3pb-btn") ? card?.querySelector(".h3pb-btn") : null;
+    if (back && back !== document.body) back.focus?.({ preventScroll: true });
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return overlay.remove();
+    overlay.classList.add("h3pb-out"); // a short fade; ComfyUI's keys are its own again already
+    overlay.addEventListener("animationend", e => e.target === overlay && overlay.remove());
+    setTimeout(() => overlay.remove(), 400); // should the fade never end
   };
+  // Asked to close: the editor answers, after asking about unsaved changes. Before it has the settings there is nothing to
+  // lose and maybe nobody to answer, so the window just closes.
+  const leave = () => (sent ? ask({ type: "h3pb:requestClose" }) : close());
   const onKey = e => {
     // keep ComfyUI's shortcuts away while the editor is open
-    if (e.key === "Escape") ask({ type: "h3pb:requestClose" });
+    if (e.key === "Escape") leave();
     e.stopPropagation();
   };
   const onMessage = async e => {
     if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
     const m = e.data;
     if (m.type === "h3pb:ready") {
+      ready = true;
       // the index of the extra option packs is small; each of their lists is fetched when the editor asks (h3pb:cat)
       const [config, embeddings, packs] = await Promise.all([getJSON("/h3pb/config", null), getJSON("/embeddings", []), getJSON("/h3pb/packs", null)]);
       const init = { type: "h3pb:init", config, packs, state: readState(node) || {}, embeddings: Array.isArray(embeddings) ? embeddings : [],
                      wired: wiredInputs(node), lengthWired: wiredInputs(node).length };
+      if (closed) return;
       try {
         ask({ ...init, graph: readGraph(node) });
       } catch (err) {
@@ -850,7 +919,9 @@ function openEditor(node) {
         console.warn("[H3 Prompt Builder] couldn't send the graph to the editor", err);
         ask({ ...init, graph: { ok: false } });
       }
+      sent = true;
       frame.contentWindow?.focus();
+      requestAnimationFrame(() => requestAnimationFrame(show)); // two frames: the editor has drawn the settings
     } else if (m.type === "h3pb:save" && m.state) {
       // written to the node the workflow has now, which after an undo is not the object the editor was opened on
       const live = liveNode(node);
@@ -887,7 +958,7 @@ function openEditor(node) {
       close();
     }
   };
-  overlay.addEventListener("mousedown", e => { if (e.target === overlay) ask({ type: "h3pb:requestClose" }); });
+  overlay.addEventListener("mousedown", e => { if (e.target === overlay) leave(); });
   addEventListener("message", onMessage);
   addEventListener("keydown", onKey, true);
 }

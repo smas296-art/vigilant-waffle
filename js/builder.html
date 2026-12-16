@@ -3785,7 +3785,9 @@ function importPresets(){try{const arr=JSON.parse($("pImp").value);if(!Array.isA
 
 /* ---------- theme, keys, wiring ---------- */
 let theme=store.get("h3pb.theme","auto");
-function applyTheme(){document.documentElement.dataset.theme=theme;$("themeBtn").replaceChildren(svg(theme==="dark"?"moon":theme==="light"?"sun":"auto"));$("themeBtn").title=`Theme: ${theme} (click to change)`}
+/* inside ComfyUI the node says whether ComfyUI is light or dark (?theme=): "auto" then follows ComfyUI, not the system */
+const HOST_THEME=EMBED?({dark:"dark",light:"light"})[new URLSearchParams(location.search).get("theme")]||"":"";
+function applyTheme(){document.documentElement.dataset.theme=theme==="auto"&&HOST_THEME?HOST_THEME:theme;$("themeBtn").replaceChildren(svg(theme==="dark"?"moon":theme==="light"?"sun":"auto"));$("themeBtn").title=`Theme: ${theme} (click to change)`}
 $("themeBtn").onclick=()=>{theme={auto:"light",light:"dark",dark:"auto"}[theme];store.set("h3pb.theme",theme);applyTheme();toast("Theme: "+theme,theme==="dark"?"moon":theme==="light"?"sun":"auto")};
 document.addEventListener("keydown",e=>{
   const mod=e.metaKey||e.ctrlKey,t=e.target,typing=t.matches&&t.matches("input,textarea"),inSel=t.tagName==="SELECT";
@@ -3863,7 +3865,10 @@ pickChrome();
 if(EMBED){
   ["bBatch","bHist"].forEach(id=>$(id).hidden=true);["bCancel","bSave","varyAll","varyNone"].forEach(id=>$(id).hidden=false);
   $("shufLabel").textContent="Preview a run";$("shuf").title="Shuffle only the fields marked to vary";
-  document.querySelector(".hdr .sub").textContent="MiniMax H3 · ComfyUI node";
+  /* opened from an app's list of inputs (?host=app), where nobody need know what a node is */
+  const IN_APP=new URLSearchParams(location.search).get("host")==="app";
+  document.querySelector(".hdr .sub").textContent=IN_APP?"MiniMax H3 · ComfyUI app":"MiniMax H3 · ComfyUI node";
+  if(IN_APP){$("bSave").lastChild.textContent="Save";$("bSave").title="Save (Ctrl/Cmd+S)"}
   $("mShuf").lastChild.textContent="Preview a run";
   $("bSave").onclick=saveToNode;$("bCancel").onclick=requestClose;
   $("varyAll").onclick=()=>{needCats(shufCats());  // the count follows as the lists come in/* every field whose dice do something now (diceUseful) and that the look does not hold to one value: what is marked is what a run draws */
