@@ -2,6 +2,8 @@
 
 ComfyUI custom nodes that build prompts for **MiniMax H3**, so you pick values instead of typing the model's strict prompt format by hand. A seed-based random mode lets one node produce a different prompt each time you queue it.
 
+**Editor navigation.** Choose an input mode at the top. Use the section buttons to move between clip settings, references, cast, shots, audio and config. In a wide window, the shot list shows the current cut times. Click a time to edit that shot. In the formatted prompt, click a field heading to open the corresponding section, or use its copy icon to copy that field. In a narrow window, switch between **Prompt** and **Editor** in the bottom bar. These navigation controls leave your prompt and saved node settings alone.
+
 There are two nodes:
 
 - **MiniMax H3 Prompt Builder**: a small node with a summary and an **Edit prompt…** button. Edit opens the full editor over the canvas (tabs, cut strip, coloured preview, checker, presets). **Save to node** stores everything in the node, so it travels with the workflow. Start here.
