@@ -440,6 +440,8 @@ def aliases(root=OPTIONS):
 
 # the editor's field ids -> category (h3_ui reads saved states with this; builder.html catOf() is the same)
 FIELD_CATS = [
+    (re.compile(r"^s[0-9]+_subj[0-9]+_(expression|gaze|orientation|posture|movement|gesture|intensity)$"),
+     lambda m: "direction." + m[1]),
     (re.compile(r"^s[0-9]+_subj[0-9]+_action$"), lambda m: "subjects.action"),
     (re.compile(r"^subj[0-9]+_(identity|appearance|attire|state|prop)$"), lambda m: "subjects." + m.group(1)),
     (re.compile(r"^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$"), lambda m: "cast." + m.group(1)),
