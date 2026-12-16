@@ -48,13 +48,22 @@ Then restart ComfyUI (on Vast and other supervisor-based images: `supervisorctl 
 
 ## Using the builder node
 
-1. Add **MiniMax H3 Prompt Builder** and click **Edit prompt…** (or click the summary).
+1. Add **MiniMax H3 Prompt Builder** and click **Edit prompt…** (or click the card on the node).
 2. Pick a mode at the top, then set things up on the tabs. The preview on the right is exactly what the node will output.
 3. Click **Save to node** (Ctrl/Cmd+S). **Cancel** or Esc closes without saving and asks first if you changed something.
 
-The node face shows the mode, length, shots, subjects, how many fields vary, the warning count and the start of the prompt, and on a second line where the length and the size come from (`length: this node · size: this node`, or the node that feeds the socket).
+The card on the node says what is set up in plain words (`Full reference · 5.17 s · 1 shot · 1 subject`, plus how many fields vary per run), with the warning count beside it. Under that it says where the length and the size come from (`length: this node · size: this node`, or the node that feeds the socket) and shows the start of the prompt in whole lines.
 
 The editor has six tabs: **Clip**, **References**, **Cast & stage**, **Shots**, **Audio** and **Config**. The preview colours each person's mentions in their card's colour; **Formatted** and **Plain** switch how it is shown, and each section has its own Copy button.
+
+### In an app (App Mode)
+
+ComfyUI's App Mode hides the graph and shows a workflow as a short list of inputs with a Run button. The builder is one of those inputs, called **Prompt**: a card with the mode, the length, the start of the prompt under its section names, and an **Edit prompt** button. The button opens the editor over the app, in ComfyUI's light or dark theme, and full screen on a phone. **Save** puts the new prompt on the card, and Run queues it.
+
+- **Try it.** Open `examples/ref2va_builder.app.json`. It is the example workflow saved as an app, with three inputs (Prompt, Picture 1 and Seed) and the saved video as its result.
+- **Your own workflow.** Switch it to App Mode and click **Build app**. On step 1 (Inputs), tick the builder's card: it is added as **Prompt**, and ticking it does not open the editor. Tick what else the person running the app should set, such as the pictures and the seed. On step 2 (Outputs), pick the node that saves the video. Step 3 shows the app as it will look, and **Save as** saves it. The card is all the app needs from the builder: everything else is behind **Edit prompt**.
+
+The app builder switches ComfyUI to Nodes 2.0. The card on the node works there as well.
 
 ### Subject intro and shot presets
 
@@ -324,19 +333,20 @@ The checker looks for keywords, so it can be wrong. "not far away" counts as neg
 sh tests/run_py.sh                        # Python tests, no ComfyUI needed
 python tests/browser/test_embed.py        # the editor, stand-alone and embedded (needs Playwright)
 python tests/browser/test_extension.py    # the ComfyUI add-on in a stand-in ComfyUI (needs Playwright)
+python tests/browser/test_app_mode.py     # the add-on in the real ComfyUI frontend: an app, classic nodes, Nodes 2.0 (see below)
 python tests/browser/test_parity_ui.py    # editor preview == queued prompt, 60 random setups, and function by function
 python tests/browser/test_packs_ui.py     # option packs in the editor: fetched when needed, the picker and its worker, parity
 python tests/browser/test_parity_fuzz.py  # editor preview == queued prompt on 200 seeded random states (--n, --seed)
 python tools/check_packs.py               # the option packs: schema, ids, aliases, generated files up to date
 python tools/check_config.py              # prompt_options.json: schema, templates, looks (also takes a path to your own copy)
-python tools/check_workflow.py examples/ref2va_builder.json   # the example workflow is sound
+python tools/check_workflow.py examples/ref2va_builder.json examples/ref2va_builder.app.json   # the example workflow and the example app are sound
 ```
 
 On a real install, `python tools/comfy_smoke.py` checks the builder inside a running ComfyUI ([docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)),
 and `python tools/h3_eval_set.py` writes a set of prompts to check against the H3 model ([docs/H3_VALIDATION.md](docs/H3_VALIDATION.md)).
 Versions and releases: [CHANGELOG.md](CHANGELOG.md) and [docs/RELEASING.md](docs/RELEASING.md).
 
-The browser suites accept test names as arguments to run just those. They serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. The Python tests check:
+The browser suites accept test names as arguments to run just those. They serve the repo over a local web server and use a stand-in for ComfyUI laid out the way frontend 1.59.15 (ComfyUI v0.47.0) serves extensions. `test_app_mode.py` is the exception: it loads the real frontend, the build ComfyUI v0.47.0 installs (`pip install aiohttp comfyui-frontend-package==1.59.15`), from a stand-in for ComfyUI's server that runs no models (`tests/browser/real_comfy.py`; run that file by itself to look around by hand). Without those two packages it is skipped. The Python tests check:
 - that nodes saved before the redesign, and the classic node, keep their exact text (`tests/test_baseline.py`, 410 recorded cases, random and step-through included). One change is on purpose: nobody is drawn into an empty subject slot any more, which 11 of the recorded cases did
 - the envelope for each mode, MiniMax's alignment lines and the blank lines between fields
 - conversations: speaker numbers by first speaker, voiceover, lines spoken together, lines left out
@@ -349,7 +359,7 @@ The browser suites accept test names as arguments to run just those. They serve 
 - that a workflow saved before those sockets existed keeps every builder link on the same slot
 - reference numbering: soundtracks before standalone audio, gaps, unused sources, hand-edited values
 - option packs: `core` compiles to `prompt_options.json` byte for byte, a node without packs draws exactly as before, the library only adds, layering and hiding by id, rewording through aliases, a hand-edited `prompt_options.json`, and the checker catching its mistakes (`tests/test_packs.py`)
-- the example workflow: links agree at both ends, widget counts, and the preview saved in it
+- the example workflow: links agree at both ends, widget counts, and the preview saved in it; and that the example app is the same graph with its inputs and its output named
 
 ## What isn't confirmed
 
@@ -389,7 +399,9 @@ These parts are my best reading of the sources, or my own choices, not quotes fr
 - The megapixel sizes next to a real Resolution Selector with Multiple 32: the same shape and number should give the same `width` and `height`. The maths was copied from ComfyUI v0.47.0's source and gives the three sizes ComfyUI's H3 guide names (0.4 is 864×480 at 16:9 and 640×640 at 1:1; 0.98 is 1344×768 at 16:9), but the two have not been run side by side.
 - A link from the `ref_image_size` output (typed `COMBO`) into the reference node's `ref_image_size` is accepted.
 - A workflow saved before the redesign keeps all its links after the new `seconds`, `width` and `height` sockets appear (they are appended, and a test checks the slot numbers of the earlier example).
-- The link store and node calls the source strip and the Wiring card read (`graph.links` / `getLink`, `node.inputs`, `node.mode`, widget values), behaviour inside subgraphs and group nodes, and the node face under the newer Vue node renderer.
+- The link store and node calls the source strip and the Wiring card read (`graph.links` / `getLink`, `node.inputs`, `node.mode`, widget values), and behaviour inside subgraphs and group nodes.
+- App Mode and Nodes 2.0 with a real ComfyUI behind them. `tests/browser/test_app_mode.py` runs the real frontend 1.59.15 (the card in an app, the editor opened from it, Run queuing the edited prompt, the card on a classic node and under Nodes 2.0), but its server is a stand-in: nothing was generated, so a result arriving in the app has not been seen, and no other frontend version was tried. Where a frontend marks an app's inputs in another way than 1.59 does, the card stays the short one it is on a node, which still opens the editor.
+- A new name given to the **Prompt** input in the app builder is probably lost on reload: frontend 1.59 keeps such a name on the widget's input socket, and the card has none (read in the frontend source, not tried).
 - A Wiring-card fix is exactly one Ctrl+Z after the editor is closed (read in the frontend source, not yet clicked).
 - The saved-character library's use of `api.getUserData` and `api.storeUserData`, read in the frontend and server sources (December 2026) and played by the stand-in: the file should land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and be there after a restart. If the calls fail, the library falls back to the browser's storage and says so.
 - The stage's backdrop from Load Image's `/view` preview address.

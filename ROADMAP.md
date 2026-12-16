@@ -118,7 +118,7 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 1. A link from the builder's `ref_image_size` output into the H3 reference node is accepted.
 2. Workflows saved before the redesign keep all their links after the new sockets appear.
 3. A wiring-card fix is exactly one Ctrl+Z.
-4. The node face updates under the newer Vue node renderer.
+4. With a real ComfyUI behind it: the card under Nodes 2.0, and the example app (`examples/ref2va_builder.app.json`) in App Mode, on a computer and on a phone, with Run generating from the edited prompt. The real frontend 1.59.15 is tested, against a stand-in server (`tests/browser/test_app_mode.py`).
 5. Behaviour inside subgraphs and group nodes.
 6. Saved characters land in `user/default/h3_prompt_builder_characters.json` (or the signed-in user's folder with `--multi-user`) and are there again after a restart.
 7. The stage shows the picture from Load Image's preview address as its backdrop.

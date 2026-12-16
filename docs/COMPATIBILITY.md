@@ -8,11 +8,13 @@ yours in a pull request or an issue.
 | ComfyUI | Frontend | Python | OS | Builder | Result | Date |
 |---|---|---|---|---|---|---|
 | 0.47.0 (stand-in) | 1.59.15 (stand-in) | 3.10, 3.11, 3.12, 3.13 | Linux (CI) | 0.9.0 | pass: Python tests, browser tests against `tests/browser/fake_comfy` | 2026-12-16 |
+| 0.47.0 (stand-in) | 1.59.15 (the real build) | 3.12 | Linux (CI) | after 0.9.0 | pass: `tests/browser/test_app_mode.py` (an app, the classic node, Nodes 2.0); nothing generated | 2026-12-16 |
 | *real install* | | | | | **not yet checked** | |
 
-The first row is what CI proves on every push: the nodes and their wording on four Python versions, and the editor and the
-ComfyUI extension in Chromium against a stand-in laid out the way frontend 1.59.15 serves extensions. It is not a real
-ComfyUI. The rows below it come from real installs only.
+The first two rows are what CI proves on every push. The first: the nodes and their wording on four Python versions, and
+the editor and the ComfyUI extension in Chromium against a stand-in laid out the way frontend 1.59.15 serves extensions.
+The second: the extension inside the real frontend 1.59.15 (`comfyui-frontend-package`), served by a stand-in for
+ComfyUI's server that runs no models. Neither is a real ComfyUI. The rows below them come from real installs only.
 
 ## Checking an install
 
@@ -41,7 +43,11 @@ in ROADMAP.md.
 - [ ] A workflow saved before the redesign (`tests/data/workflow_before_redesign.json`) keeps all its links after the new sockets appear.
 - [ ] On a workflow saved before the builder had `ref_image_size`, the output appears after a reload and earlier links stay.
 - [ ] A Wiring-card fix is undone by exactly one Ctrl+Z.
-- [ ] The node face updates under the newer Vue node renderer (Settings > Lite Graph > Vue nodes, where offered).
+- [ ] With Nodes 2.0 on (where offered), the card on the node shows the prompt, and its second line follows a renamed
+      source node within a second.
+- [ ] Open `examples/ref2va_builder.app.json`. It opens in App Mode with the inputs Prompt, Picture 1 and Seed; **Edit prompt**
+      opens the editor, **Save** updates the card, and Run generates with the edited prompt and shows the video in the app.
+- [ ] The same app on a phone: the editor fills the screen, saves and closes.
 - [ ] Inside a subgraph and a group node the builder still opens, previews and queues.
 - [ ] Save a character, restart ComfyUI: it is still there, and the file is `user/default/h3_prompt_builder_characters.json`
       (or the signed-in user's folder with `--multi-user`).

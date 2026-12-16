@@ -7,6 +7,10 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **App Mode.** In a ComfyUI app the builder is one input called **Prompt**: a card with the mode, the length, the start of
+  the prompt under its section names, and an **Edit prompt** button that opens the editor over the app (where it says
+  **Save**). `examples/ref2va_builder.app.json` is the example workflow saved as an app, with the inputs Prompt, Picture 1
+  and Seed. See "In an app (App Mode)" in the README.
 - The **general** option pack: 832 everyday options across every list (places, times, weather, light, framings, camera,
   styles, people, clothes, actions, sounds, music, voices, the cast's details), on for every new builder node.
 - `"default": false` in a pack's `pack.json` keeps it off for new nodes.
@@ -21,6 +25,13 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
   proportions for people, and 14 body shapes for animals and creatures.
 
 ### Changed
+- The summary on the builder node is now a card: the mode by its name and the facts in plain words (`Full reference · 5.17 s ·
+  1 shot · 1 subject`), the warning count beside them, and the start of the prompt in whole lines with its tags picked
+  out. Under Nodes 2.0 it keeps its height however long the prompt is, and its line about where the length and the size
+  come from stays right without a canvas redraw. Saved workflows are read as before, and nothing about the queued text changes.
+- The editor window fades in once the editor is ready (no white flash), opens in ComfyUI's light or dark theme unless
+  you picked one in the editor, fills the screen on a phone, closes with Esc or a click beside it even while it loads, and
+  gives the keyboard focus back to where it was opened.
 - The **library** pack is now "niche extras" and is off for a new node. A node saved with it on keeps it on.
 - The library's ages "in their forties" and "in their fifties" read "forty-something" and "fifty-something", so they
   fit before a noun ("A forty-something woman" instead of "A in their forties woman"). A saved node with the old words is
@@ -40,6 +51,9 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 - Docs: the general pack has 832 options (not 835), and CI runs four Python versions.
 
 ### Tests
+- `tests/browser/test_app_mode.py`: the extension inside the real ComfyUI frontend 1.59.15 (an app with Run, the classic
+  node, Nodes 2.0), served by a stand-in for ComfyUI's server. CI runs it. `tools/check_workflow.py` also checks an app's
+  inputs and outputs.
 - The random parity check now also draws the rest of the cast card, the group, the extras, frame anchors, audio voices,
   task picks and names that start like an article. It finds the mismatch above in 28 of 200 cases without the fix.
 - `tests/run_py.sh` runs each test file once (it ran each twice).
