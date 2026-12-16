@@ -1510,6 +1510,88 @@ def test_panel_is_listed_as_prompt(page, base):
     assert got == ["h3pb_summary", "Prompt"], got
 
 
+def into_app(page, kind="app-mode-widget-item"):
+    """What ComfyUI's App Mode does with a DOM widget (frontend 1.59: AppModeWidgetList.vue, WidgetDOM.vue): the element
+    moves out of the node into the app's list of inputs. window.card is the card, window.item its place in the list."""
+    page.evaluate("""kind=>{window.card=document.querySelector('.h3pb-face');
+      const item=document.createElement('div'); item.dataset.testid=kind; item.style.cssText='width:302px';
+      const slot=document.createElement('div'); slot.style.cssText='display:flex;flex-direction:column;padding:4px 12px';
+      item.append(slot); document.body.append(item); slot.replaceChildren(card); window.item=item}""", kind)
+
+
+def test_card_knows_when_it_is_in_an_app(page, base):
+    card_node(page, base)
+    assert page.evaluate(f"{PANEL}.dataset.ctx") == "node"
+    for kind in ("app-mode-widget-item", "builder-widget-item"):
+        into_app(page, kind)
+        assert page.evaluate("card.dataset.ctx") == "app", kind
+        page.evaluate("document.querySelector('.node').append(card); item.remove()")
+        assert page.evaluate("card.dataset.ctx") == "node", kind
+    # a ComfyUI that names its list another way still marks each input of an app with its key
+    page.evaluate("(()=>{const item=document.createElement('div');item.dataset.widgetKey='1:h3pb_summary';document.body.append(item);item.append(card)})()")
+    assert page.evaluate("card.dataset.ctx") == "app"
+
+
+def test_card_in_an_app_has_its_own_edit_button(page, base):
+    card_node(page, base)
+    # on a node the button under the card is ComfyUI's, and the card shows none of its own
+    assert page.evaluate(f"(()=>{{const b={PANEL}.querySelector('button');return !!b&&b.getClientRects().length===0}})()")
+    into_app(page)
+    btn = page.locator(".h3pb-face button")
+    assert btn.is_visible() and btn.inner_text().strip() == "Edit prompt"
+    assert 30 <= btn.bounding_box()["height"] <= 34, btn.bounding_box()
+    # a real button: the keyboard reaches it, and it opens the editor once
+    btn.focus()
+    page.keyboard.press("Enter")
+    fr = builder_frame(page)
+    assert page.evaluate("document.querySelectorAll('#h3pb-overlay').length") == 1
+    close_editor(page, fr)
+    # a click anywhere on the card does the same
+    page.click(".h3pb-face .h3pb-s")
+    close_editor(page, builder_frame(page))
+    # an empty card has the button too: it is the way in
+    load(page, base)
+    page.evaluate("window.n=createNode()")
+    into_app(page)
+    assert page.locator(".h3pb-face button").is_visible() and "No prompt yet" in page.evaluate("card.innerText")
+    # on a phone ComfyUI's own inputs are 40 px tall
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.locator(".h3pb-face button").bounding_box()["height"] >= 40
+
+
+def test_card_in_an_app_has_room_for_the_prompt(page, base):
+    card_node(page, base)
+    into_app(page)
+    page.evaluate(FRAMES)
+    got = page.evaluate("""(()=>{const p=card.querySelector('.h3pb-p'), box=e=>e.getBoundingClientRect();
+      return {keys:[...p.querySelectorAll('.h3pb-k')].filter(e=>e.getClientRects().length).map(e=>e.textContent), more:p.classList.contains('h3pb-more'),
+              over:p.scrollHeight>p.clientHeight+1, stacked:box(card.querySelector('.h3pb-m')).bottom<=box(card.querySelector('.h3pb-f')).top+0.5,
+              sources:card.querySelector('.h3pb-l').getClientRects().length, lines:p.clientHeight/parseFloat(getComputedStyle(p).lineHeight)}})()""")
+    assert got["keys"] == ["subject definitions", "summary", "detailed description"], got  # the section names are shown here
+    assert got["stacked"], got  # the mode is the card's title, the figures stand under it
+    assert got["sources"] == 0, got  # "this node" says nothing in an app
+    assert got["lines"] >= 6 and got["over"] and got["more"], got  # more of the prompt than on a node; a long one fades out
+    # a short prompt has nothing to fade
+    card_state(page, dict(REF, preview="summary:\nA fox runs."))
+    page.evaluate(FRAMES)
+    assert page.evaluate("card.querySelector('.h3pb-p').classList.contains('h3pb-more')") is False
+    # back on a node it is the short card again
+    page.evaluate("document.querySelector('.node').append(card); item.remove()")
+    card_state(page, REF)
+    page.evaluate(FRAMES)
+    assert page.evaluate("card.querySelector('.h3pb-k').getClientRects().length") == 0
+    assert page.evaluate("card.querySelector('.h3pb-l').getClientRects().length") == 1
+
+
+def test_card_in_an_app_names_a_wired_source(page, base):
+    """A length or a size that comes from another node is said in an app too: it is why the editor's own figure is not the one used."""
+    workflow(page, base, REF)
+    page.evaluate("link(w.seconds,0,n,'seconds')")
+    into_app(page)
+    assert page.evaluate("card.querySelector('.h3pb-l').getClientRects().length") == 1
+    assert "'Float (Duration)' (seconds input)" in page.evaluate("card.querySelector('.h3pb-l').innerText")
+
+
 def test_empty_and_unreadable_cards_say_what_to_do(page, base):
     load(page, base)
     page.evaluate("window.n=createNode()")

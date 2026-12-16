@@ -12,6 +12,7 @@ const MAX_LINES = 12; // of the prompt, however tall the card is
 const PREVIEW_MAX = 240; // what the editor saves of the prompt (builder.html: saveToNode)
 // the editor's own marks (builder.html: its header's clapperboard, its edit pen)
 const SLATE = ["M3 10h18v10H3zM3 10 2 6l18-4 1 4zM7 5l3 3m3-4 3 3M8 10v10"];
+const PEN = ["M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4"];
 
 // Colours come from ComfyUI's theme (frontend 1.59: --base-foreground …; older ones: --input-text …), so the card sits in
 // a light or a dark ComfyUI alike. The violet and the orange are the editor's, mixed towards the text colour to stay readable.
@@ -44,6 +45,32 @@ function addStyle() {
   color:color-mix(in srgb,var(--h3-fg) 76%,transparent)}
 .h3pb-p:empty,.h3pb-k{display:none}
 .h3pb-t{color:var(--h3-tag)}
+.h3pb-foot{display:none}
+.h3pb-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;margin:0;padding:0 12px;border:0;border-radius:8px;
+  cursor:pointer;font:500 13px/1 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--h3-fg);
+  background:color-mix(in srgb,var(--h3-fg) 9%,transparent);transition:background-color .15s}
+.h3pb-btn:hover{background:color-mix(in srgb,var(--h3-fg) 15%,transparent)}
+.h3pb-btn:focus-visible{outline:2px solid var(--h3-acc);outline-offset:2px}
+.h3pb-face[data-ctx=app]{height:auto;justify-content:flex-start;gap:10px;padding:12px;border-radius:10px}
+.h3pb-face[data-ctx=app] .h3pb-top{gap:10px}
+.h3pb-face[data-ctx=app] .h3pb-ico{width:34px;height:34px;border-radius:9px}
+.h3pb-face[data-ctx=app] .h3pb-ico svg{width:19px;height:19px}
+.h3pb-face[data-ctx=app] .h3pb-s{font-size:13px;line-height:18px;white-space:normal}
+.h3pb-face[data-ctx=app] .h3pb-m,.h3pb-face[data-ctx=app] .h3pb-f{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h3pb-face[data-ctx=app] .h3pb-f{font-size:12px;line-height:16px;color:var(--h3-mut)}
+.h3pb-face[data-ctx=app] .h3pb-dot,.h3pb-face[data-ctx=app]:not(.h3pb-wired) .h3pb-l{display:none}
+.h3pb-face[data-ctx=app] .h3pb-l{margin-top:2px;white-space:normal}
+.h3pb-face[data-ctx=app] .h3pb-e{font-size:12px;line-height:16px}
+.h3pb-face[data-ctx=app] .h3pb-p{display:block;position:relative;flex:none;max-height:112px;padding-top:10px;
+  border-top:1px solid color-mix(in srgb,var(--h3-fg) 12%,transparent)}
+.h3pb-face[data-ctx=app] .h3pb-k{display:block;margin-top:6px;font:600 9.5px/16px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--h3-mut)}
+.h3pb-face[data-ctx=app] .h3pb-k:first-child{margin-top:0}
+.h3pb-face[data-ctx=app] .h3pb-ln{display:block}
+.h3pb-face[data-ctx=app] .h3pb-more::after{content:"";position:absolute;inset:auto 0 0 0;height:36px;pointer-events:none;
+  background:linear-gradient(to bottom,transparent,var(--h3-bg))}
+.h3pb-face[data-ctx=app] .h3pb-foot{display:flex}
+@media (max-width:767px),(pointer:coarse){.h3pb-btn{height:40px;font-size:14px}}
 #${OVERLAY_ID}{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.55);
   backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
 #${OVERLAY_ID} iframe{width:96vw;height:94vh;border:0;border-radius:14px;background:#f5f4f0;box-shadow:0 30px 80px rgba(0,0,0,.6)}`;
@@ -418,20 +445,27 @@ function excerpt(preview) {
   return box;
 }
 
-// On a node the card's height is ComfyUI's. The excerpt takes the whole lines there is room for, never a part of one.
+// On a node the card's height is ComfyUI's: the excerpt takes the whole lines there is room for, never a part of one.
+// In an app the card is as tall as it likes: the excerpt has a few lines more, and fades out when the prompt goes on.
 function fit(face) {
   const p = face.querySelector(".h3pb-p");
   if (!p || !p.getClientRects().length) return; // not on screen: it is fitted when it is
+  if (face.dataset.ctx === "app") return void p.classList.toggle("h3pb-more", p.scrollHeight > p.clientHeight + 1);
   face.style.setProperty("--h3pb-n", MAX_LINES); // every line it may take: its height is then the room there is, or all it needs
   const line = parseFloat(getComputedStyle(p).lineHeight) || 16;
   face.style.setProperty("--h3pb-n", Math.max(1, Math.min(MAX_LINES, Math.floor((p.clientHeight + 0.5) / line))));
 }
 
-// The card is an element of its own so that it knows when ComfyUI puts it on screen, and with what room.
+// The card is an element of its own so that it knows where ComfyUI puts it, and with what room. ComfyUI's App Mode moves
+// a widget's element out of the node into the app's list of inputs (frontend 1.59: AppModeWidgetList.vue marks each input
+// there with a test id and with its key), and back when the app is left.
+const APP_INPUT = '[data-testid="app-mode-widget-item"],[data-testid="builder-widget-item"],[data-widget-key]';
 class Card extends HTMLElement {
   #watch = null;
   #frame = 0;
   connectedCallback() {
+    this.dataset.ctx = this.closest(APP_INPUT) ? "app" : "node";
+    fit(this);
     // fitted a frame later: a card that changes its own height while it is being measured is an error in the console
     this.#watch ??= new ResizeObserver(() => {
       cancelAnimationFrame(this.#frame);
@@ -459,9 +493,14 @@ function paintFace(node) {
   face.classList.remove("h3pb-wired");
   const unset = s === null ? ["Can't read the saved prompt", "builder_state isn't valid JSON — open the editor and press Save"]
     : !s.vals || !Object.keys(s.vals).length ? ["No prompt yet", "Open the editor to set things up."] : null;
+  // shown in an app only, where there is no node with a button under the card; a click on it is a click on the card
+  const edit = el("button", "h3pb-btn"), foot = el("div", "h3pb-foot");
+  edit.type = "button";
+  edit.append(icon(PEN), "Edit prompt");
+  foot.append(edit);
   if (unset) {
     hd.append(el("div", "h3pb-s", unset[0]), el("div", "h3pb-e", unset[1]));
-    return face.replaceChildren(top);
+    return face.replaceChildren(top, foot);
   }
   const line = sourcesLine(node);
   node.__h3pb.line = line;
@@ -471,7 +510,7 @@ function paintFace(node) {
   hd.append(headline(s.summary), sources);
   const n = Number(s.warnings);
   if (Number.isInteger(n) && n > 0) top.append(el("span", "h3pb-w", `${n} warning${n === 1 ? "" : "s"}`));
-  face.replaceChildren(top, excerpt(s.preview));
+  face.replaceChildren(top, excerpt(s.preview), foot);
   fit(face);
 }
 
