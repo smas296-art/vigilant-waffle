@@ -293,6 +293,9 @@ def ref_features(sect, vals, slots, written, warns):
     assert not opening or re.match(r"The target video (uses an? [^.]+\.( It follows the visual style of [^.]+\.)?|follows the visual style of [^.]+\.)$", opening), opening
     for j in slots:
         first = [i for i, x in enumerate(shots, 1) if re.search(rf"<Subject {lab[j]}>, the ", x)]
+        if core.ref_leads(vals, j, core.WORDING_MAX):  # their reference leads: the definition says who they are, a shot does not
+            assert not first, (j, shots)
+            continue
         assert first == here[j][:1], (j, first, here[j], shots)
         assert sum(x.count(f"<Subject {lab[j]}>, the ") for x in shots) == len(first), (j, shots)
     assert sum(x.count("The shot begins from <Picture ") for x in shots) == sum(vals[f"s{i}_anchor"] != "(none)" for i in range(1, written + 1))
@@ -771,7 +774,7 @@ def test_wording_of_matches_the_node(page, base):
     got = fr.evaluate("ts=>ts.map(t=>wordingOf(JSON.parse(t)))", texts)
     want = [core.wording_of(json.loads(t)) for t in texts]
     assert got == want, [(t, a, b) for t, a, b in zip(texts, got, want) if a != b]
-    assert want.count(2) == 5 and want.count(3) == 8, want  # 13 read as 2 or above
+    assert want.count(2) == 5 and want.count(3) == 2 and want.count(4) == 6, want  # 13 read as 2 or above
 
 
 def test_preview_equals_queued_prompt(page, base):

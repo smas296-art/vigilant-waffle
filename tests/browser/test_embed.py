@@ -71,7 +71,7 @@ def test_subject_intro_and_shot_presets(page, base):
 
 
 def test_direct_one_subject_in_a_reference_shot(page, base):
-    st = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "shots": 2, "len": 243},
+    st = {"v": 1, "wording": 4, "ui": {"mode": "ref2va", "shots": 2, "len": 243},
           "vals": {"subj1_identity": "human · woman", "subj2_identity": "human · man", "subj3_identity": "human · dancer",
                    "subj1_source": "Picture 1", "pic1_role": "subject definition", "s2_extra": "Leave this in place.",
                    "s2_subj1_action": "stillness · sits and watches", "s2_subj3_action": "emotive · smiles faintly",
@@ -261,7 +261,11 @@ def test_old_state_opens_unchanged(page, base):
     st = wait_msg(page, "h3pb:save")["state"]
     assert UI().run(json.dumps(st), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
     # the editor shows the new wording of an old state; the old node keeps its old text only until it is saved
-    assert UI().run(json.dumps(dict(old, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    assert UI().run(json.dumps(dict(old, wording=4)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    # wording 2 differs where the reference leads (wording 4): the retention line's last clause, and a shot names <Subject 1> alone
+    assert UI().run(json.dumps(dict(old, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == \
+        fr.evaluate("last.plain").replace(" Where the words and <Picture 2> differ, follow <Picture 2>.", "").replace(
+            "<Subject 1> is present", "<Subject 1>, the woman, is present")
 
 
 def test_sources_list_all_slots(page, base):
@@ -293,7 +297,7 @@ def test_old_preset_reproduces_its_prompt(page, base):
       setRefCount('videos',2);$('video2_soundtrack').value='fully_copy';render()}""")
     assert "<Picture 6>" in page.evaluate("last.plain")
     page.evaluate("s=>setState(s)", old)
-    want = UI().run(json.dumps({"v": 1, "wording": 2, "ui": old["ui"], "vals": old["vals"], "vary": []}), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
+    want = UI().run(json.dumps({"v": 1, "wording": 4, "ui": old["ui"], "vals": old["vals"], "vary": []}), 0, core.PICK_MODES[0], core.CHECKS[0])[0]
     assert page.evaluate("last.plain") == want
     assert page.evaluate("[refCount('pics'),refCount('videos'),refCount('audios')]") == [1, 0, 0]
 
@@ -405,7 +409,7 @@ def test_old_state_gets_new_defaults(page, base):
     frame, fr = open_embedded(page, base, {"state": REF, "embeddings": []})
     assert fr.evaluate("[$('subj1_position').value,$('subj1_voice').value,$('s1_subj1_target').value]") == \
         ["(none)", "(none)", "(auto)"]
-    assert UI().run(json.dumps(dict(REF, wording=2)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
+    assert UI().run(json.dumps(dict(REF, wording=4)), 0, core.PICK_MODES[0], core.CHECKS[0])[0] == fr.evaluate("last.plain")
 
 
 OLD_NOTE = ("Saved with the earlier wording. Save to node switches this node to the new format; "
@@ -413,13 +417,13 @@ OLD_NOTE = ("Saved with the earlier wording. Save to node switches this node to 
 NOTE_SHOWN = "(()=>{const e=document.getElementById('oldNote');return !!e&&!e.hidden&&e.getClientRects().length>0})()"
 
 
-def test_save_writes_wording_3(page, base):
+def test_save_writes_wording_4(page, base):
     for init in (STATE, dict(STATE, wording=1), dict(STATE, wording=2), dict(STATE, wording=3), dict(STATE, wording=5), {}):
         frame, fr = open_embedded(page, base, {"state": init, "embeddings": []})
-        assert fr.evaluate("stateForSave().wording") == 3
+        assert fr.evaluate("stateForSave().wording") == 4
         frame.locator("#bSave").click()
         st = wait_msg(page, "h3pb:save")["state"]
-        assert st["wording"] == 3 and st["v"] == 1, (init.get("wording"), st.get("wording"), st.get("v"))
+        assert st["wording"] == 4 and st["v"] == 1, (init.get("wording"), st.get("wording"), st.get("v"))
         assert list(st)[:5] == ["v", "wording", "ui", "vals", "vary"], list(st)
 
 
@@ -442,11 +446,65 @@ def test_wording_2_with_a_build_shows_its_note(page, base):
     assert run(two) != preview and "fitted" not in run(two)  # the node keeps the wording 2 text until Save
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save")["state"]
-    assert saved["wording"] == 3 and run(saved) == preview
+    assert saved["wording"] == 4 and run(saved) == preview
     assert fr.evaluate(NOTE_SHOWN) is False
-    for st in (dict(two, vals=dict(two["vals"], subj1_build="")), dict(two, wording=3)):  # no build, or already wording 3: no note
+    for st in (dict(two, vals=dict(two["vals"], subj1_build="")), dict(two, wording=3), dict(two, wording=4)):  # no build, or already wording 3: no note
         frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
         assert fr.evaluate(NOTE_SHOWN) is False, st
+
+
+OLD3_NOTE = ("Saved before references led the words. The node keeps its earlier text for people taken from a picture or video until Save; "
+             "Save switches it to the text shown here.")
+REF3 = {"v": 1, "wording": 3, "ui": {"mode": "ref2va", "len": 243, "lenMode": "preset", "shots": 1}, "vary": [],
+        "vals": {"subj1_identity": "human \u00b7 woman", "subj1_hair": "short black hair", "subj1_attire": "human \u00b7 in a long red wool coat",
+                 "subj1_source": "Picture 1", "subj1_retention": "fully_preserved", "pic1_role": "subject definition", "s1_subj1_here": True}}
+
+
+def test_reference_leads_in_the_preview_and_the_node(page, base):
+    """Wording 4: someone taken from a picture they keep is named by it alone, and the note says what is held back; a node
+    saved with wording 3 keeps its text until Save, and says so."""
+    frame, fr = open_embedded(page, base, {"state": REF3, "embeddings": []})
+    assert fr.evaluate(NOTE_SHOWN) is True
+    assert frame.locator("#oldNote").inner_text().strip() == OLD3_NOTE
+    preview = fr.evaluate("last.plain")
+    assert "<Subject 1> is the woman in <Picture 1>." in preview and "short black hair" not in preview, preview
+    assert "Where the words and <Picture 1> differ, follow <Picture 1>." in preview, preview
+    assert any("so their hair and wardrobe are not written" in w[1] for w in fr.evaluate("last.W")), fr.evaluate("last.W")
+    run = lambda st: node_run(st)[0]  # noqa: E731
+    assert "short black hair" in run(REF3)  # the node keeps the wording 3 text until Save
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["wording"] == 4 and run(saved) == preview
+    assert fr.evaluate(NOTE_SHOWN) is False
+    weak = dict(REF3, vals=dict(REF3["vals"], subj1_retention="weak_reference"))  # the words lead: no note
+    frame, fr = open_embedded(page, base, {"state": weak, "embeddings": []})
+    assert fr.evaluate(NOTE_SHOWN) is False
+
+
+def test_prompt_edited_by_hand(page, base):
+    """Edit by hand: the node sends the edited text as it is; a change of settings afterwards keeps it, with a note; Back to
+    generated drops it."""
+    frame, fr = open_embedded(page, base, {"state": dict(STATE, wording=4), "embeddings": []})
+    generated = fr.evaluate("last.plain")
+    frame.locator("#editBtn").click()
+    box = frame.locator("#editBox")
+    assert box.input_value() == generated
+    box.fill("My own prompt.")
+    assert fr.evaluate("outText()") == "My own prompt."
+    assert frame.locator("#editNote").is_visible() and not frame.locator("#editBtn").is_visible()
+    fr.evaluate("(()=>{const e=document.getElementById('s1_weather');e.selectedIndex=(e.selectedIndex+1)%e.options.length;render()})()")
+    assert any("changed since you edited" in w[1] for w in fr.evaluate("last.W"))
+    frame.locator("#bSave").click()
+    saved = wait_msg(page, "h3pb:save")["state"]
+    assert saved["edit"]["text"] == "My own prompt." and saved["preview"] == "My own prompt."
+    out = node_run(saved)
+    assert out[0] == "My own prompt." and "edited by hand" in out[6], out[6]
+    frame, fr = open_embedded(page, base, {"state": saved, "embeddings": []})  # opened again: still edited
+    assert frame.locator("#editBox").input_value() == "My own prompt."
+    frame.locator("#editOff").click()
+    assert fr.evaluate("outText()") == fr.evaluate("last.plain") != "My own prompt."
+    assert "edit" not in fr.evaluate("stateForSave()")
+    assert node_run(dict(saved, edit={"text": "   "}))[0] != "   "  # blank: no edit
 
 
 def test_old_state_shows_upgrade_note(page, base):
@@ -465,7 +523,7 @@ def test_old_state_shows_upgrade_note(page, base):
         assert fr.evaluate(NOTE_SHOWN) is True, old["wording"]
     # nothing to upgrade: saved by this editor, by a newer one, or a node that was never set up; or saved with wording 2 by
     # people with no build (whose text is the same in wording 3)
-    for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), dict(STATE, wording=4), {}, {"v": 1, "vals": {}}, None):
+    for new in (dict(STATE, wording=2), dict(STATE, wording="2"), dict(STATE, wording=3), dict(STATE, wording=4), dict(STATE, wording=5), {}, {"v": 1, "vals": {}}, None):
         frame, fr = open_embedded(page, base, {"state": new, "embeddings": []})
         assert fr.evaluate(NOTE_SHOWN) is False, new
     page.goto(base + "/docs/index.html?packs=")  # the stand-alone page edits no node
@@ -509,7 +567,7 @@ def test_cancel_on_old_state_does_not_ask(page, base):
     dialogs = []
     page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
     assert fr.evaluate(NOTE_SHOWN) is True  # it is an old state, and the editor has upgraded it in memory
-    assert fr.evaluate("JSON.parse(LOADED).wording") == 3
+    assert fr.evaluate("JSON.parse(LOADED).wording") == 4
     frame.locator("h1").click()
     page.keyboard.press("Escape")
     wait_msg(page, "h3pb:cancel")
@@ -724,7 +782,7 @@ def test_old_dialogue_is_migrated(page, base):
     assert fr.evaluate("JSON.stringify(stateForSave())===LOADED")  # LOADED is taken after migrate: Cancel does not ask
     frame.locator("#bSave").click()
     saved = wait_msg(page, "h3pb:save")["state"]
-    assert saved["wording"] == 3 and saved["vals"]["s1_l1_who"] == "1,2" and saved["vals"]["s1_l1_text"] == "Wait for us"
+    assert saved["wording"] == 4 and saved["vals"]["s1_l1_who"] == "1,2" and saved["vals"]["s1_l1_text"] == "Wait for us"
     assert not {"s1_spk", "s1_line", "s1_lang", "s2_spk", "s2_line"} & set(saved["vals"])
     assert node_run(saved)[0] == plain
     # the same rule for a preset or history entry loaded later (setState), and a new field that is there wins
@@ -1471,7 +1529,7 @@ def test_old_1024_square_offers_768(page, base):
         saved = wait_msg(page, "h3pb:save")["state"]
         out = node_run(saved)
         assert out[0] == plain and out[4:6] == (768, 768) and not notes_of(out, "pixel budget"), out[4:]
-        assert "aspect" not in saved["vals"] and saved["wording"] == 3
+        assert "aspect" not in saved["vals"] and saved["wording"] == 4
         page.wait_for_timeout(400)
         fr.evaluate("undo()")  # one step back to the size the node had
         assert fr.evaluate("[v('shape'),last.wh]") == ["custom", [1024, 1024]] and shown(fr, ["use768"]) == ["use768"]
@@ -3147,7 +3205,7 @@ RUNTIME = "its value is only known when the workflow runs, so the preview uses"
 
 
 def test_clip_controls_first_and_wiring_reachable(page, base):
-    frame, fr = open_embedded(page, base, {"state": dict(REF, wording=2), "graph": graph_of(h3=[h3_ref()])})
+    frame, fr = open_embedded(page, base, {"state": dict(REF, wording=4), "graph": graph_of(h3=[h3_ref()])})
     assert fr.evaluate("[...$('p_clip').children].slice(0,2).map(x=>x.id)") == ["sizeCard", "lengthCard"]
     assert fr.evaluate("$('lengthCard').contains($('shotSeg')) && $('lengthCard').contains($('tl'))")
     before = fr.evaluate("[stateForSave(), last.plain]")
@@ -3716,7 +3774,7 @@ def test_fix_is_asked_only_by_a_click(page, base):
     wait_msg(page, "h3pb:fix", 4)
 
 
-CAST = {"v": 1, "wording": 2, "ui": {"mode": "i2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+CAST = {"v": 1, "wording": 4, "ui": {"mode": "i2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
         "vals": {"subj1_identity": "human \u00b7 woman", "subj1_position": "on the left",
                  "subj2_identity": "human \u00b7 man", "subj2_source": "Picture 1", "subj2_position": "in the center",
                  "subj2_voice": "deep, steady", "subj2_attire": "human \u00b7 in a formal black suit",
@@ -4850,7 +4908,14 @@ def test_formatted_view_keeps_ref_lines(page, base):
     marks = fr.evaluate("[...document.querySelectorAll('#ob .os:nth-child(3) b.m')].map(e=>e.textContent)")
     assert marks == ["partially_preserved", "fully_preserved", "attribute_transfer", "fully_preserved", "weak_reference", "reference", "fully_copy"], marks
     assert fr.evaluate("document.querySelectorAll('#ob .os:nth-child(3) span.s').length") == 5  # [Shot n] in the shot notes
-    # a person: the label everywhere, and the words that describe them where they first appear
+    # a person kept from a picture: the label everywhere, and no words about their look in a shot (their reference leads)
+    p1 = fr.evaluate("[...document.querySelectorAll('#ob span.p1')].map(e=>e.textContent)")
+    assert fr.evaluate("refFirst(1)[0]") == "" and set(p1) == {"<Subject 1>"}, p1
+    assert "<Subject 1>, the " not in desc[1] + desc[2], desc
+    # a person described in words: the words that describe them where they first appear
+    fr.evaluate("$('subj1_retention').value='weak_reference';render()")
+    plain = fr.evaluate("last.plain")
+    desc = fr.evaluate("last.plain").split("detailed_description:\n")[1].split("\n\n")[0].split("\n")
     p1 = fr.evaluate("[...document.querySelectorAll('#ob span.p1')].map(e=>e.textContent)")
     who = fr.evaluate("refFirst(1)[0]")
     assert who.startswith("the ") and who in p1 and "<Subject 1>" in p1, (who, p1)
@@ -4872,7 +4937,7 @@ def test_formatted_view_keeps_ref_lines(page, base):
     assert "\n\n".join(fr.evaluate("window.__copied")) == fr.evaluate("last.plain") and ":\n" not in fr.evaluate("last.plain")
 
 
-REFX = {"v": 1, "wording": 2, "ui": {"mode": "ref2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+REFX = {"v": 1, "wording": 4, "ui": {"mode": "ref2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
         "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man", "subj2_source": "Picture 1",
                  "pic1_role": "subject definition", "s1_subj1_here": True, "s1_subj2_here": True, "s2_subj1_here": True, "s2_subj2_here": True}}
 REFX_NOTES = r"retention marker|any shot|role is still|frame anchor|soundtrack set|speaks but|voice|layer|score"

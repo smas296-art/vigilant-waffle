@@ -178,17 +178,17 @@ def wording_number(value):
     return float(value.strip(" \t\n\r")) if isinstance(value, str) and WORDING_RE.fullmatch(value) else None
 
 
-WORDING_MAX = 3  # the newest wording version build() knows
+WORDING_MAX = 4  # the newest wording version build() knows
 
 
 def wording_of(value):
     """The wording version of a saved state: 1 is the text as it was before the redesign, 2 the redesign's rules, 3 the
-    body-first rules (body3). Missing, non-numeric or below 2 means 1; 2 up to 3 means 2; 3 and above (above 3: a newer
-    editor) is read as 3. The editor's wordingOf() is the same."""
+    body-first rules (body3), 4 the reference-first rules (ref_leads). Missing, non-numeric or below 2 means 1; otherwise
+    the whole number below it, and 4 and above (above 4: a newer editor) is read as 4. The editor's wordingOf() is the same."""
     n = wording_number(value)
     if n is None or not n >= 2:  # NaN compares false
         return 1
-    return 3 if n >= 3 else 2
+    return 4 if n >= 4 else 3 if n >= 3 else 2
 
 
 # --- wording 2 (the redesign): the guide's alignment lines; prompt_options.json "headers_v2" overrides them ---
@@ -759,6 +759,42 @@ def retention_of(kw, j):
     return mk if isinstance(mk, str) and mk in RETENTION else "fully_preserved"
 
 
+REF_LEAD = ("fully_preserved", "partially_preserved")  # wording 4: the retention markers whose reference leads the words
+# wording 4: the look fields a reference that leads holds back, in the order the editor shows them, with the names it gives them
+HELD = (("age", "age"), ("build", "build"), ("proportions", "proportions"), ("appearance", "look"), ("hair", "hair"),
+        ("marks", "marks"), ("palette", "colours"), ("attire", "wardrobe"))
+FOLLOW_REF = " Where the words and {src} differ, follow {src}."  # wording 4: closes the retention line of a reference that leads
+
+
+def ref_leads(kw, j, w):
+    """Wording 4: subject j's look comes from their source (a picture or a video, kept fully or partly), so no words about
+    their body or look compete with it. The editor's refLeads()."""
+    src = kw.get(f"subj{j}_source", "(none)")
+    return (w >= 4 and isinstance(src, str) and src.startswith(("Picture", "Video")) and retention_of(kw, j) in REF_LEAD
+)
+
+
+def held_back(kw, j, w):
+    """Wording 4: the names of the look fields of subject j that their reference holds back (ref_leads); [] for anyone else.
+    A partly kept look still writes the wardrobe, as a change."""
+    if not ref_leads(kw, j, w):
+        return []
+    part = retention_of(kw, j) == "partially_preserved"
+    return [nm for a, nm in HELD if not (part and a == "attire")
+            and (strip(kw.get(f"subj{j}_{a}", "")) if a in ("appearance", "attire") else cast_val(kw, j, a))]
+
+
+def held_note(kw, j, w, ref_max=False):
+    """Wording 4: the note for someone whose reference holds back look fields that are set, or ''."""
+    held = held_back(kw, j, w)
+    if not held:
+        return ""
+    src = kw.get(f"subj{j}_source")
+    return (f"Subject {j} takes their look from <{src}>, so their {listing(held)} {'is' if len(held) == 1 else 'are'} not written. "
+            'For the words to lead, set their retention to attribute_transfer or weak_reference.'
+            + ("" if ref_max else " For the closest likeness, set Reference size to Max."))
+
+
 def ref_definition(kw, j, sheet=False, w=2):
     """What <Subject N> is, for subject slot j (the text after "is ", without the full stop). With a picture or a video as
     the source and a look kept from it (fully or partly): who they are in it, then what to follow. sheet: that picture is a
@@ -776,6 +812,9 @@ def ref_definition(kw, j, sheet=False, w=2):
     if loose:
         return look2(kw, j, w) + (f", {pos} of the frame" if pos else "") + ", " + subst(loose, {"src": f"<{src}>"})
     where = f"across the panels of <{src}>" if sheet else f"{pos} of <{src}>" if pos else f"in <{src}>"
+    if ref_leads(kw, j, w):  # wording 4: who they are in it, and nothing their source shows; a partly kept look may change clothes
+        attire = strip(kw.get(f"subj{j}_attire", "")) if retention_of(kw, j) == "partially_preserved" else ""
+        return f"the {strip(kw.get(f'subj{j}_identity', ''))} {where}" + (", now " + attire if attire else "")
     hair, marks, palette = (cast_val(kw, j, a) for a in ("hair", "marks", "palette"))
     feats = (strip(kw.get(f"subj{j}_attire", "")), "with " + hair if hair else "", "with " + marks if marks else "",
              "dressed in " + palette if palette else "")
@@ -789,6 +828,8 @@ def ref_first(kw, j, w=2):
     the clothes fitted to that build"""
     attire, pos = strip(kw.get(f"subj{j}_attire", "")), detail_of(kw, j, "position")
     more = ([f"{pos} of the frame"] if pos else []) + live2(kw, j)
+    if ref_leads(kw, j, w):  # wording 4: the definition says who they are; here, only what is of the moment
+        return "", live2(kw, j)
     if has_body(kw, j, w):
         prop = cast_val(kw, j, "proportions")
         t = f"the {core2(kw, j)}" + (" with " + prop if prop else "")
@@ -1478,6 +1519,7 @@ class H3PromptBuilder:
         # Only the editor node sends "wording". Every rule added by the redesign sits behind `if W >= 2`, so the
         # classic node and states saved before it (W == 1) keep their text; tests/test_baseline.py pins that.
         W = wording_of(kw.pop("wording", 1))
+        ref_max = kw.pop("refsize", None) == "max"  # the editor node's Reference size (h3_ui), for a note only
         level = kw.pop("check_level", CHECKS[0])
         seed = int(kw.pop("seed", 0))
         scope = kw.pop("random_scope", SCOPES[0])
@@ -1603,7 +1645,8 @@ class H3PromptBuilder:
                 if W >= 2 and own and j not in introduced:  # the label is described where it first appears (guide 5.3)
                     introduced.add(j)
                     who, more = ref_first(kw, j, W)
-                    return f"<Subject {label_of[j]}>" + "".join(", " + x for x in [who] + more), True
+                    rest = [x for x in [who] + more if x]
+                    return f"<Subject {label_of[j]}>" + "".join(", " + x for x in rest), bool(rest)
                 return f"<Subject {label_of[j]}>", False
             if j in introduced:
                 if own and j in fresh:  # wording 2: named by a picture's group sentence, and this is their own first sentence
@@ -1630,6 +1673,8 @@ class H3PromptBuilder:
         if level != CHECKS[2]:
             if W >= 3:  # a pile of look details on top of a body set in words
                 notes += [(False, m) for m in (look_note(kw, j, W) for j in slots if worded(j)) if m]
+            if W >= 4 and ref:  # look fields that a reference holds back
+                notes += [(False, m) for m in (held_note(kw, j, W, ref_max) for j in slots) if m]
             if W >= 2 and not ref:  # the short names carry any detail that tells two apart, not only a position
                 notes += [(True, m) for m in same_name_notes(kw, slots)]
             for a_i, a in enumerate(slots if W < 2 or ref else []):
@@ -2012,7 +2057,8 @@ class H3PromptBuilder:
                 if isinstance(mk, str) and mk not in RETENTION and checking:
                     notes.append((False, f'{lab} has the retention marker "{mk}", which isn\'t one of the guide\'s four, so fully_preserved is used.'))
                 mk = retention_of(kw, j)
-                ret.append(f"{lab} ({shots_note(here, spoke)}): {mk} - {explain(mk, lab, '<' + src + '>')}")
+                ret.append(f"{lab} ({shots_note(here, spoke)}): {mk} - {explain(mk, lab, '<' + src + '>')}"
+                           + (subst(FOLLOW_REF, {"src": f"<{src}>"}) if ref_leads(kw, j, w) else ""))
                 what = "picture" if src.startswith("Picture") else "video"
                 role = pic_role[int(src.split()[1])] if what == "picture" else kw.get(f"video{src.split()[1]}_role", "(unused)")
                 if role == "(unused)" and checking:

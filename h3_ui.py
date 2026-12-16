@@ -207,6 +207,17 @@ def upgrade_vals(vals, ui=None, ms=None):
     return out
 
 
+EDIT_NOTE = "The prompt is the text edited by hand in the builder. Settings changes don't reach it until you choose Back to generated."
+
+
+def edited_text(state):
+    """The prompt edited by hand in the editor (state.edit.text), or None: an edit that is not text, or only blank space,
+    is no edit. The editor's editOf() is the same."""
+    e = state.get("edit")
+    t = e.get("text") if isinstance(e, dict) else None
+    return t if isinstance(t, str) and t.strip() else None
+
+
 def state_to_kwargs(state, c, wording=1):
     """-> (mode, length_label, shot_count, kwargs, notes) for H3PromptBuilder.build."""
     vals = state.get("vals") or {}
@@ -302,16 +313,20 @@ class H3PromptBuilderUI:
             notes += [PACK_NOTE.format(p) for p in core.packs_mod.unknown(packs) if isinstance(p, str)]
         kw.update(seed=seed, pick_mode=pick_mode, check_level=check_level, random_scope=core.SCOPES[0])
         if wording >= 2:
-            kw["wording"] = wording  # 2 or 3: a state keeps the wording it was saved with
+            kw["wording"] = wording  # 2, 3 or 4: a state keeps the wording it was saved with
             if core.wording_number(state["wording"]) > WORDING:
                 notes.append(NEWER_NOTE)
         for k, x in (("length", length), ("seconds", seconds), ("width", width), ("height", height)):
             if x is not None:
                 kw[k] = x
         # output 8, for the H3 reference node's ref_image_size; a state with the earlier wording gives that node's default
-        refsize = kw.pop("refsize", None)
-        refsize = "max" if wording >= 2 and refsize == "max" else "match"
+        refsize = "max" if wording >= 2 and kw.get("refsize") == "max" else "match"
+        kw["refsize"] = refsize  # build() reads it for a note, and leaves it out of the prompt
         out = list(core.H3PromptBuilder().build(mode, label, shots, **kw)) + [refsize]
+        edit = edited_text(state)
+        if edit is not None:  # the prompt edited by hand in the editor is sent as it is
+            out[0] = edit
+            notes.append(EDIT_NOTE)
         if notes:
             lines = "\n".join("- " + n for n in notes)
             out[6] = lines if out[6] == "No problems found." else lines + "\n" + out[6]
