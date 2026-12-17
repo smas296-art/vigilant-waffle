@@ -111,6 +111,13 @@ def case_js(seed):
         /* what the shot is of: nobody, someone (in the shot or not), or typed words; how each line is said */
         {{const e=$('s'+i+'_of');if(coin(.15))mine('s'+i+'_of','steam rising from the cup');else e.value=coin(.5)?'':pick(['Subject 1','Subject 2','Subject 3'])}}
         for(let k=1;k<=MAX_LINES;k++)$(`s${{i}}_l${{k}}_tone`).value=coin(.4)?pick(TONES.concat(['without hurry'])):''}}
+      /* beats: on some shots the list is on, with rows of every kind in any order, joined any way, some of them empty or
+         pointing at someone who is not there; on others rows are filled but the list is off (they must then add nothing) */
+      {{const PH=live($('s1_subj1_action')).filter(Boolean).map(x=>x.split(' \u00b7 ').pop()).concat(OWN);
+        for(let i=1;i<=5;i++){{$('s'+i+'_beats').checked=coin(.35);
+          for(let k=1;k<=MAX_BEATS;k++){{const kind=coin(.55)?pick(BEAT_KINDS):'',P='s'+i+'_b'+k+'_';
+            $(P+'kind').value=kind;$(P+'who').value=pick(['','1','2','3','1','2']);$(P+'join').value=pick(['','','then','while']);$(P+'toward').value=pick(TARGETS);
+            $(P+'what').value=kind==='action'?pick(PH):kind==='line'?pick(['1','2','3','4','x','']):kind==='sound'?pick(['a door slams behind them','A bell rings twice.','a room without echo','']):pick(['left','right','','up'])}}}}}}
       for(let j=1;j<=3;j++)if(coin(.1))mine('subj'+j+'_attire',pick(['in a green hoodie','without shoes']));
       paintSegs();fixCuts();
       /* cut proportions: even, or hand-set (sometimes out of order, which both sides must sort the same way) */

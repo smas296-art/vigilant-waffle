@@ -78,6 +78,9 @@ Before any change, and before any check:
   cover the fields they know.
 - A dropdown that takes the user's own words (`web_src/builder.html::setOwn`) is listed in the state's `typed`, which the
   node reads only to check that text (`h3_ui.py::state_to_kwargs`). A new list that should take them gets `own:true`.
+- A shot's beat list (`h3_core.py::shot_beats`, `web_src/builder.html::shotBeats`) is written by a block of its own in the
+  build and in `compose()`: a new kind of beat, or a new way to join two, is added to both, to `tests/test_flex.py` and to
+  the beat plan in `tests/browser/test_parity_ui.py::flex_js`.
 - Must not move: how a state saved so far is read. Add a key; never rename one or give one a new meaning.
 - Run: `python tests/test_ui_node.py`, `python tests/browser/test_parity_ui.py`, `python tests/browser/test_parity_fuzz.py`.
 

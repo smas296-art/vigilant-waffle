@@ -102,8 +102,14 @@ all on fields only the editor saves, so no saved node changes and the wording ve
 - the user's own words in a list, through a pencil beside its name (the state's `typed` list).
 
 What comes next was planned on 2026-12-17 as a map of decisions (GitHub issue 13, "Map: what the builder must be able to
-say next"): what a shot is of and how a line is said (both built: `s{i}_of`, `s{i}_l{k}_tone`), then beats in a shot,
-sound tied to a moment and across a cut, places and their objects, and the way to a last frame.
+say next"): what a shot is of and how a line is said (both built: `s{i}_of`, `s{i}_l{k}_tone`), then beats in a shot
+(built: `s{i}_beats` and `s{i}_b{k}_*`, up to 8 rows), sound tied to a moment and across a cut, places and their objects,
+and the way to a last frame.
+
+Two things in the beat list differ from the design in issue 18, on purpose: the camera move joined to an action uses the
+camera sentence the builder already writes (not a new amplitude and speed phrase), and the S-numbers of speakers still
+follow the order of the shot's lines, not the order the beats place them in. "while", "as", "enters from" and "exits the
+frame" have not been run on H3 yet.
 
 `tests/test_flex.py` holds the sentences; `tests/browser/test_parity_ui.py` compares 30 setups with all four in play, and
 the random run draws them too. The owner confirms that H3 follows "then", "now" and the three transitions (2026-12-17).
