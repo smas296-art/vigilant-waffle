@@ -985,6 +985,41 @@ def directed_action(get, i, j, action, present, name, named, notes):
     return listing(dict.fromkeys(x for x in parts if x))
 
 
+# --- flexible shots: fields only the editor saves, so a node saved before them keeps its text ---
+BEATS = ("action", "action2", "action3")  # s{i}_subj{j}_*: what one subject does in a shot, in order
+THEN = ", then "  # between two of them
+NOW_FIELDS = ("attire", "state", "prop", "position")  # s{i}_subj{j}_now_*: what has changed about a subject since an earlier shot
+TRANSITIONS = {"cross-dissolve": "the shot cross-dissolves to", "fade": "the shot fades to", "wipe": "the shot wipes to"}  # s{i}_trans
+CUT = "the camera cuts to"
+
+
+def beats_of(get, j):
+    """The second and third thing subject j does in a shot (beatsOf in the editor), without their group names."""
+    out = []
+    for key in BEATS[1:]:
+        value = get(f"subj{j}_{key}")
+        out.append(strip(value) if isinstance(value, str) else "")
+    return out
+
+
+def now_phrase(get, j):
+    """What has changed about subject j in this shot: "now in a yellow raincoat, looking exhausted" ("" when nothing has).
+    The editor's nowPhrase() is the same."""
+    out = []
+    for key in NOW_FIELDS:
+        value = get(f"subj{j}_now_{key}")
+        value = strip(value) if isinstance(value, str) else ""
+        if value in ("", "(none)"):
+            continue
+        out.append(value + " of the frame" if key == "position" else value)
+    return ("now " + ", ".join(out)) if out else ""
+
+
+def transition_of(value):
+    """How a shot after the first begins: a hard cut unless s{i}_trans names another transition (base guide 4.2)."""
+    return TRANSITIONS.get(value, CUT) if isinstance(value, str) else CUT
+
+
 def intro_groups(present, introduced, pic_of):
     """Who first appears together: of the subjects in a shot (`present`, in slot order) that no earlier text has
     named, those in the same input picture, and those in none (0), each as one group when there are two or more.
@@ -1563,6 +1598,7 @@ class H3PromptBuilder:
         # settings of the random draws only; the classic node never sends them.
         look, look_dice = kw.pop("look", None), kw.pop("lookDice", True)
         look = look_of(c, look) if W >= 2 and look_dice is not False else None
+        typed = kw.pop("typed", ())  # the fields that hold the user's own words instead of an option (h3_ui): checked as typed text
         cast_vary = kw.pop("cast_vary", ())  # wording 2: the cast fields marked to vary (h3_ui); their values stay in kw
         kw, picks, info = self.resolve(kw, c, seed, scope == SCOPES[1], step, shot_count, W, look, mode, cast_vary if W >= 2 else ())
         picks_txt = "\n".join(([info] if info else []) + picks) if (picks or info) else "(nothing set to random)"
@@ -1635,6 +1671,9 @@ class H3PromptBuilder:
             for i in range(1, shot_count + 1):
                 check_free_text(f"Shot {i} extra text", kw.get(f"s{i}_extra", ""), notes, W)
             check_free_text("Extra soundscape", kw.get("extra_soundscape", ""), notes, W)
+            for k in typed if W >= 2 else ():
+                if isinstance(kw.get(k), str):
+                    check_free_text(field_label(k), kw[k], notes, W)
             if mode == "fl2va" and shot_count > 1:
                 notes.append((False, "First + last (fl2va) usually uses a single shot, per the official guide."))
 
@@ -1798,7 +1837,14 @@ class H3PromptBuilder:
                 if j in before and has_body(kw, j, W) and worded(j):  # wording 3: the body again, in every later shot
                     txt, comma = txt + ", still " + body3(kw, j), True
                 act = strip(g(f"subj{j}_action"))
-                if "the other subject" in act:
+                then = beats_of(g, j) if W >= 2 else []  # what they do after that, in order
+                if W >= 2 and j in present:
+                    now = now_phrase(g, j)
+                    if now and j in before:  # what has changed since an earlier shot
+                        txt, comma = txt + ", " + now, True
+                    elif now and checking:
+                        notes.append((False, f"Shot {i}: Subject {j}'s changes are left out, because this is the first shot they are in."))
+                if any("the other subject" in a for a in [act] + then):
                     who, tgt, others = None, g(f"subj{j}_target") or "(auto)", [k for k in present if k != j]
                     if tgt == "(auto)":
                         if len(others) == 1:
@@ -1820,10 +1866,13 @@ class H3PromptBuilder:
                             if k not in present:
                                 notes.append((True, f"Shot {i}: Subject {j}'s action is toward Subject {k}, who isn't in this shot."))
                     if who:
-                        act = act.replace("the other subject", name(who, False)[0])
+                        other = name(who, False)[0]
+                        act = act.replace("the other subject", other)
+                        then = [a.replace("the other subject", other) for a in then]
                         named.add(who)
                 if W >= 2:
                     act = directed_action(g, i, j, act, present, name, named, notes)
+                    act = THEN.join(a for a in [act] + then if a)
                 if W >= 2 and known and not act and not comma:  # introduced already and nothing new: no "is present in the scene"
                     bare.append(txt)
                     continue
@@ -1841,7 +1890,7 @@ class H3PromptBuilder:
                 if emb != "(none)":
                     head = f"embedding:{emb} " + head  # my placement: first thing in Shot 1, space-separated
             else:
-                head = f"At {mmss(last_cut)}, the camera cuts to " + ((art(comp) + ": ") if comp else "a new view: ")
+                head = f"At {mmss(last_cut)}, {transition_of(g('trans')) if W >= 2 else CUT} " + ((art(comp) + ": ") if comp else "a new view: ")
             if W >= 2 and not env and head.endswith(": "):  # nothing follows the framing (the place left to the picture): a full stop
                 head = head[:-2] + ". "
             if env and not head.rstrip().endswith(":"):
