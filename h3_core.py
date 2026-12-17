@@ -1017,6 +1017,32 @@ def now_phrase(get, j):
     return ("now " + ", ".join(out)) if out else ""
 
 
+MAX_BEATS = 8
+BEAT_KINDS = ("action", "line", "camera", "enter", "exit", "sound")
+BEAT_WHO = ("action", "enter", "exit")  # the kinds that are someone's
+SIDES = ("left", "right")
+DIGIT_RE = re.compile(r"[1-9]")
+
+
+def shot_beats(kw, i):
+    """The beats of shot i, in order, when the shot is written from its beat list (s{i}_beats is true): one dict per
+    beat that has a kind. A beat is one thing that happens: an action, a line, the camera move, an entrance, an exit or
+    a sound. The editor's shotBeats() is the same."""
+    if kw.get(f"s{i}_beats") is not True:
+        return []
+    out = []
+    for k in range(1, MAX_BEATS + 1):
+        p = f"s{i}_b{k}_"
+        kind = kw.get(p + "kind")
+        if kind not in BEAT_KINDS:
+            continue
+        text = lambda key: kw.get(p + key) if isinstance(kw.get(p + key), str) else ""
+        who = text("who")
+        out.append({"k": k, "kind": kind, "who": int(who) if DIGIT_RE.fullmatch(who) else 0, "what": text("what"),
+                    "toward": text("toward") or "(auto)", "join": text("join")})
+    return out
+
+
 OF_RE = re.compile(r"Subject ([1-9])")  # s{i}_of: a subject slot; any other text is the user's own words
 
 
@@ -1838,8 +1864,16 @@ class H3PromptBuilder:
             present = [j for j in slots if g(f"subj{j}_here")]
             before = set(introduced)  # wording 3: who an earlier shot has named, whose body this shot says again
             named, bare = set(), []  # wording 2: who this shot names; the names of those it has nothing new to say about
+            beats = shot_beats(kw, i) if W >= 2 else []  # the shot is written from its beat list
+            beat_people = {b["who"] for b in beats if b["kind"] in BEAT_WHO and b["who"] in present}
+            entering, first = set(), set()  # who comes into the shot: their first beat is an entrance, so they are not there at its start
+            for b in beats:
+                if b["kind"] in BEAT_WHO and b["who"] in present and b["who"] not in first:
+                    first.add(b["who"])
+                    if b["kind"] == "enter":
+                        entering.add(b["who"])
             if W >= 2 and not ref:  # one sentence for those who first appear together, ahead of their own sentences
-                for k, members in intro_groups(present, introduced, pic_of):
+                for k, members in intro_groups([j for j in present if j not in entering], introduced, pic_of):
                     items = []
                     for j in members:
                         pos = pos_of(j)
@@ -1857,12 +1891,14 @@ class H3PromptBuilder:
                     if k:
                         fresh.update(members)
             for j in present:
+                if j in beat_people:  # their sentences come from the beats
+                    continue
                 known = j in introduced
                 txt, comma = name(j)
                 if j in before and has_body(kw, j, W) and worded(j):  # wording 3: the body again, in every later shot
                     txt, comma = txt + ", still " + body3(kw, j), True
-                act = strip(g(f"subj{j}_action"))
-                then = beats_of(g, j) if W >= 2 else []  # what they do after that, in order
+                act = "" if beats else strip(g(f"subj{j}_action"))  # (with a beat list, actions are beats)
+                then = beats_of(g, j) if W >= 2 and not beats else []  # what they do after that, in order
                 if W >= 2 and j in present:
                     now = now_phrase(g, j)
                     if now and j in before:  # what has changed since an earlier shot
@@ -1903,6 +1939,101 @@ class H3PromptBuilder:
                     continue
                 named.add(j)
                 subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
+            # ---- the beats: what happens in the shot, in its order. A line beat is filled in below, when the lines are written.
+            beat_parts, cam_beat = [], False
+            if beats:
+                opened, directed, cur = set(), set(), None  # cur: [the sentence so far, its kind, whose it is]
+                cam = camera_phrase(g("motion"), g("amplitude"), g("speed"))
+
+                def who_text(j):
+                    """Subject j at the head of a clause: on their first beat of the shot as a subject sentence opens
+                    (described where they first appear; what has changed about them), after that by name."""
+                    if j in opened:
+                        return name(j, False)[0], False
+                    opened.add(j)
+                    txt, comma = name(j)
+                    if j in before and has_body(kw, j, W) and worded(j):
+                        txt, comma = txt + ", still " + body3(kw, j), True
+                    now = now_phrase(g, j)
+                    if now and j in before:
+                        txt, comma = txt + ", " + now, True
+                    elif now and checking:
+                        notes.append((False, f"Shot {i}: Subject {j}'s changes are left out, because this is the first shot they are in."))
+                    return txt, comma
+
+                for b in beats:
+                    k, kind, j, join = b["k"], b["kind"], b["who"], b["join"]
+                    if kind == "line":
+                        if cur:
+                            beat_parts.append(cap(cur[0]) + ".")
+                        cur = None
+                        beat_parts.append(("line", int(b["what"]) if DIGIT_RE.fullmatch(b["what"]) else 0))
+                        continue
+                    if kind == "sound":
+                        text = trim(one_line(b["what"]))
+                        if not text:
+                            continue
+                        if checking:
+                            check_free_text(f"Shot {i}, beat {k}", text, notes, W)
+                        if cur:
+                            beat_parts.append(cap(cur[0]) + ".")
+                        cur = None
+                        beat_parts.append(cap(text) if text[-1] in ".!?" else cap(text) + ".")
+                        continue
+                    if kind == "camera":
+                        if not cam or cam_beat:  # no camera move is set, or it is written already
+                            continue
+                        cam_beat = True
+                        if join == "while" and cur:
+                            cur[0] += " while t" + cam[1:-1]
+                        else:
+                            if cur:
+                                beat_parts.append(cap(cur[0]) + ".")
+                            cur = [cam[:-1], "camera", 0]
+                        continue
+                    if j not in present:
+                        if checking:
+                            notes.append((False, f"Shot {i}, beat {k}: Subject {j} isn't in this shot, so the beat is left out."
+                                          if j else f"Shot {i}, beat {k} has nobody to do it, so it is left out."))
+                        continue
+                    if kind == "action":
+                        verb = strip(b["what"])
+                        if "the other subject" in verb:
+                            who, others = None, [x for x in present if x != j]
+                            m = re.fullmatch(r"Subject ([1-9])", b["toward"])
+                            if m and int(m[1]) != j and int(m[1]) in present:
+                                who = int(m[1])
+                            elif not m and len(others) == 1:
+                                who = others[0]
+                            if who:
+                                verb = verb.replace("the other subject", name(who, False)[0])
+                                named.add(who)
+                            else:
+                                notes.append((True, f'Shot {i}, beat {k}: the action points at "the other subject". '
+                                                    "Pick someone else in this shot for it to be toward."))
+                        if j not in directed:  # their directions (gaze, posture ...) go with their first action
+                            directed.add(j)
+                            verb = directed_action(g, i, j, verb, present, name, named, notes)
+                        if not verb:
+                            continue
+                    else:
+                        side = b["what"] if b["what"] in SIDES else ""
+                        verb = ("enters" + (f" from the {side}" if side else "")) if kind == "enter" else ("exits the frame" + (f" to the {side}" if side else ""))
+                    named.add(j)
+                    if join == "then" and cur and cur[1] in BEAT_WHO and cur[2] == j:  # the same person goes on
+                        cur[0] += THEN + verb
+                        continue
+                    txt, comma = who_text(j)
+                    clause = txt + ("," if comma else "") + " " + verb
+                    if join == "while" and cur:
+                        cur[0] += (" as " if cur[1] == "camera" else " while ") + clause
+                        cur[1], cur[2] = kind, j
+                    else:
+                        if cur:
+                            beat_parts.append(cap(cur[0]) + ".")
+                        cur = [clause, kind, j]
+                if cur:
+                    beat_parts.append(cap(cur[0]) + ".")
             of = shot_of(g("of"), i, present, short_or_label, named, notes if checking else []) if W >= 2 else ""
             if bare and not named.intersection(present) and not any(j in present for _, ids, _ in shot_lines(kw, i, slots, checking, []) for j in ids):
                 subs.append(f"The shot shows {listing(bare)}.")  # nobody in it is named otherwise: one sentence says who it shows
@@ -1941,6 +2072,7 @@ class H3PromptBuilder:
                 head = head.rstrip(" ")
             parts = [head + body, anc, ost,
                      camera_phrase(g("motion"), g("amplitude"), g("speed")), kw.get(f"s{i}_extra", "").strip()]
+            said = {}  # the sentence of each written line, by its number
             if W >= 2:  # conversations: new fields only (h3_ui.upgrade_vals fills them from the old ones)
                 spoken = 0  # the words of the shot's lines (inside <d>, the language tag not counted)
                 for k, ids, text in shot_lines(kw, i, slots, checking, notes):
@@ -1967,10 +2099,20 @@ class H3PromptBuilder:
                             accent = cast_val(kw, ids[0], "accent")
                             tb = timbre.get(ids[0], "")
                         voiced.add(ids[0])
-                    parts.append(line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
+                    said[k] = line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
                                                [nums[j] for j in ids], verb, off,
                                                subst(c["dialogue_format"], {"lang": lang, "line": text}),
-                                               voice, ref, all(j in present for j in ids), accent, tb, tone))
+                                               voice, ref, all(j in present for j in ids), accent, tb, tone)
+                if beats:  # the beats in their order, each line where its beat is; a line with no beat follows them
+                    placed = []
+                    for q, b in enumerate(beat_parts):  # (a line is written once, at its first beat)
+                        if isinstance(b, tuple):
+                            beat_parts[q] = "" if b[1] in placed else said.get(b[1], "")
+                            placed.append(b[1])
+                    parts = parts[:3] + beat_parts + \
+                        ([] if cam_beat else parts[3:4]) + parts[4:] + [t for k, t in said.items() if k not in placed]
+                else:
+                    parts += list(said.values())
                 span = (cuts[i - 1] * 24 if i < shot_count else frames * 10) - (cuts[i - 2] * 24 if i > 1 else 0)  # in 240ths of a second
                 if spoken * 96 > span:  # more than 2.5 words a second: the lines can't be said in the shot
                     tenths = (span * 10 + 120) // 240

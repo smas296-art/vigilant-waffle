@@ -154,6 +154,91 @@ def test_how_a_line_is_said():
     assert 'Shot 1, line 1 delivery says "without".' in out[6], out[6]
 
 
+def beat(i, k, kind, who="", what="", join="", toward=""):
+    return {f"s{i}_b{k}_kind": kind, f"s{i}_b{k}_who": who, f"s{i}_b{k}_what": what, f"s{i}_b{k}_join": join, f"s{i}_b{k}_toward": toward}
+
+
+def beats(i, *bs):
+    out = {f"s{i}_beats": True}
+    for b in bs:
+        out.update(b)
+    return out
+
+
+def desc(out):
+    return next(x for x in out[0].split("\n") if "description: " in x or x.startswith("[Shot"))
+
+
+TWO = dict(subj2_identity=MAN, s1_subj2_here=True, s2_subj2_here=True)
+
+
+def test_beats_are_written_in_their_order():
+    """The reference guide's example, in the builder's words: he enters, she reacts, she speaks, she acts while he acts."""
+    vals = beats(1, beat(1, 1, "enter", "2", "left"), beat(1, 2, "action", "1", "jerks her hand back"),
+                 beat(1, 3, "line", what="1"), beat(1, 4, "action", "1", "guards the cookie"),
+                 beat(1, 5, "action", "2", "pulls the dog back", join="while"))
+    vals.update(line(1, 1, "1", "Watch your dog!", verb="shouts", tone="with light annoyance"))
+    out = run(st(s1_motion="static shot", **TWO, **vals))
+    d = desc(out)
+    assert ("A man enters from the left. A woman jerks her hand back. The woman (S1) shouts with light annoyance: "
+            "<d>[English] Watch your dog!</d> The woman guards the cookie while the man pulls the dog back. "
+            "The camera holds a static shot.") in d, d
+
+
+def test_a_beat_goes_on_with_then_and_the_camera_joins_with_as():
+    vals = beats(1, beat(1, 1, "camera"), beat(1, 2, "action", "1", WALK, join="while"), beat(1, 3, "action", "1", SIT, join="then"),
+                 beat(1, 4, "exit", "1", "right"))
+    out = run(st(s1_motion="push in", s1_amplitude="small", s1_speed="slow", **vals))
+    d = desc(out)
+    assert ("The camera slowly pushes in by a small amount as a woman walks slowly forward, then sits and watches. "
+            "The woman exits the frame to the right.") in d, d
+    assert d.count("The camera") == 1, d  # the camera move is written once, where its beat is
+    # the camera joined onto an action
+    vals = beats(1, beat(1, 1, "action", "1", WALK), beat(1, 2, "camera", join="while"))
+    out = run(st(s1_motion="push in", s1_speed="slow", **vals))
+    assert "A woman walks slowly forward while the camera slowly pushes in." in desc(out), desc(out)
+
+
+def test_beats_take_the_place_of_the_action_fields():
+    """With a beat list, the action fields of the shot are not read; someone in the shot with no beat is still named."""
+    vals = beats(1, beat(1, 1, "action", "1", SMILE))
+    out = run(st(s1_subj1_action=WALK, s1_subj1_action2=SIT, s1_subj2_action=WALK, **TWO, **vals))
+    d = desc(out)
+    assert "walks slowly forward" not in d and "A woman and a man appear together. The woman smiles faintly." in d, d
+    # off: the fields are read as before, whatever the beats hold
+    vals["s1_beats"] = False
+    assert "A woman walks slowly forward, then sits and watches." in desc(run(st(s1_subj1_action=WALK, s1_subj1_action2=SIT, **vals)))
+
+
+def test_beats_keep_a_persons_opening_and_directions():
+    vals = beats(2, beat(2, 1, "action", "1", SIT), beat(2, 2, "action", "1", SMILE))
+    out = run(st(shots=2, s1_subj1_action=WALK, s2_subj1_now_state="human · looking exhausted", s2_subj1_posture="leans forward", **vals))
+    assert "The woman, now looking exhausted, sits and watches and leans forward. The woman smiles faintly." in desc(out), desc(out)
+
+
+def test_a_line_with_no_beat_follows_the_beats_and_a_sound_is_a_sentence():
+    vals = beats(1, beat(1, 1, "action", "1", WALK), beat(1, 2, "sound", what="a door slams somewhere behind her"),
+                 beat(1, 3, "line", what="2"), beat(1, 4, "line", what="2"))
+    vals.update(line(1, 1, "1", "One."))
+    vals.update(line(1, 2, "1", "Two."))
+    d = desc(run(st(**vals)))
+    assert ("A woman walks slowly forward. A door slams somewhere behind her. The woman (S1) says: <d>[English] Two.</d> "
+            "The woman (S1) says: <d>[English] One.</d>") in d, d
+    assert d.count("Two.") == 1, d
+
+
+def test_beat_notes():
+    vals = beats(1, beat(1, 1, "action", "2", WALK), beat(1, 2, "action", "", WALK),
+                 beat(1, 3, "action", "1", "interaction · looks at the other subject"), beat(1, 4, "sound", what="a room without echo"))
+    out = run(st(**vals))
+    for note in ("Shot 1, beat 1: Subject 2 isn't in this shot, so the beat is left out.", "Shot 1, beat 2 has nobody to do it, so it is left out.",
+                 'Shot 1, beat 3: the action points at "the other subject". Pick someone else in this shot for it to be toward.',
+                 'Shot 1, beat 4 says "without".'):
+        assert note in out[6], (note, out[6])
+    out = run(st(**TWO, **beats(1, beat(1, 1, "action", "1", "interaction · looks at the other subject", toward="Subject 2"))))
+    assert "A woman looks at a man." in desc(out) or "looks at the man" in desc(out), desc(out)
+
+
 def test_saved_nodes_keep_their_text():
     """The classic node never sends these fields, and a wording-1 state that somehow held them writes nothing new."""
     vals = dict(s1_subj1_action=WALK, s1_subj1_action2=SIT, s2_trans="fade", s2_subj1_now_state="human · looking exhausted", s2_cut="5.0",
