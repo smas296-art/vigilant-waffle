@@ -74,6 +74,13 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.02em}
 .f:hover .lock,.lock:focus-visible,.lock.on{opacity:1}
 .lock.on{color:var(--acc)}
 @media (hover:none){.lock{opacity:.55}}
+.ownb{border:0;background:none;padding:1px 2px;color:var(--mut);opacity:.55;cursor:pointer;border-radius:5px;transition:opacity .15s,color .15s;line-height:0;margin-left:auto}
+.ownb svg{width:13px;height:13px}
+.f:hover .ownb,.ownb:focus-visible{opacity:1}
+.f.own .ownb{color:var(--acc);opacity:1}
+.ownRow{display:flex;gap:6px;margin-top:6px}
+.ownRow input{flex:1;min-width:0}
+.ownRow .ib{padding:5px 9px;font-size:12px}
 select,input[type=text],input[type=number],textarea{width:100%;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:9px;padding:8px 10px;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}
 select{appearance:none;-webkit-appearance:none;padding-right:28px;cursor:pointer;text-overflow:ellipsis;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center}
 select.unset{color:var(--mut)}
@@ -315,6 +322,7 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .dirTop small{color:var(--mut);overflow-wrap:anywhere}
 .dirFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(162px,100%),1fr));gap:10px}
 .dirMore{border-top:1px solid var(--bd);padding-top:6px}
+.thenRow{margin-top:10px}
 .dirMore summary{color:var(--acc);font-size:13px;cursor:pointer;font-weight:600}
 .dirMore summary span{font-weight:400;color:var(--mut);margin-left:8px;overflow-wrap:anywhere}
 .dirTools,.dirSave{margin-top:10px}
@@ -1639,7 +1647,7 @@ const flat=g=>flatP(g).map(p=>p[0]);
    h3_packs.merged() does for the node, so the preview and a run draw from the same list. A list is fetched when something
    needs it: a picker opening, a dice mark, Vary all, Shuffle, Preview a run, or a saved value the options file lacks. */
 const CAT_RES=[[/^s[0-9]+_subj[0-9]+_(expression|gaze|orientation|posture|movement|gesture|intensity)$/,m=>"direction."+m[1]],
-  [/^s[0-9]+_subj[0-9]+_action$/,()=>"subjects.action"],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
+  [/^s[0-9]+_subj[0-9]+_action[23]?$/,()=>"subjects.action"],[/^s[0-9]+_subj[0-9]+_now_(attire|state|prop)$/,m=>"subjects."+m[1]],[/^s[0-9]+_trans$/,()=>null],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
   [/^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
   [/^s[0-9]+_([a-z_]+)$/,m=>"fields."+m[1]],[/^snd_([a-z_]+)$/,m=>"soundscape."+m[1]],[/^mus_([a-z_]+)$/,m=>"music."+m[1]],
   [/^extras_who$/,()=>"cast.extras"],[/^extras_doing$/,()=>"cast.extras_doing"],[/^relation$/,()=>"cast.relations"],[/^formation$/,()=>"cast.formations"]];
@@ -1902,8 +1910,10 @@ function buildDirections(){
     const card=$("sis"+i+"_"+j),p=subjectPrefix(i,j);
     const presence=card.querySelector(".tg"),action=$("f_"+p+"action"),target=$("f_"+p+"target");
     card.parentElement.className="subjectList";
+    const acts=()=>flatP(cfg.subjects.action),then=k=>sel(p+k,flatP(cfg.subjects.action),k==="action2"?"then":"and then",{own:true,src:acts});
     card.replaceChildren(h("div",{class:"dirTop"},presence,h("small",{id:p+"sourceLabel"})),
-      h("div",{class:"dirFields"},action,target),directionPanel(i,j),
+      h("div",{class:"dirFields"},action,target),h("div",{class:"dirFields thenRow",id:p+"then"},then("action2"),then("action3")),
+      i>1?nowPanel(i,j):null,directionPanel(i,j),
       h("input",{type:"hidden",id:p+"pins",value:""}));
     for(const k of DIRECTION_FIELDS){
       const id=p+k,fl=$("f_"+id).querySelector(".fl"),label="Pin "+k+" for Subject "+j;
@@ -1912,6 +1922,16 @@ function buildDirections(){
         onclick:()=>pinDirection(p,k)},svg("lock")));
     }
   }
+}
+/* what has changed about someone since an earlier shot: their clothes, state, prop and place, for this shot only */
+function nowPanel(i,j){
+  const p=subjectPrefix(i,j)+"now_",S=cfg.subjects;
+  return h("details",{class:"dirMore nowMore",id:p+"details"},
+    h("summary",{},"Changes since an earlier shot",h("span",{id:p+"summary"})),
+    h("div",{class:"dirFields"},
+      ...["attire","state","prop"].map(a=>sel(p+a,flatP(S[a]),NOW_LABEL[a],{own:true,src:()=>flatP(cfg.subjects[a])})),
+      sel(p+"position",POSITIONS,NOW_LABEL.position)),
+    h("div",{class:"dirHint",id:p+"hint"},"Written after their name in this shot, as in “the woman, now in a yellow raincoat, looking exhausted”. Leave empty for no change."));
 }
 function paintDirections(i){
   for(const j of range(cfg.subjects.max_subjects)){
@@ -1922,6 +1942,7 @@ function paintDirections(i){
     $(p+"sourceLabel").textContent="Subject "+j+(ui.mode==="ref2va"&&source!=="(none)"?" · "+source:pic?" · Picture "+pic:"");
     const used=DIR_KEYS.filter(k=>v(p+k));
     $(p+"summary").textContent=used.length?used.map(cap).join(", "):"Expression, gaze, movement…";
+    if(i>1){const now=nowPhrase(k=>v("s"+i+"_"+k),j);$(p+"now_summary").textContent=now?cap(now):"Clothes, state, prop, place…"}
     for(const k of DIRECTION_FIELDS){
       const button=$(p+k+"_pin"),on=pinned(p,k);
       if(button.getAttribute("aria-pressed")!==String(on)){
@@ -2259,6 +2280,34 @@ const OLD_ASPECT={"16:9 \u00b7 1344\u00d7768 (native)":"16:9","9:16 \u00b7 768\u
 const NEG=/\b(no|not|don't|dont|do not|never|without|avoid|nothing|nobody|no one)\b/i,QSP=/\b(says?|said|asks?|asked|shouts?|shouted|whispers?|whispered|yells?|yelled|replies|replied)\b[^"\u201c\u201d]{0,25}["\u201c]/i,RNG=/\[?\s*\d+(?:\.\d+)?\s*s?\s*(?:-|\u2013|to)\s*\d+(?:\.\d+)?\s*s(?:ec(?:onds?)?)?\b\s*\]?/i,EMO=/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2B55}]/u;
 function checkText(where,t,W,tab){if(!t)return;const m=t.match(NEG);if(m)W.push([tab,`${where} says "${m[0]}". H3 runs without a negative prompt, so this can add the very thing you want to exclude. Describe what should be there instead.`]);if(QSP.test(t))W.push([tab,`${where} looks like dialogue in quotation marks. Put a spoken line in the shot's dialogue lines so it goes in <d> tags, and text that is seen in the picture in the shot's on-screen text box.`]);if(RNG.test(t))W.push([tab,`${where} has a time range. H3 wants single cut times: add a shot and set where it starts.`])}
 const strip=x=>x&&typeof x==="string"?x.split(SEP).slice(-1)[0].trim():"";
+/* ---------- flexible shots (h3_core BEATS, NOW_FIELDS, TRANSITIONS; the functions have the same names there) ----------
+   What one subject does in a shot, in order; what has changed about them since an earlier shot; how a shot after the first begins. */
+const THEN=", then ",NOW_FIELDS=["attire","state","prop","position"],NOW_LABEL={attire:"wearing now",state:"state now",prop:"holding now",position:"position now"},
+  TRANSITIONS={"cross-dissolve":"the shot cross-dissolves to",fade:"the shot fades to",wipe:"the shot wipes to"},CUT="the camera cuts to",TRANS=["cut","cross-dissolve","fade","wipe"];
+const beatsOf=(g,j)=>["action2","action3"].map(k=>{const x=g(`subj${j}_${k}`);return typeof x==="string"?strip(x):""});
+const nowPhrase=(g,j)=>{const out=[];for(const k of NOW_FIELDS){let x=g(`subj${j}_now_${k}`);x=typeof x==="string"?strip(x):"";if(!x||x==="(none)")continue;out.push(k==="position"?x+" of the frame":x)}
+  return out.length?"now "+out.join(", "):""};
+const transitionOf=x=>typeof x==="string"&&Object.prototype.hasOwnProperty.call(TRANSITIONS,x)?TRANSITIONS[x]:CUT;
+/* ---------- your own words in a list ----------
+   typed: field id -> the text typed into it. The field holds the user's words while its value is still that text; such a field is
+   saved in the state's "typed" list, and the node checks it as typed text (h3_ui "typed"). The text is an option of that one
+   dropdown, marked data-own, so picking something else and coming back to it both work. */
+let typed=new Map();
+const isTyped=id=>typed.has(id)&&$(id)&&typed.get(id)===$(id).value,typedIds=()=>[...typed.keys()].filter(isTyped).sort();
+const typedText=x=>typeof x==="string"&&x!==""&&[...typed.values()].includes(x);
+function ownOpt(e,x){if(![...e.options].some(o=>o.value===x))e.append(h("option",{value:x,data:{w:0,x:1,own:1}},`${x} (your words)`))}
+/* a value a dropdown's list lacks: the user's own words when they are known as such and the field takes them, otherwise a value
+   from an older options file ("" back: the caller reports it as before) */
+function ownVal(e,id,x){if(!e._own||!typedText(x))return false;ownOpt(e,x);typed.set(id,x);return true}
+function setOwn(id,text){const e=$(id),x=oneLine(text||"").trim();if(!e||!x)return;commit();
+  if(optsOf(e).some(o=>o.value===x&&!o.dataset.x)){typed.delete(id)}else{typed.set(id,x);ownOpt(e,x)}
+  e.value=x;stale.delete(id);if(EMBED)locks.delete(id);e.dispatchEvent(new Event("change"));commit()}
+function ownRow(id,label){const e=$(id),f=$("f_"+id);if(!e||!f)return;let row=f.querySelector(".ownRow");
+  if(row){row.remove();return}
+  const box=h("input",{type:"text",maxLength:200,placeholder:"Your own words, as they go into the sentence","aria-label":"Your own words for "+label,data:{nosave:"1"},value:isTyped(id)?e.value:""}),
+    use=()=>{const x=box.value;row.remove();setOwn(id,x)};
+  box.onkeydown=ev=>{if(ev.key==="Enter"){ev.preventDefault();ev.stopPropagation();use()}else if(ev.key==="Escape"){ev.preventDefault();ev.stopPropagation();row.remove()}};
+  row=h("div",{class:"ownRow"},box,h("button",{type:"button",class:"ib",onclick:use},"Use"));f.append(row);box.focus()}
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 const mmss=t=>{const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,"0")+":"+s.toFixed(3).padStart(6,"0")};
 const v=id=>{const e=$(id);return e?(e.type==="checkbox"?e.checked:e.value):""};
@@ -2274,6 +2323,7 @@ function sel(id,opts,label,o={}){
   const s=h("select",{id,onchange:()=>{if(isGov(id))own.add(id);o.onchange&&o.onchange();render()}});  // a governed field changed by hand is the user's from now on
   /* o.src: the field's list from the options file, read again when a turned-on pack adds to it (refreshCats) */
   if(o.src){s._src=o.src;s._cat=catOf(id)}
+  if(o.own)s._own=true;
   lazyValue(s);setModel(s,pairs(opts));
   s.addEventListener("mousedown",e=>{if(e.button===0&&pickerWanted(s)){e.preventDefault();openPicker(s)}});
   s.addEventListener("keydown",e=>{const k=e.key;if(!pickerWanted(s)||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -2281,7 +2331,8 @@ function sel(id,opts,label,o={}){
   if(o.def!=null)s.value=o.def;
   if(o.shuf)s.dataset.shuf="1";
   const lk=o.shuf?h("button",{type:"button",class:"lock",title:EMBED?"Vary on each run":"Lock: Shuffle and Batch leave this field alone","aria-label":(EMBED?"Vary ":"Lock ")+label,onclick:()=>toggleLock(id)},svg(EMBED?"dice":"unlock")):null;
-  return h("div",{class:"f",id:"f_"+id},h("div",{class:"fl"},h("label",{htmlFor:id},label),lk),s);
+  const pen=o.own?h("button",{type:"button",class:"ownb",id:id+"_own",title:"Write your own words instead of picking from the list","aria-label":"Your own words for "+label,onclick:()=>ownRow(id,label)},svg("edit")):null;
+  return h("div",{class:"f",id:"f_"+id},h("div",{class:"fl"},h("label",{htmlFor:id},label),pen,lk),s);
 }
 function txt(id,label,ta,val,ph){const e=h(ta?"textarea":"input",{id,type:ta?null:"text",value:val||"",placeholder:ph||"",oninput:render});if(ta)e.rows=2;return h("div",{class:"f"},h("div",{class:"fl"},h("label",{htmlFor:id},label)),e)}
 function tog(id,label,on,cb){return h("label",{class:"tg"},h("input",{type:"checkbox",id,checked:!!on,onchange:()=>{if(isGov(id))own.add(id);cb&&cb();render()}}),h("i"),h("span",{},label))}
@@ -2349,9 +2400,9 @@ function subjType(j){const x=v(`subj${j}_identity`);return x.includes(SEP)?x.spl
 /* `picked`: the identity was just picked by hand. Someone who is no longer a person then loses the fields that only a person has
    (age, hair, accent ...): the prompt ignores them anyway, and they would come back with the next person picked for the slot. It is
    part of the same undo step. A loaded state is left as it is. */
-function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"]){const s=$(`subj${j}_${a}`);if(!s)continue;
+function filterSubj(j,picked){const on=v("matchType")!==false,t=subjType(j);for(const a of["appearance","attire","state","prop"])for(const s of[$(`subj${j}_${a}`),...range(maxShots()).map(i=>$(`s${i}_subj${j}_now_${a}`))]){if(!s)continue;  // (and what has changed about them in each shot)
     s._off=new Set(on&&t?s._L.map(p=>p[0].includes(SEP)?p[0].split(SEP)[0]:"").filter(g=>g&&g!==t):[]);  /* (a long list: optsOf reads it) */
-    s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP))s.value=""}
+    s.querySelectorAll("optgroup").forEach(g=>{const ok=!on||!t||g.label===t;g.hidden=!ok;g.disabled=!ok});if(on&&t&&s.value&&!s.value.startsWith(t+SEP)&&!isTyped(s.id))s.value=""}
   if(picked&&t&&t!=="human")for(const a of CAST_FIELDS){const id=`subj${j}_${a}`,e=$(id);if(e){e.value=FRESH[id];locks.delete(id);stale.delete(id)}}}
 /* ---------- the cast's wording (h3_core has a function of the same name for each of these) ----------
    CAST: what prompt_options.json "cast" holds when the file has no such key (an older file), list by list. */
@@ -3041,7 +3092,7 @@ function buildChrome(){
 function build(){
   const S=cfg.subjects,ms=S.max_subjects,P=$("panels"),F=cfg.fields;
   /* a shot's dropdown from the options file; the kinds a picture can settle (PIC_KINDS) get AS_PIC on top (weight 0), the default stays the first real option */
-  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true,src:()=>cfg.fields[k]});
+  const fsel=(i,k,label)=>{if(!PIC_KINDS.includes(k))return sel(`s${i}_${k}`,F[k],label,{shuf:true,own:true,src:()=>cfg.fields[k]});
     const withPic=()=>[[AS_PIC,0]].concat(pairs(cfg.fields[k]).filter(p=>p[0]!==AS_PIC));
     const real=pairs(F[k]).filter(p=>p[0]!==AS_PIC),f=sel(`s${i}_${k}`,withPic(),label,{shuf:true,def:real.length?real[0][0]:null,src:withPic});
     f.querySelector("option").dataset.aspic="1";return f};
@@ -3160,7 +3211,7 @@ function build(){
         h("button",{type:"button",class:"mini",id:"castLib"+j,"aria-expanded":"false","aria-controls":"charLib",title:"Saved characters: apply one to this subject, rename, delete, export, import",onclick:()=>CH.open?closeLib():openLib(j)},svg("crowd"),h("span",{id:"castLibN"+j},"Characters")),
         h("button",{type:"button",class:"mini",id:"castClr"+j,title:"Clear this subject: everything about them and their part in every shot. Their spoken lines stay with this place in the cast and are left out until someone is picked.",onclick:()=>clearPerson(j)},svg("reset"),"Clear")),
       chipF("identity","Who",flatP(S.identity),{shuf:true,src:()=>flatP(cfg.subjects.identity),onchange:()=>filterSubj(j,true),pre:h("div",{class:"seg sm",id:"castType"+j,role:"group","aria-label":"Type"})}),
-      ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true,src:()=>flatP(cfg.subjects[a])})),
+      ...["appearance","attire","state","prop"].map(a=>chipF(a,PERSON_LABEL.human[a],flatP(S[a]),{shuf:true,own:true,src:()=>flatP(cfg.subjects[a])})),
       chipF("position","Position",POSITIONS,{onchange:()=>ownPlace(j)}),
       chipF("source","Source",SRC,{post:h("div",{class:"hint",id:"srcHint"+j})}),chipF("retention","Retention",RET),
       more);
@@ -3190,12 +3241,13 @@ function build(){
       h("div",{class:"sec",id:"framing"+i,data:{jump:"Framing and camera"},style:"margin-top:0"},"Framing and camera"),
       h("div",{class:"grid"},
         i>1?h("input",{type:"hidden",id:`s${i}_cutp`,value:""}):null,  // where the shot starts, as a proportion of the clip; "" is even spacing
+        i>1?sel(`s${i}_trans`,TRANS,"transition into this shot"):null,  // a hard cut unless another is picked (base guide 4.2)
         ...frame.map(k=>fsel(i,k,k)),
         sel(`s${i}_motion`,MOTIONS,"camera motion",{shuf:true}),sel(`s${i}_amp`,AMPS,"amplitude"),sel(`s${i}_speed`,SPEEDS,"speed"),sel(`s${i}_anchor`,PICS,"frame anchor (full ref)")),
       h("div",{class:"sec",id:"place"+i,data:{jump:"Place and conditions"}},"Place and conditions"),
       h("div",{class:"grid"},...cond.map(k=>fsel(i,k,k.replace(/_/g," ")))),
       h("div",{class:"sec",id:"actions"+i,data:{jump:"Subjects in this shot"}},"Subjects in this shot"),
-      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis p"+pcOf(j),id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true,src:()=>flatP(cfg.subjects.action)}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
+      h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis p"+pcOf(j),id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true,own:true,src:()=>flatP(cfg.subjects.action)}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
       h("div",{class:"sec",id:"screen"+i,data:{jump:"On-screen text"}},"On-screen text"),
       h("div",{class:"grid"},sel(`s${i}_ost_on`,ostOpts(),"shown on",{src:ostOpts}),txt(`s${i}_ost`,"text, word for word",false,"","e.g. OPEN")),
       h("div",{class:"hint",style:"margin-top:6px"},"Words that are seen in the picture. Written as: A sign reading \u201cOPEN\u201d is clearly visible."),
@@ -3364,7 +3416,7 @@ function syncShotLinks(){
 }
 /* give a dropdown the value of another; a value its list lacks (from an older options file) moves with it */
 function copyVal(from,to){const a=$(from),b=$(to);if(!a||!b)return;
-  if(!optsOf(b).some(o=>o.value===a.value)){b.append(h("option",{value:a.value,data:{w:0,x:1}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value);lateCat(to)}
+  if(!optsOf(b).some(o=>o.value===a.value)&&!ownVal(b,to,a.value)){b.append(h("option",{value:a.value,data:{w:0,x:1}},`${a.value||"(none)"} (not in config)`));stale.set(to,a.value);lateCat(to)}
   b.value=a.value;fetchLate()}
 /* Into a picture mode: look, framing, place, time of day, atmosphere and lighting that are not the user's (never picked, and not
    from a loaded state) become AS_PIC.
@@ -3387,7 +3439,7 @@ const shotIds=i=>Object.keys(FRESH).filter(id=>id.startsWith(`s${i}_`));  // eve
 /* give any field a value; a value a dropdown's list lacks (from an older options file) is kept and reported like on load */
 function putVal(id,x){const e=$(id);if(!e)return;if(e.type==="checkbox"){e.checked=!!x;return}
   if(e.tagName==="SELECT")x=aliasOf(id,x);
-  if(e.tagName==="SELECT"&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(id);if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
+  if(e.tagName==="SELECT"&&!optsOf(e).some(o=>o.value===x)&&!ownVal(e,id,x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(id);if(!/_l[0-9]+_(who|verb)$/.test(id))stale.set(id,x)}
   e.value=x;fetchLate()}
 /* a shot as a new one holds it: every field at its default, and in a picture mode look, framing and place left to the picture */
 function resetShot(i){const pf=FRAME_PICS[ui.mode]?picFields():[];for(const id of shotIds(i))putVal(id,pf.includes(id)?AS_PIC:FRESH[id])}
@@ -3477,6 +3529,8 @@ function compose(frames=real().frames){
   for(const i of range(n))if((i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0)<240)W.push(["clip",`Shot ${i} lasts under 1 second.`]);  // in 240ths of a second
   const emb=(v("emb")||"").trim().replace(/\.(safetensors|pt|bin|ckpt)$/i,"");if(/\s/.test(emb))W.push(["clip","Embedding names can't contain spaces; use the file name exactly."]);
   if(mode==="fl2va"&&n>1)W.push(["clip","First + last usually uses a single shot (official guide)."]);
+  for(const id of typedIds()){const m=/^s(\d+)_/.exec(id);if(m&&+m[1]>n)continue;  // the user's own words in a list: checked as typed text (h3_core "typed")
+    checkText(fieldLabel(id),v(id),W,m?"shots":/^subj/.test(id)?"subjects":/^(snd|mus)_/.test(id)?"audio":"clip")}
   const slots=range(ms).filter(j=>strip(v(`subj${j}_identity`)));
   if(!slots.length)W.push(["subjects","No subject yet. Pick an identity on the Cast & stage tab."]);
   const lab={};slots.forEach((j,k)=>lab[j]=k+1);
@@ -3534,18 +3588,21 @@ function compose(frames=real().frames){
     for(const j of present){
       const known=intro.has(j);let[t,c]=nameOf(j),act=strip(g(`subj${j}_action`));
       if(before.has(j)&&hasBody(j)&&worded(j)){t+=", still "+body3(j);c=true}  // the body again, in every later shot
-      if(act.includes("the other subject")){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
+      let then=beatsOf(g,j);  // what they do after that, in order
+      {const now=nowPhrase(g,j);if(now&&before.has(j)){t+=", "+now;c=true}  // what has changed since an earlier shot
+        else if(now)W.push(["shots",`Shot ${i}: Subject ${j}'s changes are left out, because this is the first shot they are in.`])}
+      if([act,...then].some(a=>a.includes("the other subject"))){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
         if(tg==="(auto)"){if(others.length===1)who=others[0];else if(others.length)W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but ${others.length} other subjects are in this shot. Pick who it's toward.`]);else W.push(["shots",`Shot ${i}: Subject ${j}'s action points at "the other subject", but nobody else is in this shot.`])}
         else{const k=+tg.split(" ")[1];if(k===j)W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward themselves.`]);else if(!slots.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who has no identity.`]);else{who=k;if(!present.includes(k))W.push(["shots",`Shot ${i}: Subject ${j}'s action is toward Subject ${k}, who isn't in this shot.`])}}
-        if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm);named.add(who)}}
-      act=directedAction(g,i,j,act,present,nameOf,named,W);
+        if(who){const nm=nameOf(who,false)[0];act=act.split("the other subject").join(nm);then=then.map(a=>a.split("the other subject").join(nm));named.add(who)}}
+      act=[directedAction(g,i,j,act,present,nameOf,named,W),...then].filter(Boolean).join(THEN);
       if(known&&!act&&!c){bare.push(t);continue}  // introduced already and nothing new: no "is present in the scene"
       named.add(j);
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
     if(bare.length&&!present.some(j=>named.has(j))&&!shotLines(i,slots).some(l=>l.ids.some(j=>present.includes(j))))subs.push(`The shot shows ${listing(bare)}.`);  // nobody in it is named otherwise: one sentence says who it shows
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
-    let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, the camera cuts to `+(comp?art(comp)+": ":"a new view: ");
+    let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, ${transitionOf(g("trans"))} `+(comp?art(comp)+": ":"a new view: ");
     if(!env&&head.endsWith(": "))head=head.slice(0,-2)+". ";  // nothing follows the framing (the place left to the picture): a full stop
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const body=[env,...subs].filter(Boolean).join(" ");if(!body)head=head.replace(/ +$/,"");  // (no space left over before the next sentence)
@@ -3687,6 +3744,7 @@ function render(){
   document.querySelectorAll("#panels option[data-who]").forEach(o=>{const ids=o.value?o.value.split(","):[];o.textContent=!ids.length?"(nobody)":ids.length===ms&&ms>1?"Everyone":ids.map(who1).join(" + ")});
   for(const i of range(maxShots()))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
   document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
+  document.querySelectorAll("#panels .ownb").forEach(b=>b.closest(".f").classList.toggle("own",isTyped(b.id.slice(0,-4))));  // a field that holds the user's own words
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>{
     const on=b.dataset.m===mode;
@@ -3903,7 +3961,7 @@ function paintWire(){
   $("wireProbs").replaceChildren(...P.map(p=>h("div",{class:"wprob"+(p.level==="info"?" info":""),data:{id:p.id}},h("span",{},p.text),
     p.fix?h("button",{type:"button",class:"chip",id:"wfix_"+p.fix.id,disabled:!!FIX_WAIT,onclick:()=>askFix(p.fix)},p.fix.label):null)));
 }
-function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(Object.keys(SAMPLE).length?{sample:{...SAMPLE}}:{}),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{}),...(EDIT?{edit:{...EDIT}}:{})}}
+function getState(){const vals={};document.querySelectorAll("#panels select,#panels input,#panels textarea").forEach(e=>{if(e.id&&e.id!=="cfg"&&e.type!=="file"&&!e.dataset.nosave)vals[e.id]=e.type==="checkbox"?e.checked:e.value});return{ui:{mode:ui.mode,len:ui.len,lenMode:ui.lenMode||"preset",shots:ui.shots},vals,locks:[...locks],own:[...own].filter(id=>$(id)).sort(),...(Object.keys(SAMPLE).length?{sample:{...SAMPLE}}:{}),...(held.size?{held:[...held].filter(id=>$(id)).sort()}:{}),...(typedIds().length?{typed:typedIds()}:{}),...(EDIT?{edit:{...EDIT}}:{})}}
 /* The upgrade rule (h3_ui.upgrade_vals, same formula): each new field a state lacks is filled from the old field it replaces.
    s{i}_spk, s{i}_line, s{i}_lang -> s{i}_l1_who, s{i}_l1_text, s{i}_l1_lang ("S1" -> "1", "S1,S2" -> "1,2", anything else -> "").
    aspect -> shape (by OLD_ASPECT; the old square also sets cw = ch = "1024"; any other label was a custom size and still is).
@@ -3943,10 +4001,11 @@ function choiceOk(k,x){const m=/^(?:subj[0-9]+_(source|retention)|(pic|video|aud
 /* `same`: one of this session's own snapshots (undo, redo, Reset, after Batch or a new options file) comes back exactly. Any
    other state is a load. */
 function setState(s,same){s=migrate(s);clearTimeout(snapT);restoring=true;EDIT=editOf(s.edit);if(!same)castOpen=new Set();
+  typed=new Map((Array.isArray(s.typed)?s.typed:[]).filter(id=>typeof id==="string"&&typeof s.vals[id]==="string"&&s.vals[id]&&$(id)&&$(id)._own).map(id=>[id,s.vals[id]]));  // the fields that hold the user's own words
   SAMPLE=isObj(s.sample)?Object.fromEntries(Object.entries(s.sample).filter(([id,x])=>(typeof x==="string"&&(GOV.test(id)||id==="snd_ambient")||id==="nomus"&&typeof x==="boolean")&&$(id))):{};Object.assign(ui,s.ui);if(ui.shotTab>ui.shots)ui.shotTab=ui.shots;seenShots=ui.shots;
   const set=(k,x)=>{const e=$(k);if(!e)return;if(e.type==="checkbox"){e.checked=x;return}
     if(e.tagName==="SELECT")x=aliasOf(k,x);  // a reworded option: its current words
-    if(e.tagName==="SELECT"&&x!=null&&!optsOf(e).some(o=>o.value===x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(k);if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
+    if(e.tagName==="SELECT"&&x!=null&&!optsOf(e).some(o=>o.value===x)&&!ownVal(e,k,x)){e.append(h("option",{value:x,data:{w:0,x:1}},`${x||"(none)"} (not in config)`));lateCat(k);if(!/_l[0-9]+_(who|verb)$|_voice_of$/.test(k))stale.set(k,x)}  // a line's speaker and verb, and an audio file's voice, are not options-file values; their own notes cover them
     e.value=x};
   /* A state saved before a field existed (old presets, history) gets that field's default, not the session's value. */
   for(const[k,x]of Object.entries(FRESH))if(!(k in s.vals))set(k,x);
@@ -4141,13 +4200,13 @@ function cleanState(st){
   if(lenMode!=="custom"&&!LENS.some(l=>l[0]===len))lenMode="custom";
   if(lenMode==="custom")len=snapLen(n(st.vals.customLen,len));
   return{ui:{mode:MODES.some(m=>m[0]===u.mode)?u.mode:"t2va",len,lenMode,shots:Math.min(Math.max(Math.round(n(u.shots,1)),1),maxShots())},
-    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held,sample:st.sample,edit:st.edit};
+    vals:st.vals,vary:Array.isArray(st.vary)?st.vary.filter(x=>typeof x==="string"):[],own:Array.isArray(st.own)?st.own:null,held:st.held,typed:Array.isArray(st.typed)?st.typed.filter(x=>typeof x==="string"):[],sample:st.sample,edit:st.edit};
 }
 function start(state){
   refs={pics:0,videos:0,audios:0};buildChrome();build();FRESH=getState().vals;
   const cs=cleanState(state);
   OLD=EMBED&&!!cs&&wordingOf(state.wording)<2;OLD2=EMBED&&!!cs&&wordingOf(state.wording)===2;OLD3=EMBED&&!!cs&&wordingOf(state.wording)===3;paintOld();
-  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,sample:cs.sample,edit:cs.edit})}
+  if(cs){setState({ui:{...ui,...cs.ui},vals:cs.vals,locks:cs.vary,own:cs.own,held:cs.held,typed:cs.typed,sample:cs.sample,edit:cs.edit})}
   else startIntro();
   restoring=true;render();restoring=false;INIT=getState();hist=[JSON.stringify(INIT)];hi=0;paintUndo();LOADED=JSON.stringify(stateForSave());paintPacks();
 }
@@ -4156,7 +4215,7 @@ function start(state){
    and taken from that window and that origin only. (HOST is "*" only where a page has no origin to name, such as a file.) */
 const HOST=/^https?:/.test(location.origin)?location.origin:"*",toHost=m=>parent.postMessage(m,HOST);
 function stateForSave(){const s=getState();
-  return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)&&!protectedField(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
+  return{v:1,wording:WORDING,ui:s.ui,vals:s.vals,vary:[...locks].filter(id=>$(id)&&!protectedField(id)).sort(),own:s.own,...(s.held?{held:s.held}:{}),...(s.typed?{typed:s.typed}:{}),...(s.sample?{sample:s.sample}:{}),...(s.edit?{edit:s.edit}:{}),...(savedPacks()?{packs:savedPacks()}:{})}}
 /* The note on a node saved with the earlier wording. Its cut times were seconds of the node's own length; saved by this editor
    they are shares of the clip (upgrade table), which follow the real length. So when a length or seconds input gives another
    length, the note says that Save moves them, with the first cut that moves. Painted with every render(): the graph can change. */

@@ -98,6 +98,17 @@ def case_js(seed):
       for(let n=1;n<=3;n++){{any('audio'+n+'_voice_of');any('video'+n+'_role')}}
       $('task_auto').checked=coin(.7);any('task_1');if($('task_2'))any('task_2');
       $('silent').checked=coin(.1);$('nomus').checked=coin(.15);
+      /* flexible shots: further actions in order, what has changed about someone since an earlier shot, a transition into a
+         shot, and the user's own words in a list (one of them a negative, which both sides must report) */
+      typed=new Map();
+      const live=e=>optsOf(e).filter(o=>!o.disabled&&!(o.parentElement.tagName==='OPTGROUP'&&o.parentElement.disabled)&&!o.dataset.x).map(o=>o.value),
+        mine=(id,x)=>{{typed.set(id,x);ownOpt($(id),x);$(id).value=x}},OWN=['pours tea into two small glasses','walks without a coat','looks at the other subject again','a-frame cabin'];
+      for(let i=1;i<=5;i++){{if(i>1)$('s'+i+'_trans').value=pick(TRANS);
+        for(let j=1;j<=3;j++){{for(const k of['action2','action3']){{const e=$('s'+i+'_subj'+j+'_'+k);e.value=coin(.3)?pick(live(e)):''}}
+          if(i>1)for(const k of NOW_FIELDS){{const e=$('s'+i+'_subj'+j+'_now_'+k);e.value=coin(.25)?pick(live(e)):live(e)[0]}}
+          if(coin(.12))mine('s'+i+'_subj'+j+'_'+pick(['action','action2','action3']),pick(OWN))}}
+        if(coin(.1))mine('s'+i+'_setting',pick(OWN))}}
+      for(let j=1;j<=3;j++)if(coin(.1))mine('subj'+j+'_attire',pick(['in a green hoodie','without shoes']));
       paintSegs();fixCuts();
       /* cut proportions: even, or hand-set (sometimes out of order, which both sides must sort the same way) */
       if(coin(.5))for(let i=2;i<=5;i++)$(`s${{i}}_cutp`).value=(R()*0.9998+0.0001).toFixed(4);

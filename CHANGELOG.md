@@ -7,6 +7,13 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **More to say in a shot** (asked for after the first real H3 runs: the clips were limited by the prompts). Up to three
+  actions in order per person per shot ("walks slowly forward, then sits and watches"); what has changed about someone
+  since an earlier shot, for that shot only ("the woman, now in a yellow raincoat, looking exhausted"); a cross-dissolve,
+  fade or wipe into a shot beside the hard cut; and your own words in a list, typed through the pencil beside its name
+  and written where a pick would be. All four sit on fields a saved node does not have, so no saved node's text changes
+  and there is no new wording version. The saved state gains a `typed` list (the fields that hold your own words), which
+  the node uses only to check them as typed text. See "More to say in a shot" in the README.
 - **App Mode.** In a ComfyUI app the builder is one input called **Prompt**: a card with the mode, the length, the start of
   the prompt under its section names, and an **Edit prompt** button that opens the editor over the app (where it says
   **Save**). `examples/ref2va_builder.app.json` is the example workflow saved as an app, with the inputs Prompt, Picture 1

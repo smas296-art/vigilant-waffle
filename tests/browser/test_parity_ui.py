@@ -1123,6 +1123,88 @@ DICE_CASES = [1, 2, 3, 5, 6, 7, 9, 11, 12, 15]  # ten setups, every look at leas
 PICK_RE = re.compile(r"^combination ([0-9,]+) of ([0-9,]+)")
 
 
+# ---- flexible shots: actions in order, changes between shots, transitions, the user's own words ----
+FLEX_N = 30
+FLEX_NOTE_RE = re.compile(r"^Shot \d: Subject \d's changes are left out, because this is the first shot they are in\.$"
+                          r"|^(Shot \d (Subject \d )?|Subject \d )(?!extra text)[a-z0-9 ]+ says \"")  # (the extra box has its own place in the order)
+TRANS_WORDS = {"cross-dissolve": "the shot cross-dissolves to", "fade": "the shot fades to", "wipe": "the shot wipes to", "cut": "the camera cuts to"}
+OWN_WORDS = ["pours tea into two small glasses", "walks without a coat", "looks at the other subject again", "ties a shoelace"]
+
+
+def flex_js(t):
+    """On top of setup_js(t): a second and third action, changes in later shots, a transition into each later shot, and
+    own words in a few lists. Each rotates with the case, so every one occurs with every mode."""
+    return f"""(()=>{{
+      typed=new Map();
+      const live=e=>optsOf(e).filter(o=>!o.disabled&&!(o.parentElement.tagName==='OPTGROUP'&&o.parentElement.disabled)&&!o.dataset.x).map(o=>o.value),
+        mine=(id,x)=>{{typed.set(id,x);ownOpt($(id),x);$(id).value=x}},OWN={json.dumps(OWN_WORDS)};
+      for(let i=1;i<=5;i++){{if(i>1)$('s'+i+'_trans').value=TRANS[(i+{t})%TRANS.length];
+        for(let j=1;j<=3;j++){{
+          const a2=$('s'+i+'_subj'+j+'_action2'),a3=$('s'+i+'_subj'+j+'_action3'),A=live(a2).filter(Boolean);
+          a2.value=(i+j+{t})%3?A[(i*5+j+{t})%A.length]:'';a3.value=(i+2*j+{t})%4==0?A[(i+j*7+{t})%A.length]:'';
+          if(i>1)NOW_FIELDS.forEach((k,q)=>{{const e=$('s'+i+'_subj'+j+'_now_'+k),L=live(e);e.value=(i+j+q+{t})%3==0?L[1+(i+j+{t})%(L.length-1)]:L[0]}});
+          else NOW_FIELDS.forEach(k=>{{const e=$('s1_subj'+j+'_now_'+k);if(e)e.value=live(e)[0]}})}}}}
+      if({t}%3==0)mine('s1_subj1_action',OWN[{t}%4]);
+      if({t}%3==1)mine('s2_subj1_action2',OWN[({t}>>1)%4]);
+      if({t}%4==2)mine('s1_setting','a rooftop garden without a railing');
+      if({t}%5==1)mine('subj1_attire','in a green hoodie');
+      if({t}%6==5)mine('s2_subj1_now_attire','in a soaked shirt');
+      render(); }})()"""
+
+
+def test_flexible_shots_match_the_node(page, base):
+    """The preview equals the queued prompt, and the notes about changes and typed words are the same, with a second and third
+    action, changes between shots, the three transitions and the user's own words in play."""
+    frame, fr = open_embedded(page, base, {"state": {}, "embeddings": []})
+    seen, bad = {}, 0
+    for t in range(FLEX_N):
+        fr.evaluate("setGraph(null)")
+        fr.evaluate(setup_js(t))
+        fr.evaluate(flex_js(t))
+        preview, wh, frames = fr.evaluate("[last.plain,last.wh,last.frames]")
+        warns = fr.evaluate("last.W.map(w=>w[1])")
+        frame.locator("#bSave").click()
+        state = wait_msg(page, "h3pb:save", t + 1)["state"]
+        out = UI().run(json.dumps(state), 0, core.PICK_MODES[0], core.CHECKS[0])
+        mine = [w for w in warns if FLEX_NOTE_RE.search(w)]
+        theirs = [n[2:] for n in out[6].split("\n") if n.startswith("- ") and FLEX_NOTE_RE.search(n[2:])]
+        if out[0] != preview or [out[4], out[5]] != wh or out[1] != frames or mine != theirs:
+            bad += 1
+            if bad <= 2:
+                print(f"MISMATCH flexible case {t} ({state['ui']['mode']}):")
+                print("\n".join(difflib.unified_diff(preview.split("\n"), out[0].split("\n"), "builder", "node", lineterm="", n=0)))
+                print("notes builder", mine, "node", theirs)
+        # the saved state says which fields hold the user's own words, and a reload shows them as such
+        typed = state.get("typed", [])
+        assert typed == sorted(typed) and all(isinstance(state["vals"][k], str) and state["vals"][k] for k in typed), typed
+        assert fr.evaluate("typedIds()") == typed, typed
+        assert not any("isn't in prompt_options.json" in w and any(k in w for k in typed) for w in warns), warns
+        desc = preview
+        later = [i for i in range(2, 6) if f"[Shot {i}] At " in desc]  # the shots after the first that are written
+        for what, there in (("a second action", bool(re.search(r"[a-z>], then [a-z<]", desc))),
+                            ("three actions in a row", bool(re.search(r", then [^.]*, then ", desc))),
+                            ("a change since an earlier shot", bool(re.search(r", now [a-z]", desc))),
+                            ("two changes at once", bool(re.search(r", now [^.,]+, [^.,]+, [a-z]", desc))),
+                            ("a new place in the frame", bool(re.search(r", now [^.]*of the frame", desc))),
+                            ("a change in full reference", bool(re.search(r"<Subject \d>, now ", desc))),
+                            ("a change left out with a note", any("changes are left out" in w for w in mine)),
+                            ("own words in the prompt", any(state["vals"][k].split(SEP)[-1] in desc for k in typed)),
+                            ("own words reported for a negative", any(' says "without"' in w for w in mine)),
+                            ("own words that point at the other subject", "looks at the other subject again" not in desc and any(
+                                state["vals"][k] == OWN_WORDS[2] for k in typed) and re.search(r"looks at .+ again", desc) is not None),
+                            ("own clothes on the cast card", "in a green hoodie" in desc),
+                            ("own clothes as a change", "now in a soaked shirt" in desc)):
+            seen[what] = seen.get(what, 0) + bool(there)
+        for value, words in TRANS_WORDS.items():
+            seen["transition: " + value] = seen.get("transition: " + value, 0) + any(
+                state["vals"][f"s{i}_trans"] == value and f", {words} " in desc.split(f"[Shot {i}] At ")[1][:60] for i in later)
+        for i in later:  # every later shot begins with its own transition
+            assert f", {TRANS_WORDS[state['vals'][f's{i}_trans']]} " in desc.split(f"[Shot {i}] At ")[1][:60], (t, i, desc)
+    assert bad == 0, f"{bad} of {FLEX_N} flexible setups differ between builder preview and node output"
+    print("flexible shots:", ", ".join(f"{k} {n}" for k, n in seen.items()))
+    assert all(n >= 1 for n in seen.values()), seen
+
+
 def field_pairs(c, k):
     """The options a field draws from, as the node lists them: [(value, weight)]."""
     if k.startswith("mus_"):
