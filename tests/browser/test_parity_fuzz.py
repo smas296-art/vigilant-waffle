@@ -107,7 +107,10 @@ def case_js(seed):
         for(let j=1;j<=3;j++){{for(const k of['action2','action3']){{const e=$('s'+i+'_subj'+j+'_'+k);e.value=coin(.3)?pick(live(e)):''}}
           if(i>1)for(const k of NOW_FIELDS){{const e=$('s'+i+'_subj'+j+'_now_'+k);e.value=coin(.25)?pick(live(e)):live(e)[0]}}
           if(coin(.12))mine('s'+i+'_subj'+j+'_'+pick(['action','action2','action3']),pick(OWN))}}
-        if(coin(.1))mine('s'+i+'_setting',pick(OWN))}}
+        if(coin(.1))mine('s'+i+'_setting',pick(OWN));
+        /* what the shot is of: nobody, someone (in the shot or not), or typed words; how each line is said */
+        {{const e=$('s'+i+'_of');if(coin(.15))mine('s'+i+'_of','steam rising from the cup');else e.value=coin(.5)?'':pick(['Subject 1','Subject 2','Subject 3'])}}
+        for(let k=1;k<=MAX_LINES;k++)$(`s${{i}}_l${{k}}_tone`).value=coin(.4)?pick(TONES.concat(['without hurry'])):''}}
       for(let j=1;j<=3;j++)if(coin(.1))mine('subj'+j+'_attire',pick(['in a green hoodie','without shoes']));
       paintSegs();fixCuts();
       /* cut proportions: even, or hand-set (sometimes out of order, which both sides must sort the same way) */

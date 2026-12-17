@@ -101,9 +101,12 @@ all on fields only the editor saves, so no saved node changes and the wording ve
 - a cross-dissolve, fade or wipe into a shot (`s{i}_trans`);
 - the user's own words in a list, through a pencil beside its name (the state's `typed` list).
 
+What comes next was planned on 2026-12-17 as a map of decisions (GitHub issue 13, "Map: what the builder must be able to
+say next"): what a shot is of and how a line is said (both built: `s{i}_of`, `s{i}_l{k}_tone`), then beats in a shot,
+sound tied to a moment and across a cut, places and their objects, and the way to a last frame.
+
 `tests/test_flex.py` holds the sentences; `tests/browser/test_parity_ui.py` compares 30 setups with all four in play, and
-the random run draws them too. Not yet checked against the H3 model: whether H3 follows "then", "now" and the three
-transitions.
+the random run draws them too. The owner confirms that H3 follows "then", "now" and the three transitions (2026-12-17).
 
 ### Reliability and release readiness (audit phases 2 and 3)
 
