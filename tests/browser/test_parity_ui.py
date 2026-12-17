@@ -1126,6 +1126,7 @@ PICK_RE = re.compile(r"^combination ([0-9,]+) of ([0-9,]+)")
 # ---- flexible shots: actions in order, changes between shots, transitions, the user's own words ----
 FLEX_N = 30
 FLEX_NOTE_RE = re.compile(r"^Shot \d: Subject \d's changes are left out, because this is the first shot they are in\.$"
+                          r"|^Shot \d is a shot of Subject \d, who isn't in this shot, so the framing names nobody\.$|^Shot \d, line \d delivery says "
                           r"|^(Shot \d (Subject \d )?|Subject \d )(?!extra text)[a-z0-9 ]+ says \"")  # (the extra box has its own place in the order)
 TRANS_WORDS = {"cross-dissolve": "the shot cross-dissolves to", "fade": "the shot fades to", "wipe": "the shot wipes to", "cut": "the camera cuts to"}
 OWN_WORDS = ["pours tea into two small glasses", "walks without a coat", "looks at the other subject again", "ties a shoelace"]
@@ -1144,6 +1145,9 @@ def flex_js(t):
           a2.value=(i+j+{t})%3?A[(i*5+j+{t})%A.length]:'';a3.value=(i+2*j+{t})%4==0?A[(i+j*7+{t})%A.length]:'';
           if(i>1)NOW_FIELDS.forEach((k,q)=>{{const e=$('s'+i+'_subj'+j+'_now_'+k),L=live(e);e.value=(i+j+q+{t})%3==0?L[1+(i+j+{t})%(L.length-1)]:L[0]}});
           else NOW_FIELDS.forEach(k=>{{const e=$('s1_subj'+j+'_now_'+k);if(e)e.value=live(e)[0]}})}}}}
+      /* what each shot is of (nobody, each person in turn, typed words), and how the lines of shots 1 and 2 are said */
+      for(let i=1;i<=5;i++){{const q=(i+{t})%5;if(q==4)mine('s'+i+'_of','steam rising from the cup');else $('s'+i+'_of').value=q?'Subject '+q:''}}
+      for(let i=1;i<=5;i++)for(let k=1;k<=MAX_LINES;k++)$(`s${{i}}_l${{k}}_tone`).value=i<3&&(i+k+{t})%2?['with light annoyance','without hurry','at an easy conversational pace'][(k+{t})%3]:'';
       if({t}%3==0)mine('s1_subj1_action',OWN[{t}%4]);
       if({t}%3==1)mine('s2_subj1_action2',OWN[({t}>>1)%4]);
       if({t}%4==2)mine('s1_setting','a rooftop garden without a railing');
@@ -1192,6 +1196,11 @@ def test_flexible_shots_match_the_node(page, base):
                             ("own words reported for a negative", any(' says "without"' in w for w in mine)),
                             ("own words that point at the other subject", "looks at the other subject again" not in desc and any(
                                 state["vals"][k] == OWN_WORDS[2] for k in typed) and re.search(r"looks at .+ again", desc) is not None),
+                            ("a shot of someone", bool(re.search(r"(?:shot|close-up|view) of (?:the [a-z]|<Subject \d>)[^.:]*[:.] ", desc))),
+                            ("a shot of typed words", " of steam rising from the cup" in desc),
+                            ("a shot of someone who is not in it", any("so the framing names nobody" in w for w in mine)),
+                            ("a delivery", bool(re.search(r"\) [a-z]+(?: together)?(?: in an? [^<]+ voice[^<]*)? (?:with light annoyance|at an easy conversational pace)[:,] <d>", desc))),
+                            ("a delivery reported for a negative", any(", line " in w and 'delivery says "without"' in w for w in mine)),
                             ("own clothes on the cast card", "in a green hoodie" in desc),
                             ("own clothes as a change", "now in a soaked shirt" in desc)):
             seen[what] = seen.get(what, 0) + bool(there)

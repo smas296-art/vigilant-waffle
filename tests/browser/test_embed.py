@@ -5645,6 +5645,15 @@ def test_own_words_in_a_list(page, base):
     plain = fr.evaluate("last.plain")
     assert "the shot fades to " in plain and "The woman, now in a soaked shirt, sits and watches." in plain, plain
     assert "Now in a soaked shirt" == frame.locator("#s2_subj1_now_summary").inner_text()
+    # what the shot is of (the people are listed by name), and how a line is said
+    assert fr.evaluate("[...$('s2_of').options].map(o=>o.textContent).slice(0,2)") == ["(the framing alone)", "Woman"]
+    frame.locator("#s2_of").select_option("Subject 1")
+    frame.locator("#s2_l1_who").select_option("1")
+    frame.locator("#s2_l1_text").fill("Hello.")
+    frame.locator("#s2_l1_tone").fill("with light annoyance")
+    plain = fr.evaluate("last.plain")
+    assert " of the woman: " in plain and "The woman (S1) says with light annoyance: <d>[English] Hello.</d>" in plain, plain
+    assert fr.evaluate("$('s2_l1_tone').getAttribute('list')") == "toneList" and fr.evaluate("$('toneList').options.length") >= 8
     frame.locator("#bSave").click()
     state = wait_msg(page, "h3pb:save")["state"]
     assert state["typed"] == ["s1_subj1_action", "s2_subj1_now_attire"], state.get("typed")

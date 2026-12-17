@@ -449,24 +449,26 @@ def voice_phrase(voice, accent, ref=False, timbre=""):
     return f"with {acc}" if acc else ""
 
 
-def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, accent="", timbre=""):
+def line_sentence(names, nums, verb, off, tag, voice="", ref=False, lips=False, accent="", timbre="", tone=""):
     """One spoken line in the guide's format. names and nums: the speakers' names and (S) numbers, ascending by
     number. off: an off-screen voiceover (the guide's exact phrase; the verb is not used). lips: every speaker is
-    in the shot, so their closed lips are stated. voice, accent and timbre: only for one speaker."""
+    in the shot, so their closed lips are stated. voice, accent and timbre: only for one speaker. tone: how the line is
+    said ("with light annoyance"), after the verb and the voice; never in a voiceover, whose phrase is the guide's."""
     sx = "(" + ",".join(f"S{n}" for n in nums) + ")"
+    tone = " " + tone if tone and not off else ""
     if len(names) > 1:
         who = ", ".join(names[:-1]) + " and " + names[-1]
-        act = "say together in an off-screen voiceover" if off else VERBS[verb] + " together"
+        act = "say together in an off-screen voiceover" if off else VERBS[verb] + " together" + tone
         t = f"{who} {sx} {act}, {tag}"
         if off and lips:
             t += " while their lips remain completely closed."
         return cap(t)
     nm, vp = names[0], voice_phrase(voice, accent, ref, timbre)
     if ref:
-        act = "says in an off-screen voiceover" if off else verb + (" " + vp if vp else "")
+        act = "says in an off-screen voiceover" if off else verb + (" " + vp if vp else "") + tone
         t = f"{nm} {sx} {act}, {tag}"
     else:
-        t = f"{nm}{' ' + vp if vp else ''} {sx} {'says in an off-screen voiceover' if off else verb}: {tag}"
+        t = f"{nm}{' ' + vp if vp else ''} {sx} {'says in an off-screen voiceover' if off else verb + tone}: {tag}"
     if off and lips:
         t += f" while {nm}'s lips remain completely closed."
     return cap(t)
@@ -1013,6 +1015,25 @@ def now_phrase(get, j):
             continue
         out.append(value + " of the frame" if key == "position" else value)
     return ("now " + ", ".join(out)) if out else ""
+
+
+OF_RE = re.compile(r"Subject ([1-9])")  # s{i}_of: a subject slot; any other text is the user's own words
+
+
+def shot_of(value, i, present, name, named, notes):
+    """Who or what shot i is a shot of, as it follows the framing ("a close-up of the woman"): a subject who is in the
+    shot by their short name or label, or the user's own words. "" when nothing is set, and for a subject who is not in
+    the shot (with a note). The editor's shotOf() is the same."""
+    value = trim(one_line(value)) if isinstance(value, str) else ""
+    m = OF_RE.fullmatch(value)
+    if not m:
+        return value
+    j = int(m[1])
+    if j not in present:
+        notes.append((False, f"Shot {i} is a shot of Subject {j}, who isn't in this shot, so the framing names nobody."))
+        return ""
+    named.add(j)
+    return name(j)
 
 
 def transition_of(value):
@@ -1704,6 +1725,10 @@ class H3PromptBuilder:
                 return short2(kw, j, slots)
             return " ".join(x for x in ("the", strip(kw.get(f"subj{j}_identity", "")), pos_of(j)) if x)
 
+        def short_or_label(j):
+            """Subject j as a framing names them: the label in Full reference, otherwise the short name."""
+            return f"<Subject {label_of[j]}>" if ref else short(j)
+
         def worded(j):
             """Wording 3: subject j's body is described in words, not taken from an input picture or a reference source."""
             src = kw.get(f"subj{j}_source", "(none)")
@@ -1878,6 +1903,7 @@ class H3PromptBuilder:
                     continue
                 named.add(j)
                 subs.append(cap((txt + ("," if comma else "") + " " + (act or "is present in the scene")).strip()) + ".")
+            of = shot_of(g("of"), i, present, short_or_label, named, notes if checking else []) if W >= 2 else ""
             if bare and not named.intersection(present) and not any(j in present for _, ids, _ in shot_lines(kw, i, slots, checking, []) for j in ids):
                 subs.append(f"The shot shows {listing(bare)}.")  # nobody in it is named otherwise: one sentence says who it shows
             if W >= 2:  # background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
@@ -1886,11 +1912,12 @@ class H3PromptBuilder:
             if i == 1:
                 if W >= 2 and ref:  # Full reference states the style before [Shot 1] (style_opening)
                     style1, style = style, ""
-                head = ((cap(style) + ". ") if style else "") + (cap(comp) + ": " if comp else "")
+                framed = (comp or "shot") + " of " + of if of else comp
+                head = ((cap(style) + ". ") if style else "") + (cap(art(framed) if of and not comp else framed) + ": " if framed else "")
                 if emb != "(none)":
                     head = f"embedding:{emb} " + head  # my placement: first thing in Shot 1, space-separated
             else:
-                head = f"At {mmss(last_cut)}, {transition_of(g('trans')) if W >= 2 else CUT} " + ((art(comp) + ": ") if comp else "a new view: ")
+                head = f"At {mmss(last_cut)}, {transition_of(g('trans')) if W >= 2 else CUT} " + ((art((comp or "shot") + " of " + of) + ": ") if of else (art(comp) + ": ") if comp else "a new view: ")
             if W >= 2 and not env and head.endswith(": "):  # nothing follows the framing (the place left to the picture): a full stop
                 head = head[:-2] + ". "
             if env and not head.rstrip().endswith(":"):
@@ -1923,6 +1950,10 @@ class H3PromptBuilder:
                     lang = (one_line(lang) if isinstance(lang, str) else "") or "English"
                     verb = verb if isinstance(verb, str) and verb in VERBS else "says"
                     ids = sorted(ids, key=nums.get)
+                    tone = kw.get(pk + "tone")  # how the line is said: typed text
+                    tone = trim(one_line(tone)) if isinstance(tone, str) else ""
+                    if tone and checking:
+                        check_free_text(f"Shot {i}, line {k} delivery", tone, notes, W)
                     if not off:  # for a voiceover it is no problem that the speaker is out of the shot
                         for j in ids:
                             if j not in present:
@@ -1939,7 +1970,7 @@ class H3PromptBuilder:
                     parts.append(line_sentence([f"<Subject {label_of[j]}>" if ref else short(j) for j in ids],
                                                [nums[j] for j in ids], verb, off,
                                                subst(c["dialogue_format"], {"lang": lang, "line": text}),
-                                               voice, ref, all(j in present for j in ids), accent, tb))
+                                               voice, ref, all(j in present for j in ids), accent, tb, tone))
                 span = (cuts[i - 1] * 24 if i < shot_count else frames * 10) - (cuts[i - 2] * 24 if i > 1 else 0)  # in 240ths of a second
                 if spoken * 96 > span:  # more than 2.5 words a second: the lines can't be said in the shot
                     tenths = (span * 10 + 120) // 240

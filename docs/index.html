@@ -1626,12 +1626,13 @@ const voicePhrase=(voice,accent,ref,timbre="")=>{const acc=accent?art(accent+" a
   if(timbre)return timbre+(acc?` with ${acc}`:"");  // an audio file bound to the speaker takes the voice's place (Full reference)
   if(ref)return[vc?`in ${vc}`:"",acc?`with ${acc}`:""].filter(Boolean).join(" ");
   return vc?`with ${vc}`+(acc?` and ${acc}`:""):acc?`with ${acc}`:""};
-function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent="",timbre=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
-  if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"}, ${tag}`;
+function lineSentence(names,nums,verb,off,tag,voice,ref,lips,accent="",timbre="",tone=""){const sx="("+nums.map(n=>"S"+n).join(",")+")";let t;
+  tone=tone&&!off?" "+tone:"";  // how the line is said, after the verb and the voice; never in a voiceover, whose phrase is the guide's
+  if(names.length>1){t=`${names.slice(0,-1).join(", ")} and ${names[names.length-1]} ${sx} ${off?"say together in an off-screen voiceover":VERBS[verb]+" together"+tone}, ${tag}`;
     if(off&&lips)t+=" while their lips remain completely closed.";return cap(t)}
   const nm=names[0],vp=voicePhrase(voice,accent,ref,timbre);
-  if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(vp?" "+vp:"")}, ${tag}`;
-  else t=`${nm}${vp?" "+vp:""} ${sx} ${off?"says in an off-screen voiceover":verb}: ${tag}`;
+  if(ref)t=`${nm} ${sx} ${off?"says in an off-screen voiceover":verb+(vp?" "+vp:"")+tone}, ${tag}`;
+  else t=`${nm}${vp?" "+vp:""} ${sx} ${off?"says in an off-screen voiceover":verb+tone}: ${tag}`;
   if(off&&lips)t+=` while ${nm}'s lips remain completely closed.`;return cap(t)}
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
 const art=x=>(/^[aeiou]/i.test(x)?"an ":"a ")+x;
@@ -1647,7 +1648,7 @@ const flat=g=>flatP(g).map(p=>p[0]);
    h3_packs.merged() does for the node, so the preview and a run draw from the same list. A list is fetched when something
    needs it: a picker opening, a dice mark, Vary all, Shuffle, Preview a run, or a saved value the options file lacks. */
 const CAT_RES=[[/^s[0-9]+_subj[0-9]+_(expression|gaze|orientation|posture|movement|gesture|intensity)$/,m=>"direction."+m[1]],
-  [/^s[0-9]+_subj[0-9]+_action[23]?$/,()=>"subjects.action"],[/^s[0-9]+_subj[0-9]+_now_(attire|state|prop)$/,m=>"subjects."+m[1]],[/^s[0-9]+_trans$/,()=>null],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
+  [/^s[0-9]+_subj[0-9]+_action[23]?$/,()=>"subjects.action"],[/^s[0-9]+_subj[0-9]+_now_(attire|state|prop)$/,m=>"subjects."+m[1]],[/^s[0-9]+_(trans|of)$/,()=>null],[/^subj[0-9]+_(identity|appearance|attire|state|prop)$/,m=>"subjects."+m[1]],
   [/^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$/,m=>"cast."+m[1]],[/^subj[0-9]+_voice$/,()=>"voices"],[/^s[0-9]+_ost_on$/,()=>"onscreen_text"],
   [/^s[0-9]+_([a-z_]+)$/,m=>"fields."+m[1]],[/^snd_([a-z_]+)$/,m=>"soundscape."+m[1]],[/^mus_([a-z_]+)$/,m=>"music."+m[1]],
   [/^extras_who$/,()=>"cast.extras"],[/^extras_doing$/,()=>"cast.extras_doing"],[/^relation$/,()=>"cast.relations"],[/^formation$/,()=>"cast.formations"]];
@@ -2287,6 +2288,12 @@ const THEN=", then ",NOW_FIELDS=["attire","state","prop","position"],NOW_LABEL={
 const beatsOf=(g,j)=>["action2","action3"].map(k=>{const x=g(`subj${j}_${k}`);return typeof x==="string"?strip(x):""});
 const nowPhrase=(g,j)=>{const out=[];for(const k of NOW_FIELDS){let x=g(`subj${j}_now_${k}`);x=typeof x==="string"?strip(x):"";if(!x||x==="(none)")continue;out.push(k==="position"?x+" of the frame":x)}
   return out.length?"now "+out.join(", "):""};
+/* who or what shot i is a shot of, as it follows the framing (h3_core.shot_of): a subject who is in the shot, or the user's own words */
+function shotOf(x,i,present,nameOf,named,W){x=typeof x==="string"?trim(oneLine(x)):"";const m=/^Subject ([1-9])$/.exec(x);if(!m)return x;const j=+m[1];
+  if(!present.includes(j)){W.push(["shots",`Shot ${i} is a shot of Subject ${j}, who isn't in this shot, so the framing names nobody.`]);return""}
+  named.add(j);return nameOf(j)}
+/* how a line can be said: suggestions for the delivery box, which takes any words (the first three are the reference guide's) */
+const TONES=["with light annoyance","with a playful tone","with an amused cadence","at an easy conversational pace","calmly","warmly","urgently","under their breath","with a nervous laugh","slowly, weighing each word"];
 const transitionOf=x=>typeof x==="string"&&Object.prototype.hasOwnProperty.call(TRANSITIONS,x)?TRANSITIONS[x]:CUT;
 /* ---------- your own words in a list ----------
    typed: field id -> the text typed into it. The field holds the user's words while its value is still that text; such a field is
@@ -3241,7 +3248,8 @@ function build(){
       h("div",{class:"sec",id:"framing"+i,data:{jump:"Framing and camera"},style:"margin-top:0"},"Framing and camera"),
       h("div",{class:"grid"},
         i>1?h("input",{type:"hidden",id:`s${i}_cutp`,value:""}):null,  // where the shot starts, as a proportion of the clip; "" is even spacing
-        i>1?sel(`s${i}_trans`,TRANS,"transition into this shot"):null,  // a hard cut unless another is picked (base guide 4.2)
+        i>1?sel(`s${i}_trans`,TRANS,"transition into this shot"):null,
+        sel(`s${i}_of`,[""].concat(range(ms).map(j=>"Subject "+j)),"a shot of",{own:true}),  // who or what the framing is on: someone in the shot, or typed words  // a hard cut unless another is picked (base guide 4.2)
         ...frame.map(k=>fsel(i,k,k)),
         sel(`s${i}_motion`,MOTIONS,"camera motion",{shuf:true}),sel(`s${i}_amp`,AMPS,"amplitude"),sel(`s${i}_speed`,SPEEDS,"speed"),sel(`s${i}_anchor`,PICS,"frame anchor (full ref)")),
       h("div",{class:"sec",id:"place"+i,data:{jump:"Place and conditions"}},"Place and conditions"),
@@ -3264,6 +3272,7 @@ function build(){
   audio.append(h("div",{class:"card audioSwitches"},tog("silent","Mute soundscape (N/A)"),nomus),
     destination("soundCard","Soundscape",card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true,src:()=>cfg.soundscape[k]}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)))),
     destination("scoreCard","Score",card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true,src:()=>cfg.music[k]}))))));
+  if(!$("toneList"))document.body.append(h("datalist",{id:"toneList"},...TONES.map(x=>h("option",{value:x}))));  // suggestions for how a line is said
   paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
 /* ---------- video size ---------- */
@@ -3291,7 +3300,7 @@ function paintSize(){const custom=shapeNow()==="custom",put=id=>x=>{$(id).value=
   $("refsizeRow").hidden=ui.mode!=="ref2va"}
 function use768(){$("shape").value="1:1";$("tier").value="native";$("mp").value="";render();toast("Size set to 768\u00d7768")}
 /* ---------- dialogue rows ---------- */
-const LINE_DEF={who:"",verb:"says",lang:"English",text:"",off:false};  // one default per field, the same as h3_core's kw.get
+const LINE_DEF={who:"",verb:"says",lang:"English",tone:"",text:"",off:false};  // one default per field, the same as h3_core's kw.get
 let seenShots=1;  // the most shots in use since the state was loaded (setState); not saved
 let lineN={};  // rows shown per shot; counted from the lines on load like the reference counts, not saved
 /* an audio file's voice: "" (nobody) or a subject slot; named in render(), as a line's speaker is */
@@ -3300,7 +3309,7 @@ function voiceSel(a){const f=sel(`audio${a}_voice_of`,[""].concat(range(cfg.subj
 function lineRow(i,k){const p=`s${i}_l${k}_`,who=sel(p+"who",[""].concat(whoValues(cfg.subjects.max_subjects)),"speaker");
   who.querySelectorAll("option").forEach(o=>o.dataset.who="1");  // named in render(); a value from elsewhere keeps its own label
   const text=txt(p+"text",`line ${k}, word for word`,true);text.classList.add("lt");
-  return h("div",{class:"ln",id:`line${i}_${k}`},who,sel(p+"verb",Object.keys(VERBS),"verb"),txt(p+"lang","language",false,LINE_DEF.lang),
+  return h("div",{class:"ln",id:`line${i}_${k}`},who,sel(p+"verb",Object.keys(VERBS),"verb"),txt(p+"lang","language",false,LINE_DEF.lang),(()=>{const f=txt(p+"tone","how it is said",false,"","e.g. with light annoyance");f.id="f_"+p+"tone";f.querySelector("input").setAttribute("list","toneList");return f})(),
     h("div",{class:"lx"},tog(p+"off","Off-screen voiceover"),h("button",{type:"button",class:"mini rm",title:"Remove this line; later lines move up","aria-label":`Remove line ${k}`,onclick:()=>removeLine(i,k)},svg("trash"))),text)}
 function lineSet(i,k,o){for(const a in LINE_DEF){const e=$(`s${i}_l${k}_${a}`);if(e.type==="checkbox"){e.checked=!!o[a];continue}
   if(e.tagName==="SELECT"&&!optsOf(e).some(x=>x.value===o[a]))e.append(h("option",{value:o[a],data:{w:0,x:1}},`${o[a]} (not in config)`));  // a value from elsewhere moves with its line
@@ -3600,9 +3609,10 @@ function compose(frames=real().frames){
       named.add(j);
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
+    const of=shotOf(g("of"),i,present,j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j),named,W);
     if(bare.length&&!present.some(j=>named.has(j))&&!shotLines(i,slots).some(l=>l.ids.some(j=>present.includes(j))))subs.push(`The shot shows ${listing(bare)}.`);  // nobody in it is named otherwise: one sentence says who it shows
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
-    let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, ${transitionOf(g("trans"))} `+(comp?art(comp)+": ":"a new view: ");
+    let head=i===1?((emb?`embedding:${emb} `:"")+(style&&!ref?cap(style)+". ":"")+(of?cap(comp?comp+" of "+of:art("shot of "+of))+": ":comp?cap(comp)+": ":"")):`At ${mmss(lastc)}, ${transitionOf(g("trans"))} `+(of?art((comp||"shot")+" of "+of)+": ":comp?art(comp)+": ":"a new view: ");
     if(!env&&head.endsWith(": "))head=head.slice(0,-2)+". ";  // nothing follows the framing (the place left to the picture): a full stop
     if(env&&!head.trimEnd().endsWith(":"))env=cap(env);
     const body=[env,...subs].filter(Boolean).join(" ");if(!body)head=head.replace(/ +$/,"");  // (no space left over before the next sentence)
@@ -3614,10 +3624,11 @@ function compose(frames=real().frames){
     let spoken=0;  // the words of the shot's lines (inside <d>, the language tag not counted)
     for(const{k,ids:raw,text}of shotLines(i,slots,W)){spoken+=(text.match(WORD_RE)||[]).length;
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
+      const tone=trim(oneLine(v(pk+"tone")||""));if(tone)checkText(`Shot ${i}, line ${k} delivery`,tone,W,"shots");  // how the line is said: typed text
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
       let voice="",accent="",tb="";
       if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent");tb=timbre[ids[0]]||""}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
-      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb))}
+      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb,tone))}
     {const span=(i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0),tn=Math.floor((span*10+120)/240);  // in 240ths of a second
       if(spoken*96>span)W.push(["shots",`Shot ${i} has ${spoken} spoken words in ${Math.floor(tn/10)}.${tn%10} s; about ${Math.floor(span/96)} fit at 2.5 words a second. Shorten the lines, give one to another shot or make the shot longer.`])}  // more than 2.5 words a second
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
@@ -3742,7 +3753,8 @@ function render(){
   document.querySelectorAll(".sn").forEach(e=>{const j=+e.dataset.j,id=strip(v(`subj${j}_identity`));e.textContent=id?cap(id):`Subject ${j} (not set)`;e.closest(".sis").classList.toggle("dim",!id)});
   const who1=j=>{const id=strip(v(`subj${j}_identity`));return id?cap(id):`Subject ${j} (not set)`};
   document.querySelectorAll("#panels option[data-who]").forEach(o=>{const ids=o.value?o.value.split(","):[];o.textContent=!ids.length?"(nobody)":ids.length===ms&&ms>1?"Everyone":ids.map(who1).join(" + ")});
-  for(const i of range(maxShots()))for(const k of range(MAX_LINES)){const f=$(`f_s${i}_l${k}_verb`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}
+  for(const i of range(maxShots()))for(const k of range(MAX_LINES)){for(const a of["verb","tone"]){const f=$(`f_s${i}_l${k}_${a}`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}}
+  document.querySelectorAll('#panels select[id$="_of"] option').forEach(o=>{if(o.dataset.x||!/^s[0-9]+_of$/.test(o.parentElement.id))return;const m=/^Subject ([1-9])$/.exec(o.value);o.textContent=m?who1(+m[1]):"(the framing alone)"});  // what a shot is of: the people by name
   document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
   document.querySelectorAll("#panels .ownb").forEach(b=>b.closest(".f").classList.toggle("own",isTyped(b.id.slice(0,-4))));  // a field that holds the user's own words
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));

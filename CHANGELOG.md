@@ -7,6 +7,9 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **A shot of, and how a line is said** (steps 1 and 2 of the plan in issue 13). A shot's framing can name who or what
+  it is on ("a close-up of the woman", or your own words), and each spoken line can say how it is delivered ("shouts
+  with light annoyance"). Both are new fields (`s{i}_of`, `s{i}_l{k}_tone`), so no saved node's text changes.
 - **More to say in a shot** (asked for after the first real H3 runs: the clips were limited by the prompts). Up to three
   actions in order per person per shot ("walks slowly forward, then sits and watches"); what has changed about someone
   since an earlier shot, for that shot only ("the woman, now in a yellow raincoat, looking exhausted"); a cross-dissolve,
