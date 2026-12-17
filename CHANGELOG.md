@@ -32,6 +32,11 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
   with wording 2 keep their text until they are saved again (the editor says so when it matters).
 - A **Proportions** row under More details, and the **bodies** pack (on for a new node): 18 stronger builds, 24
   proportions for people, and 14 body shapes for animals and creatures.
+- A map of the repository for coding agents and new contributors. `AGENTS.md` says where things live and where to go for
+  each kind of task; `docs/map/CONTEXT.md` says what each name means, what is generated and what never changes;
+  `docs/map/effects.md` says, for each kind of change, what else has to move and which checks prove it. Codex reads
+  `AGENTS.md` by itself, and the one-line `CLAUDE.md` sends Claude Code to it. The roadmap's layout table and test list
+  now point there and at the README.
 
 ### Changed
 - The summary on the builder node is now a card: the mode by its name and the facts in plain words (`Full reference · 5.17 s ·
@@ -66,6 +71,8 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 - The random parity check now also draws the rest of the cast card, the group, the extras, frame anchors, audio voices,
   task picks and names that start like an article. It finds the mismatch above in 28 of 200 cases without the fix.
 - `tests/run_py.sh` runs each test file once (it ran each twice).
+- `tests/test_map.py`: the map fails the build when it names a file, a function or a heading that is no longer there,
+  when a generated file or a top-level folder is missing from it, or when `CLAUDE.md` holds more than its one line.
 
 ## [0.9.0] - 2026-12-16
 

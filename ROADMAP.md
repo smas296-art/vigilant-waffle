@@ -154,27 +154,17 @@ These cannot be proven in the test stand-in. Reports from a real install are ver
 
 ### Layout
 
-| Path | What |
-|---|---|
-| `h3_core.py`, `h3_ui.py` | The nodes and all prompt wording |
-| `web_src/builder.html` | The editor source. Run `python3 tools/build_pages.py` to rebuild `js/builder.html` and `docs/index.html` |
-| `js/h3_builder.js` | The ComfyUI extension: node face, graph reading, wiring fixes, the saved characters' file in user data |
-| `prompt_options.json` | Every option list |
-| `tests/` | Python tests; `tests/browser/` holds the Playwright tests and a stand-in ComfyUI |
+Where everything lives, and where to go for each kind of task: [AGENTS.md](AGENTS.md). What else has to move with each
+kind of change, and which checks prove it: [docs/map/effects.md](docs/map/effects.md).
 
 ### Running the tests
 
 ```bash
 sh tests/run_py.sh                        # Python, no dependencies
-pip install playwright && playwright install chromium
-python3 tests/browser/test_embed.py       # the editor
-python3 tests/browser/test_extension.py   # the ComfyUI extension, against the stand-in
-python3 tests/browser/test_parity_ui.py   # editor preview == node output, 60 setups
-python3 tests/browser/test_parity_fuzz.py # the same on 200 seeded random states
-python3 tools/check_config.py             # prompt_options.json against its schema
+pip install playwright && playwright install chromium   # once, for the browser suites
 ```
 
-The browser suites accept test names as arguments to run just those.
+Every suite and checker, with what it covers: [Tests](README.md#tests) in the README.
 
 ## Status
 

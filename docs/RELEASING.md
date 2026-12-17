@@ -11,7 +11,8 @@ saved workflow depends on, so:
 | Something new that leaves every saved workflow as it was | **MINOR** | a new option pack, a new look, a new socket appended at the end, a new wording version that only new saves use |
 | A fix that changes no saved node's text, or brings the editor back to what the node already queues | **PATCH** | a crash, a wrong warning, an editor display bug |
 
-New options in `core` change what a *random* run can draw, never a fixed setting: that is MINOR. A change to
+New options in a pack change what a *random* run can draw, never a fixed setting: that is MINOR. The built-in lists
+that `tests/test_baseline.py` freezes take none: a new option for one of those goes in an extra pack. A change to
 `tests/data/baseline_redesign.json` is never allowed (ROADMAP.md, "Rules every change must keep").
 
 Before 1.0.0 the same rules hold; 1.0.0 is for when the checks in [COMPATIBILITY.md](COMPATIBILITY.md) and
