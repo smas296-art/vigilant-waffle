@@ -7,6 +7,11 @@ and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.
 ## [Unreleased]
 
 ### Added
+- **Beats in a shot** (step 3 of the plan in issue 13). A shot can be written from an ordered list of up to 8 beats: an
+  action, a spoken line, the camera move, someone coming in or leaving, a sound. Rows join as a new sentence, with
+  "then", or with "while"; **Turn into beats** fills the list from the shot's fields in today's order. New fields only
+  (`s{i}_beats`, `s{i}_b{k}_kind|who|what|toward|join`), so no saved node's text changes and the wording version stays
+  at 4. See "More to say in a shot" in the README.
 - **A shot of, and how a line is said** (steps 1 and 2 of the plan in issue 13). A shot's framing can name who or what
   it is on ("a close-up of the woman", or your own words), and each spoken line can say how it is delivered ("shouts
   with light annoyance"). Both are new fields (`s{i}_of`, `s{i}_l{k}_tone`), so no saved node's text changes.

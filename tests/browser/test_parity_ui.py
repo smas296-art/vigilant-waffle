@@ -1126,6 +1126,7 @@ PICK_RE = re.compile(r"^combination ([0-9,]+) of ([0-9,]+)")
 # ---- flexible shots: actions in order, changes between shots, transitions, the user's own words ----
 FLEX_N = 30
 FLEX_NOTE_RE = re.compile(r"^Shot \d: Subject \d's changes are left out, because this is the first shot they are in\.$"
+                          r"|^Shot \d, beat \d"
                           r"|^Shot \d is a shot of Subject \d, who isn't in this shot, so the framing names nobody\.$|^Shot \d, line \d delivery says "
                           r"|^(Shot \d (Subject \d )?|Subject \d )(?!extra text)[a-z0-9 ]+ says \"")  # (the extra box has its own place in the order)
 TRANS_WORDS = {"cross-dissolve": "the shot cross-dissolves to", "fade": "the shot fades to", "wipe": "the shot wipes to", "cut": "the camera cuts to"}
@@ -1148,6 +1149,16 @@ def flex_js(t):
       /* what each shot is of (nobody, each person in turn, typed words), and how the lines of shots 1 and 2 are said */
       for(let i=1;i<=5;i++){{const q=(i+{t})%5;if(q==4)mine('s'+i+'_of','steam rising from the cup');else $('s'+i+'_of').value=q?'Subject '+q:''}}
       for(let i=1;i<=5;i++)for(let k=1;k<=MAX_LINES;k++)$(`s${{i}}_l${{k}}_tone`).value=i<3&&(i+k+{t})%2?['with light annoyance','without hurry','at an easy conversational pace'][(k+{t})%3]:'';
+      /* beats: off on every third case; otherwise shots 1 and 2 are written from a list that the case rotates through
+         (an entrance, actions joined by then and while, the camera, a line, a sound, an exit, someone who is not there) */
+      {{const PH=live($('s1_subj1_action')).filter(Boolean).map(x=>x.split(' \u00b7 ').pop()),
+          put=(i,k,o)=>{{for(const a of['kind','who','what','join','toward'])$('s'+i+'_b'+k+'_'+a).value=o[a]??(a==='toward'?'(auto)':'')}},
+          PLAN=[{{kind:'enter',who:'2',what:'left'}},{{kind:'action',who:'1',what:PH[{t}%PH.length]}},{{kind:'action',who:'1',what:{t}%3==1?OWN[({t}>>1)%4]:PH[({t}+3)%PH.length],join:'then'}},
+            {{kind:'action',who:'2',what:PH[({t}+5)%PH.length],join:'while'}},{{kind:'line',what:'1'}},{{kind:'camera',join:{t}%2?'while':''}},
+            {{kind:'sound',what:{t}%4==1?'a room without echo':'a door slams behind them'}},{{kind:'exit',who:String(1+{t}%3),what:'right'}}];
+        for(let i=1;i<=5;i++){{$('s'+i+'_beats').checked={t}%3!=0&&i<3;
+          for(let k=1;k<=MAX_BEATS;k++)put(i,k,i<3?PLAN[(k-1+(i-1)*5+{t})%PLAN.length]:{{}})}}
+        if({t}%6==2)put(1,1,{{kind:'camera'}}),put(1,2,{{kind:'action',who:'1',what:PH[0],join:'while'}})}}
       if({t}%3==0)mine('s1_subj1_action',OWN[{t}%4]);
       if({t}%3==1)mine('s2_subj1_action2',OWN[({t}>>1)%4]);
       if({t}%4==2)mine('s1_setting','a rooftop garden without a railing');
@@ -1195,12 +1206,20 @@ def test_flexible_shots_match_the_node(page, base):
                             ("own words in the prompt", any(state["vals"][k].split(SEP)[-1] in desc for k in typed)),
                             ("own words reported for a negative", any(' says "without"' in w for w in mine)),
                             ("own words that point at the other subject", "looks at the other subject again" not in desc and any(
-                                state["vals"][k] == OWN_WORDS[2] for k in typed) and re.search(r"looks at .+ again", desc) is not None),
+                                v == OWN_WORDS[2] for v in state["vals"].values()) and re.search(r"looks at .+ again", desc) is not None),
                             ("a shot of someone", bool(re.search(r"(?:shot|close-up|view) of (?:the [a-z]|<Subject \d>)[^.:]*[:.] ", desc))),
                             ("a shot of typed words", " of steam rising from the cup" in desc),
                             ("a shot of someone who is not in it", any("so the framing names nobody" in w for w in mine)),
                             ("a delivery", bool(re.search(r"\) [a-z]+(?: together)?(?: in an? [^<]+ voice[^<]*)? (?:with light annoyance|at an easy conversational pace)[:,] <d>", desc))),
                             ("a delivery reported for a negative", any(", line " in w and 'delivery says "without"' in w for w in mine)),
+                            ("a beat list", any(state["vals"][f"s{i}_beats"] for i in (1, 2))),
+                            ("an entrance", " enters from the left" in desc),
+                            ("an exit", " exits the frame to the right" in desc),
+                            ("two beats joined by while", bool(re.search(r"[a-z>] while (?:the|a|an|<Subject) ", desc))),
+                            ("the camera joined to an action", bool(re.search(r"The camera [^.]* as (?:the|a|an|<Subject) ", desc)) or " while the camera " in desc),
+                            ("a sound beat", "A door slams behind them." in desc),
+                            ("a sound beat reported for a negative", any(re.match(r'Shot \d, beat \d says "without"', w) for w in mine)),
+                            ("a beat of someone who is not there", any("so the beat is left out" in w for w in mine)),
                             ("own clothes on the cast card", "in a green hoodie" in desc),
                             ("own clothes as a change", "now in a soaked shirt" in desc)):
             seen[what] = seen.get(what, 0) + bool(there)

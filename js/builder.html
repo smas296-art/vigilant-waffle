@@ -341,6 +341,13 @@ textarea{resize:vertical;min-height:40px;line-height:1.45}
 .ln .lt{grid-column:1/-1}
 .ln .lx{display:flex;align-items:center;gap:6px;min-height:34px}
 .lnadd{margin:-2px 0 12px}
+.ln.beat{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end;padding:8px 10px}
+.beat .f{flex:1 1 140px;min-width:0}
+.beat .f[id$="_what"]{flex:2 1 220px}
+.beat .lx{flex:0 0 auto;margin-left:auto;gap:2px}
+.beat .up svg{transform:rotate(180deg)}
+.beatTop{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:6px 0 10px}
+.beats.off .beat{opacity:.45}
 @media (max-width:620px){.ln{grid-template-columns:1fr 1fr}.ln .lx{grid-column:1/-1;justify-content:space-between}}
 #cfg{font:12px/1.55 var(--mono);min-height:360px}
 </style>
@@ -2288,6 +2295,60 @@ const THEN=", then ",NOW_FIELDS=["attire","state","prop","position"],NOW_LABEL={
 const beatsOf=(g,j)=>["action2","action3"].map(k=>{const x=g(`subj${j}_${k}`);return typeof x==="string"?strip(x):""});
 const nowPhrase=(g,j)=>{const out=[];for(const k of NOW_FIELDS){let x=g(`subj${j}_now_${k}`);x=typeof x==="string"?strip(x):"";if(!x||x==="(none)")continue;out.push(k==="position"?x+" of the frame":x)}
   return out.length?"now "+out.join(", "):""};
+/* ---------- beats (h3_core.shot_beats): a shot written from an ordered list of things that happen ---------- */
+const MAX_BEATS=8,BEAT_KINDS=["action","line","camera","enter","exit","sound"],BEAT_WHO=["action","enter","exit"],SIDES=["left","right"],
+  BEAT_LABEL={action:"someone does something",line:"a spoken line",camera:"the camera move",enter:"someone enters",exit:"someone leaves",sound:"a sound is heard"},
+  JOINS=[["","a new sentence"],["then","then (the same person goes on)"],["while","while (in the same sentence)"]];
+function shotBeats(i){if(v(`s${i}_beats`)!==true)return[];const out=[];
+  for(const k of range(MAX_BEATS)){const p=`s${i}_b${k}_`,kind=v(p+"kind");if(!BEAT_KINDS.includes(kind))continue;
+    const t=key=>{const x=v(p+key);return typeof x==="string"?x:""},who=t("who");
+    out.push({k,kind,who:/^[1-9]$/.test(who)?+who:0,what:t("what"),toward:t("toward")||"(auto)",join:t("join")})}
+  return out}
+/* the beat list of a shot: a row per beat (kind, who, what, toward, how it joins the one before), in the order it is written */
+const BEAT_DEF={kind:"",who:"",what:"",toward:"(auto)",join:""},beatShow={};
+function beatRow(i,k){const p=`s${i}_b${k}_`,ms=cfg.subjects.max_subjects;
+  const kind=sel(p+"kind",[""].concat(BEAT_KINDS),"what happens");kind.querySelectorAll("option").forEach(o=>{o.textContent=o.value?BEAT_LABEL[o.value]:"(empty)"});
+  const who=sel(p+"who",[""].concat(range(ms).map(String)),"who");who.querySelectorAll("option").forEach(o=>o.dataset.who="1");  // named in render()
+  const what=txt(p+"what","what",false,"","");what.id="f_"+p+"what";
+  const join=sel(p+"join",JOINS.map(x=>x[0]),"joined to the beat before as");join.querySelectorAll("option").forEach((o,q)=>{o.textContent=JOINS[q][1]});
+  const btn=(icon,label,run)=>h("button",{type:"button",class:"mini"+(label==="Move up"?" up":""),title:label,"aria-label":`${label} (beat ${k})`,onclick:run},svg(icon));
+  return h("div",{class:"ln beat",id:`beat${i}_${k}`},kind,who,what,sel(p+"toward",TARGETS,"toward"),join,
+    h("div",{class:"lx"},btn("down","Move up",()=>moveBeat(i,k,-1)),btn("down","Move down",()=>moveBeat(i,k,1)),btn("trash","Remove this beat",()=>removeBeat(i,k))))}
+const beatGet=(i,k)=>Object.fromEntries(Object.keys(BEAT_DEF).map(a=>[a,v(`s${i}_b${k}_${a}`)]));
+function beatSet(i,k,o){for(const a in BEAT_DEF)putVal(`s${i}_b${k}_${a}`,typeof o[a]==="string"?o[a]:BEAT_DEF[a])}
+const beatsUsed=i=>range(MAX_BEATS).filter(k=>v(`s${i}_b${k}_kind`)).pop()||0;
+function addBeat(i){beatShow[i]=Math.min(MAX_BEATS,Math.max(beatsUsed(i),beatShow[i]||1)+1);render();$(`s${i}_b${beatShow[i]}_kind`).focus()}
+function moveBeat(i,k,d){const q=k+d;if(q<1||q>MAX_BEATS)return;commit();const a=beatGet(i,k),b=beatGet(i,q);beatSet(i,k,b);beatSet(i,q,a);beatShow[i]=Math.max(beatShow[i]||1,q);render();commit()}
+function removeBeat(i,k){commit();for(let q=k;q<MAX_BEATS;q++)beatSet(i,q,beatGet(i,q+1));beatSet(i,MAX_BEATS,BEAT_DEF);beatShow[i]=Math.max(1,(beatShow[i]||1)-1);render();commit()}
+/* Build the list from the shot's fields, in the order they are written today: each person's actions, the camera move, the lines.
+   The text starts out nearly the same; from there the rows can be reordered. */
+function toBeats(i){commit();const rows=[],ms=cfg.subjects.max_subjects;
+  for(const j of range(ms)){if(!v(`subj${j}_identity`)||!v(`s${i}_subj${j}_here`))continue;let first=true;
+    for(const a of["action","action2","action3"]){const x=strip(v(`s${i}_subj${j}_${a}`));if(!x)continue;
+      rows.push({kind:"action",who:String(j),what:x,join:first?"":"then",toward:v(`s${i}_subj${j}_target`)||"(auto)"});first=false}}
+  if(MOTIONS[v(`s${i}_motion`)])rows.push({kind:"camera"});
+  for(const k of range(MAX_LINES))if(trim(v(`s${i}_l${k}_text`)))rows.push({kind:"line",what:String(k)});
+  for(const k of range(MAX_BEATS))beatSet(i,k,rows[k-1]||BEAT_DEF);
+  $(`s${i}_beats`).checked=true;beatShow[i]=Math.max(1,Math.min(rows.length,MAX_BEATS));render();commit();
+  toast(rows.length>MAX_BEATS?`Shot ${i}: the first ${MAX_BEATS} of ${rows.length} beats fit`:`Shot ${i} is written from its beat list`,"check")}
+function beatsPanel(i){
+  return h("div",{class:"beats",id:"beatsBox"+i},
+    h("div",{class:"hint"},"One thing that happens per row, written in this order: an action, a spoken line, the camera move, someone coming in or leaving, a sound. With the list on, the actions above are not read; people in the shot with no beat are still named."),
+    h("div",{class:"beatTop"},tog(`s${i}_beats`,"Write this shot from its beat list",false),
+      h("button",{type:"button",class:"mini",id:"toBeats"+i,title:"Fill the list from this shot's actions, camera move and lines, in today's order",onclick:()=>toBeats(i)},svg("layers"),"Turn into beats")),
+    h("div",{id:"beatRows"+i},...range(MAX_BEATS).map(k=>beatRow(i,k))),
+    h("div",{class:"lnadd"},h("button",{type:"button",class:"mini",id:"addBeat"+i,title:`Add a beat (up to ${MAX_BEATS} per shot)`,onclick:()=>addBeat(i)},svg("plus"),"Add beat")),
+    h("datalist",{id:"lineList"+i}))}
+const BEAT_HINT={action:"what they do, e.g. jerks her hand back",line:"which line: 1 to 4",enter:"from which side: left or right",exit:"to which side: left or right",sound:"what is heard, e.g. a door slams behind her"};
+function paintBeats(){const ms=cfg.subjects.max_subjects;
+  for(const i of range(maxShots())){const box=$("beatsBox"+i);if(!box)continue;const on=v(`s${i}_beats`)===true,n=Math.max(beatsUsed(i),beatShow[i]||1);
+    box.classList.toggle("off",!on);$("addBeat"+i).hidden=n>=MAX_BEATS;
+    $("lineList"+i).replaceChildren(...range(MAX_LINES).filter(k=>trim(v(`s${i}_l${k}_text`))).map(k=>h("option",{value:String(k),label:trim(v(`s${i}_l${k}_text`)).slice(0,60)})));
+    for(const k of range(MAX_BEATS)){const p=`s${i}_b${k}_`,kind=v(p+"kind"),e=$(p+"what");$(`beat${i}_${k}`).hidden=k>n;
+      $("f_"+p+"who").hidden=!BEAT_WHO.includes(kind);$("f_"+p+"toward").hidden=kind!=="action";$("f_"+p+"what").hidden=!kind||kind==="camera";$("f_"+p+"join").hidden=!kind||kind==="line"||kind==="sound";
+      e.placeholder=BEAT_HINT[kind]||"";const list={action:"actList",line:"lineList"+i,enter:"sideList",exit:"sideList"}[kind];if(list)e.setAttribute("list",list);else e.removeAttribute("list")}
+    for(const j of range(ms))for(const a of["action","target"]){const f=$(`f_s${i}_subj${j}_${a}`);if(f)f.classList.toggle("dim",on)}
+    for(const j of range(ms)){const f=$(`s${i}_subj${j}_then`);if(f)f.classList.toggle("dim",on)}}}
 /* who or what shot i is a shot of, as it follows the framing (h3_core.shot_of): a subject who is in the shot, or the user's own words */
 function shotOf(x,i,present,nameOf,named,W){x=typeof x==="string"?trim(oneLine(x)):"";const m=/^Subject ([1-9])$/.exec(x);if(!m)return x;const j=+m[1];
   if(!present.includes(j)){W.push(["shots",`Shot ${i} is a shot of Subject ${j}, who isn't in this shot, so the framing names nobody.`]);return""}
@@ -3256,6 +3317,8 @@ function build(){
       h("div",{class:"grid"},...cond.map(k=>fsel(i,k,k.replace(/_/g," ")))),
       h("div",{class:"sec",id:"actions"+i,data:{jump:"Subjects in this shot"}},"Subjects in this shot"),
       h("div",{class:"grid"},...range(ms).map(j=>h("div",{class:"sis p"+pcOf(j),id:`sis${i}_${j}`},tog(`s${i}_subj${j}_here`,h("span",{class:"sn",data:{j}}),true),sel(`s${i}_subj${j}_action`,flatP(S.action),"action",{shuf:true,own:true,src:()=>flatP(cfg.subjects.action)}),sel(`s${i}_subj${j}_target`,TARGETS,"toward")))),
+      h("div",{class:"sec",id:"beats"+i,data:{jump:"Beats"}},"Beats: what happens, in order"),
+      beatsPanel(i),
       h("div",{class:"sec",id:"screen"+i,data:{jump:"On-screen text"}},"On-screen text"),
       h("div",{class:"grid"},sel(`s${i}_ost_on`,ostOpts(),"shown on",{src:ostOpts}),txt(`s${i}_ost`,"text, word for word",false,"","e.g. OPEN")),
       h("div",{class:"hint",style:"margin-top:6px"},"Words that are seen in the picture. Written as: A sign reading \u201cOPEN\u201d is clearly visible."),
@@ -3272,6 +3335,9 @@ function build(){
   audio.append(h("div",{class:"card audioSwitches"},tog("silent","Mute soundscape (N/A)"),nomus),
     destination("soundCard","Soundscape",card("overall_soundscape",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Ambient, action and non-verbal sound, 1 to 4 sentences. No dialogue or music here."),h("div",{class:"grid"},...Object.entries(cfg.soundscape).map(([k,o])=>sel("snd_"+k,o,k.replace(/_/g," "),{shuf:true,src:()=>cfg.soundscape[k]}))),h("div",{style:"margin-top:12px"},txt("exsnd","extra sentence",true)))),
     destination("scoreCard","Score",card("non_diegetic_music",[dice()],h("div",{class:"hint",style:"margin:-6px 0 12px"},"Score only the audience hears: instruments, tempo, rhythm, dynamics."),h("div",{class:"grid"},...Object.entries(cfg.music).map(([k,o])=>sel("mus_"+k,o,k,{shuf:true,src:()=>cfg.music[k]}))))));
+  if(!$("sideList"))document.body.append(h("datalist",{id:"sideList"},...SIDES.map(x=>h("option",{value:x}))));
+  {let dl=$("actList");if(!dl){dl=h("datalist",{id:"actList"});document.body.append(dl)}  // the actions as plain phrases, for an action beat (which also takes any words)
+    dl.replaceChildren(...[...new Set(flatP(cfg.subjects.action).map(p=>strip(p[0])).filter(Boolean))].map(x=>h("option",{value:x})))}
   if(!$("toneList"))document.body.append(h("datalist",{id:"toneList"},...TONES.map(x=>h("option",{value:x}))));  // suggestions for how a line is said
   paintSegs();showShot();tlKey=stKey="";paintLocks();syncLines();if(EMB_LIST.length&&$("emb"))$("emb").setAttribute("list","embList");
 }
@@ -3586,7 +3652,9 @@ function compose(frames=real().frames){
     const comp=pv("composition"),style=pv("style"),subs=[];if(i===1)style1=style;
     const present=slots.filter(j=>v(`s${i}_subj${j}_here`)),named=new Set(),bare=[],before=new Set(intro);  // before: who an earlier shot has named, whose body this shot says again  // who this shot names; the names of those it has nothing new to say about
     /* one sentence for those who first appear together, ahead of their own sentences */
-    if(!ref)for(const[k,members]of introGroups(present,intro,picOf)){
+    const beats=shotBeats(i),beatPeople=new Set(),entering=new Set();  // the shot is written from its beat list; entering: their first beat is an entrance
+    for(const b of beats)if(BEAT_WHO.includes(b.kind)&&present.includes(b.who)&&!beatPeople.has(b.who)){beatPeople.add(b.who);if(b.kind==="enter")entering.add(b.who)}
+    if(!ref)for(const[k,members]of introGroups(present.filter(j=>!entering.has(j)),intro,picOf)){
       const items=members.map(j=>{const pos=posOf(j);return mark(k?picItem(j,slots)[0]:full2(j)+(pos?`, ${pos} of the frame`:""),j)});
       const words=["",""];  // the relation and the formation: in the clip's first group sentence, when its size fits
       if(!grouped){Object.assign(stage,{n:members.length,shot:i,k,members});
@@ -3595,9 +3663,10 @@ function compose(frames=real().frames){
       subs.push(groupSentence(k,items,members.map(j=>isHuman(j)),words[0],words[1]));
       for(const j of members){intro.add(j);named.add(j);if(k)fresh.add(j)}}
     for(const j of present){
-      const known=intro.has(j);let[t,c]=nameOf(j),act=strip(g(`subj${j}_action`));
+      if(beatPeople.has(j))continue;  // their sentences come from the beats
+      const known=intro.has(j);let[t,c]=nameOf(j),act=beats.length?"":strip(g(`subj${j}_action`));  // (with a beat list, actions are beats)
       if(before.has(j)&&hasBody(j)&&worded(j)){t+=", still "+body3(j);c=true}  // the body again, in every later shot
-      let then=beatsOf(g,j);  // what they do after that, in order
+      let then=beats.length?[]:beatsOf(g,j);  // what they do after that, in order
       {const now=nowPhrase(g,j);if(now&&before.has(j)){t+=", "+now;c=true}  // what has changed since an earlier shot
         else if(now)W.push(["shots",`Shot ${i}: Subject ${j}'s changes are left out, because this is the first shot they are in.`])}
       if([act,...then].some(a=>a.includes("the other subject"))){let who=0;const tg=g(`subj${j}_target`)||"(auto)",others=present.filter(k=>k!==j);
@@ -3609,6 +3678,34 @@ function compose(frames=real().frames){
       named.add(j);
       subs.push(cap((t+(c?",":"")+" "+(act||"is present in the scene")).trim())+".");
     }
+    /* the beats: what happens in the shot, in its order. A line beat is filled in below, when the lines are written. */
+    const beatParts=[];let camBeat=false;
+    if(beats.length){const opened=new Set(),directed=new Set(),camS=cam(g("motion"),g("amp"),g("speed"));let cur=null;  // cur: [the sentence so far, its kind, whose it is]
+      const whoText=j=>{if(opened.has(j))return[nameOf(j,false)[0],false];opened.add(j);let[t,c]=nameOf(j);
+          if(before.has(j)&&hasBody(j)&&worded(j)){t+=", still "+body3(j);c=true}
+          const now=nowPhrase(g,j);if(now&&before.has(j)){t+=", "+now;c=true}else if(now)W.push(["shots",`Shot ${i}: Subject ${j}'s changes are left out, because this is the first shot they are in.`]);
+          return[t,c]},
+        flush=()=>{if(cur)beatParts.push(cap(cur[0])+".");cur=null};
+      for(const b of beats){const{k,kind,who:j,join}=b;
+        if(kind==="line"){flush();beatParts.push({line:/^[1-9]$/.test(b.what)?+b.what:0});continue}
+        if(kind==="sound"){const text=trim(oneLine(b.what));if(!text)continue;checkText(`Shot ${i}, beat ${k}`,text,W,"shots");flush();beatParts.push(/[.!?]$/.test(text)?cap(text):cap(text)+".");continue}
+        if(kind==="camera"){if(!camS||camBeat)continue;camBeat=true;  // (no camera move is set, or it is written already)
+          if(join==="while"&&cur)cur[0]+=" while t"+camS.slice(1,-1);else{flush();cur=[camS.slice(0,-1),"camera",0]}continue}
+        if(!present.includes(j)){W.push(["shots",j?`Shot ${i}, beat ${k}: Subject ${j} isn't in this shot, so the beat is left out.`:`Shot ${i}, beat ${k} has nobody to do it, so it is left out.`]);continue}
+        let verb;
+        if(kind==="action"){verb=strip(b.what);
+          if(verb.includes("the other subject")){let who=0;const others=present.filter(x=>x!==j),m=/^Subject ([1-9])$/.exec(b.toward);
+            if(m&&+m[1]!==j&&present.includes(+m[1]))who=+m[1];else if(!m&&others.length===1)who=others[0];
+            if(who){verb=verb.split("the other subject").join(nameOf(who,false)[0]);named.add(who)}
+            else W.push(["shots",`Shot ${i}, beat ${k}: the action points at "the other subject". Pick someone else in this shot for it to be toward.`])}
+          if(!directed.has(j)){directed.add(j);verb=directedAction(g,i,j,verb,present,nameOf,named,W)}  // their directions go with their first action
+          if(!verb)continue}
+        else{const side=SIDES.includes(b.what)?b.what:"";verb=kind==="enter"?"enters"+(side?` from the ${side}`:""):"exits the frame"+(side?` to the ${side}`:"")}
+        named.add(j);
+        if(join==="then"&&cur&&BEAT_WHO.includes(cur[1])&&cur[2]===j){cur[0]+=THEN+verb;continue}  // the same person goes on
+        const[t,c]=whoText(j),clause=t+(c?",":"")+" "+verb;
+        if(join==="while"&&cur){cur[0]+=(cur[1]==="camera"?" as ":" while ")+clause;cur[1]=kind;cur[2]=j}else{flush();cur=[clause,kind,j]}}
+      flush()}
     const of=shotOf(g("of"),i,present,j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j),named,W);
     if(bare.length&&!present.some(j=>named.has(j))&&!shotLines(i,slots).some(l=>l.ids.some(j=>present.includes(j))))subs.push(`The shot shows ${listing(bare)}.`);  // nobody in it is named otherwise: one sentence says who it shows
     {const p1=fp.length?fp[0]:0;subs.push(extrasSentence(p1,slots.some(j=>picOf(j)===p1),i,mode==="l2va"?n:1))}  // background extras: the last of the subject sentences, in Shot 1 or in the shot their picture belongs to
@@ -3620,7 +3717,7 @@ function compose(frames=real().frames){
     if(ref&&anchor.startsWith("Picture")){parts.push(`The shot begins from <${anchor}>.`);if(v(`pic${anchor.split(" ")[1]}_role`)!=="frame anchor")W.push(["refs",`Shot ${i} opens on <${anchor}>, but that picture's role isn't "frame anchor".`])}
     checkText(`Shot ${i} extra text`,g("extra"),W,"shots");
     parts.push(onscreenSentence(g("ost"),g("ost_on")||ostOpts()[0],`Shot ${i} on-screen text`,W));  // after the frame-anchor sentence, before the camera
-    parts.push(cam(g("motion"),g("amp"),g("speed")),g("extra").trim());
+    const camT=cam(g("motion"),g("amp"),g("speed")),extraT=g("extra").trim(),said=new Map();  // said: the sentence of each written line, by its number
     let spoken=0;  // the words of the shot's lines (inside <d>, the language tag not counted)
     for(const{k,ids:raw,text}of shotLines(i,slots,W)){spoken+=(text.match(WORD_RE)||[]).length;
       const pk=`s${i}_l${k}_`,off=!!v(pk+"off"),vb=v(pk+"verb"),verb=Object.prototype.hasOwnProperty.call(VERBS,vb)?vb:"says",ids=[...raw].sort((a,b)=>nums[a]-nums[b]);
@@ -3628,7 +3725,11 @@ function compose(frames=real().frames){
       if(!off)for(const j of ids)if(!present.includes(j))W.push(["shots",`Shot ${i}, line ${k}: Subject ${j} speaks but isn't in this shot. Tick them in, or make the line an off-screen voiceover.`]);
       let voice="",accent="",tb="";
       if(ids.length===1&&!(ref&&off)){if(!voiced.has(ids[0])){voice=v(`subj${ids[0]}_voice`);if(!voice||voice==="(none)")voice="";accent=castVal(ids[0],"accent");tb=timbre[ids[0]]||""}voiced.add(ids[0])}  // the voice and the accent go on a speaker's first line only
-      parts.push(lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb,tone))}
+      said.set(k,lineSentence(ids.map(j=>mark(ref?`<Subject ${lab[j]}>`:short(j),j)),ids.map(j=>nums[j]),verb,off,subst(cfg.dialogue_format,{lang:oneLine(v(pk+"lang"))||"English",line:text}),voice,ref,ids.every(j=>present.includes(j)),accent,tb,tone))}
+    if(beats.length){const placed=[];  // the beats in their order, each line where its first beat is; a line with no beat follows them
+      const bp=beatParts.map(b=>{if(typeof b==="string")return b;const t=placed.includes(b.line)?"":said.get(b.line)||"";placed.push(b.line);return t});
+      parts.push(...bp,camBeat?"":camT,extraT,...[...said].filter(([k])=>!placed.includes(k)).map(x=>x[1]))}
+    else parts.push(camT,extraT,...said.values());
     {const span=(i<n?cutx[i-1]*24:frames*10)-(i>1?cutx[i-2]*24:0),tn=Math.floor((span*10+120)/240);  // in 240ths of a second
       if(spoken*96>span)W.push(["shots",`Shot ${i} has ${spoken} spoken words in ${Math.floor(tn/10)}.${tn%10} s; about ${Math.floor(span/96)} fit at 2.5 words a second. Shorten the lines, give one to another shot or make the shot longer.`])}  // more than 2.5 words a second
     if(mode==="l2va"&&i===n)parts.push("The final frame matches <Picture 1>.");
@@ -3756,6 +3857,7 @@ function render(){
   for(const i of range(maxShots()))for(const k of range(MAX_LINES)){for(const a of["verb","tone"]){const f=$(`f_s${i}_l${k}_${a}`);if(f)f.classList.toggle("dim",!!v(`s${i}_l${k}_off`))}}
   document.querySelectorAll('#panels select[id$="_of"] option').forEach(o=>{if(o.dataset.x||!/^s[0-9]+_of$/.test(o.parentElement.id))return;const m=/^Subject ([1-9])$/.exec(o.value);o.textContent=m?who1(+m[1]):"(the framing alone)"});  // what a shot is of: the people by name
   document.querySelectorAll("#panels option[data-aspic]").forEach(o=>{o.hidden=o.disabled=!FRAME_PICS[mode]});  // offered where there is an input picture
+  paintBeats();
   document.querySelectorAll("#panels .ownb").forEach(b=>b.closest(".f").classList.toggle("own",isTyped(b.id.slice(0,-4))));  // a field that holds the user's own words
   document.querySelectorAll("#panels select").forEach(s=>s.classList.toggle("unset",s.value===""||s.value.startsWith("(")));
   document.querySelectorAll(".mc").forEach(b=>{

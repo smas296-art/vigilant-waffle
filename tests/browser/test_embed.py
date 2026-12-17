@@ -5679,6 +5679,81 @@ def test_own_words_in_a_list(page, base):
     assert fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
 
 
+def test_beats_in_a_shot(page, base):
+    """Turn into beats fills the list from the shot's fields in today's order; from there a row can be moved, joined to the
+    one before, added and removed. What the preview shows is what the node writes, it is saved and it comes back."""
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 1}, "vary": [],
+          "vals": {"subj1_identity": "human \u00b7 woman", "subj2_identity": "human \u00b7 man",
+                   "s1_subj1_here": True, "s1_subj2_here": True, "s1_l1_who": "1", "s1_l1_text": "Hello."}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("setTab('shots')")
+    fr.evaluate("(()=>{const pick=(id,end)=>{const a=$(id);a.value=[...a.options].map(o=>o.value).find(x=>x.endsWith(end))};"
+                "pick('s1_subj1_action','walks slowly forward');pick('s1_subj1_action2','sits and watches');"
+                "pick('s1_subj2_action','walks slowly forward');render()})()")
+    before = fr.evaluate("last.plain")
+    assert "The woman walks slowly forward, then sits and watches. The man walks slowly forward." in before, before
+    assert fr.evaluate("$('beatsBox1').classList.contains('off')")
+    frame.locator("#toBeats1").click()
+    rows = fr.evaluate("range(MAX_BEATS).map(k=>beatGet(1,k)).filter(b=>b.kind).map(b=>[b.kind,b.who,b.what,b.join])")
+    assert rows == [["action", "1", "walks slowly forward", ""], ["action", "1", "sits and watches", "then"],
+                    ["action", "2", "walks slowly forward", ""], ["line", "", "1", ""]], rows
+    assert fr.evaluate("v('s1_beats')") is True and not fr.evaluate("$('beatsBox1').classList.contains('off')")
+    plain = fr.evaluate("last.plain")
+    assert plain == before, plain
+    # only the rows in use are shown; the fields a kind does not need are hidden
+    assert fr.evaluate("range(MAX_BEATS).filter(k=>!$('beat1_'+k).hidden)") == [1, 2, 3, 4]
+    assert fr.evaluate("$('f_s1_b4_who').hidden&&$('f_s1_b4_toward').hidden&&$('f_s1_b4_join').hidden&&!$('f_s1_b4_what').hidden")
+    assert fr.evaluate("$('s1_b4_what').getAttribute('list')") == "lineList1" and fr.evaluate("$('lineList1').options.length") == 1
+    assert fr.evaluate("[...$('s1_b1_who').options].map(o=>o.textContent).slice(0,3)") == ["(nobody)", "Woman", "Man"], \
+        fr.evaluate("[...$('s1_b1_who').options].map(o=>o.textContent)")
+    # the man's action at the same time as the woman's second one; the line moved up between her two actions
+    frame.locator("#s1_b3_join").select_option("while")
+    plain = fr.evaluate("last.plain")
+    assert "then sits and watches while the man walks slowly forward." in plain, plain
+    frame.locator("#beat1_4 button[aria-label='Move up (beat 4)']").click()
+    frame.locator("#beat1_3 button[aria-label='Move up (beat 3)']").click()
+    assert fr.evaluate("range(4).map(k=>v('s1_b'+k+'_kind'))") == ["action", "line", "action", "action"]
+    plain = fr.evaluate("last.plain")
+    a, b, c = plain.index("walks slowly forward"), plain.index("<d>[English] Hello.</d>"), plain.index("sits and watches")
+    assert a < b < c, plain
+    # a new row: the man leaves; then a sound
+    frame.locator("#addBeat1").click()
+    frame.locator("#s1_b5_kind").select_option("exit")
+    frame.locator("#s1_b5_who").select_option("2")
+    frame.locator("#s1_b5_what").fill("right")
+    frame.locator("#addBeat1").click()
+    frame.locator("#s1_b6_kind").select_option("sound")
+    frame.locator("#s1_b6_what").fill("a door slams behind them")
+    plain = fr.evaluate("last.plain")
+    assert "The man exits the frame to the right. A door slams behind them." in plain, plain
+    frame.locator("#bSave").click()
+    state = wait_msg(page, "h3pb:save")["state"]
+    out = node_run(state)
+    assert out[0] == plain and state["vals"]["s1_beats"] is True
+    # a beat of someone who is not in the shot is left out, and both say so
+    fr.evaluate("$('s1_subj2_here').checked=false;render()")
+    note = "Shot 1, beat 4: Subject 2 isn't in this shot, so the beat is left out."
+    assert note in frame.locator("#warns").inner_text(), frame.locator("#warns").inner_text()
+    frame.locator("#bSave").click()
+    state2 = wait_msg(page, "h3pb:save", 2)["state"]
+    assert note in node_run(state2)[6] and node_run(state2)[0] == fr.evaluate("last.plain")
+    fr.evaluate("$('s1_subj2_here').checked=true;render()")
+    # removing a row closes the gap, and undo brings it back
+    frame.locator("#beat1_2 button[aria-label='Remove this beat (beat 2)']").click()
+    assert fr.evaluate("range(5).map(k=>v('s1_b'+k+'_kind'))") == ["action", "action", "action", "exit", "sound"]
+    assert fr.evaluate("last.plain") != plain
+    fr.evaluate("undo()")
+    assert fr.evaluate("last.plain") == plain
+    # with the list switched off the shot is written from its fields again, and the rows are kept
+    fr.evaluate("$('s1_beats').click()")
+    assert fr.evaluate("last.plain") == before and fr.evaluate("v('s1_b5_kind')") == "exit"
+    # a saved state comes back with its list
+    frame2, fr2 = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr2.evaluate("last.plain") == plain
+    assert fr2.evaluate("range(MAX_BEATS).filter(k=>!$('beat1_'+k).hidden)") == [1, 2, 3, 4, 5, 6]
+    assert fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
+
+
 def test_weight_zero_is_never_drawn(page, base):
     """Audit finding 4: with every option at weight 0, Shuffle still picked one. Now it leaves the field alone,
     and the editor shows the message the node stops with."""
