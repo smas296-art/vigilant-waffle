@@ -91,6 +91,20 @@ typed number from 0.1 to 16.
 - The note above 1344x768 pixels stays. The classic node is as it was, and no prompt text changes: the size is not
   part of the prompt.
 
+### More to say in a shot
+
+Asked for on 2026-12-17, after the first real H3 runs: the clips were limited because the prompts were. Four additions,
+all on fields only the editor saves, so no saved node changes and the wording version stays at 4:
+
+- up to three actions in order per person per shot (`s{i}_subj{j}_action2`, `_action3`);
+- what has changed about someone since an earlier shot: clothes, state, prop, place (`s{i}_subj{j}_now_*`);
+- a cross-dissolve, fade or wipe into a shot (`s{i}_trans`);
+- the user's own words in a list, through a pencil beside its name (the state's `typed` list).
+
+`tests/test_flex.py` holds the sentences; `tests/browser/test_parity_ui.py` compares 30 setups with all four in play, and
+the random run draws them too. Not yet checked against the H3 model: whether H3 follows "then", "now" and the three
+transitions.
+
 ### Reliability and release readiness (audit phases 2 and 3)
 
 Asked for on 2026-12-16, after the five audit fixes. What option packs had already added (a JSON Schema for the packs, a

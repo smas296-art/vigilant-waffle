@@ -442,7 +442,9 @@ def aliases(root=OPTIONS):
 FIELD_CATS = [
     (re.compile(r"^s[0-9]+_subj[0-9]+_(expression|gaze|orientation|posture|movement|gesture|intensity)$"),
      lambda m: "direction." + m[1]),
-    (re.compile(r"^s[0-9]+_subj[0-9]+_action$"), lambda m: "subjects.action"),
+    (re.compile(r"^s[0-9]+_subj[0-9]+_action[23]?$"), lambda m: "subjects.action"),
+    (re.compile(r"^s[0-9]+_subj[0-9]+_now_(attire|state|prop)$"), lambda m: "subjects." + m.group(1)),
+    (re.compile(r"^s[0-9]+_trans$"), lambda m: None),  # the transition into a shot: a fixed list, in no pack
     (re.compile(r"^subj[0-9]+_(identity|appearance|attire|state|prop)$"), lambda m: "subjects." + m.group(1)),
     (re.compile(r"^subj[0-9]+_(age|build|proportions|hair|mood|palette|marks|accent)$"), lambda m: "cast." + m.group(1)),
     (re.compile(r"^subj[0-9]+_voice$"), lambda m: "voices"),

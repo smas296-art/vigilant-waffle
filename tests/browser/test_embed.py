@@ -5622,6 +5622,54 @@ def test_soundscape_note_counts_typed_sentences(page, base):
     assert "overall_soundscape has" not in frame.locator("#warns").inner_text()
 
 
+def test_own_words_in_a_list(page, base):
+    """The pencil on a list takes the user's own words: they go into the sentence where the pick would, are saved as typed,
+    come back as such (not as a value the options file lacks), and survive an undo and a pick of something else."""
+    st = {"v": 1, "ui": {"mode": "t2va", "len": 243, "lenMode": "preset", "shots": 2}, "vary": [],
+          "vals": {"subj1_identity": "human \u00b7 woman", "s1_subj1_here": True, "s2_subj1_here": True}}
+    frame, fr = open_embedded(page, base, {"state": st, "embeddings": []})
+    fr.evaluate("setTab('shots')")
+    frame.locator("#s1_subj1_action_own").click()
+    box = frame.locator("#f_s1_subj1_action .ownRow input")
+    box.fill("  pours tea into two small glasses ")
+    box.press("Enter")
+    assert frame.locator("#f_s1_subj1_action .ownRow").count() == 0
+    plain = fr.evaluate("last.plain")
+    assert "A woman pours tea into two small glasses." in plain, plain
+    assert fr.evaluate("$('s1_subj1_action').selectedOptions[0].textContent") == "pours tea into two small glasses (your words)"
+    assert fr.evaluate("$('f_s1_subj1_action').classList.contains('own')")
+    # further actions, a change and a transition, from the controls
+    fr.evaluate("jumpShot(2)")
+    fr.evaluate("(()=>{const a=$('s2_subj1_action2');a.value=[...a.options].map(o=>o.value).find(x=>x.endsWith('sits and watches'));"
+                "$('s2_trans').value='fade';setOwn('s2_subj1_now_attire','in a soaked shirt');render()})()")
+    plain = fr.evaluate("last.plain")
+    assert "the shot fades to " in plain and "The woman, now in a soaked shirt, sits and watches." in plain, plain
+    assert "Now in a soaked shirt" == frame.locator("#s2_subj1_now_summary").inner_text()
+    frame.locator("#bSave").click()
+    state = wait_msg(page, "h3pb:save")["state"]
+    assert state["typed"] == ["s1_subj1_action", "s2_subj1_now_attire"], state.get("typed")
+    assert node_run(state)[0] == plain
+    # a negative in typed words is reported by both
+    fr.evaluate("setOwn('s1_setting','a room without windows')")
+    note = 'Shot 1 setting says "without".'
+    assert note in frame.locator("#warns").inner_text()
+    frame.locator("#bSave").click()
+    state2 = wait_msg(page, "h3pb:save", 2)["state"]
+    assert note in node_run(state2)[6] and node_run(state2)[0] == fr.evaluate("last.plain")
+    # undo takes the typed words back; redo brings them back as typed
+    fr.evaluate("undo()")
+    assert fr.evaluate("typedIds()") == ["s1_subj1_action", "s2_subj1_now_attire"] and note not in frame.locator("#warns").inner_text()
+    # picking an option of the list ends it; the words stay in the list to come back to
+    fr.evaluate("(()=>{const a=$('s1_subj1_action');a.value=[...a.options].map(o=>o.value).find(x=>x.endsWith('walks slowly forward'));a.dispatchEvent(new Event('change'))})()")
+    assert fr.evaluate("typedIds()") == ["s2_subj1_now_attire"] and not fr.evaluate("$('f_s1_subj1_action').classList.contains('own')")
+    # a saved state comes back with its typed words, and nothing is reported as missing from the options file
+    frame2, fr2 = open_embedded(page, base, {"state": state, "embeddings": []})
+    assert fr2.evaluate("last.plain") == plain
+    assert fr2.evaluate("typedIds()") == ["s1_subj1_action", "s2_subj1_now_attire"]
+    assert "isn't in prompt_options.json" not in frame2.locator("#warns").inner_text()
+    assert fr2.evaluate("JSON.stringify(stateForSave())===LOADED")
+
+
 def test_weight_zero_is_never_drawn(page, base):
     """Audit finding 4: with every option at weight 0, Shuffle still picked one. Now it leaves the field alone,
     and the editor shows the message the node stops with."""

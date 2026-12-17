@@ -76,6 +76,8 @@ Before any change, and before any check:
   `web_src/builder.html::catOf`); the saved states written out in `tools/make_example_workflow.py`,
   `tools/h3_eval_set.py` and `tools/comfy_smoke.py`; the random states of `tests/browser/test_parity_fuzz.py`, which only
   cover the fields they know.
+- A dropdown that takes the user's own words (`web_src/builder.html::setOwn`) is listed in the state's `typed`, which the
+  node reads only to check that text (`h3_ui.py::state_to_kwargs`). A new list that should take them gets `own:true`.
 - Must not move: how a state saved so far is read. Add a key; never rename one or give one a new meaning.
 - Run: `python tests/test_ui_node.py`, `python tests/browser/test_parity_ui.py`, `python tests/browser/test_parity_fuzz.py`.
 

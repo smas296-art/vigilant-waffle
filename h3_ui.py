@@ -266,6 +266,13 @@ def state_to_kwargs(state, c, wording=1):
             cast_vary.append(k)
     if cast_vary:
         kw["cast_vary"] = cast_vary
+    # the fields that hold the user's own words instead of an option: build() checks them as typed text
+    typed = state.get("typed")
+    if wording >= 2 and isinstance(typed, list):
+        marked = [map_id(k) for k in typed if isinstance(k, str)]
+        marked = [k for k in dict.fromkeys(marked) if k and k not in RESERVED and isinstance(kw.get(k), str)]
+        if marked:
+            kw["typed"] = marked
     mode = u.get("mode") if u.get("mode") in core.MODES else core.MODES[0]
     shots = min(max(int(num(u.get("shots"), 1)), 1), max_shots)
     frames = int(num(u.get("len"), 124))
