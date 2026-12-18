@@ -16,9 +16,10 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 | `vwm/check.py` | the checker |
 | `vwm/node.py` | the nodes, and `build()` that ties it together |
 | `web/graph.json` | the options and their traits (the one data file) |
-| `web/rank.js`, `web/picks.js` | the live re-ranking in ComfyUI; `rank.js` mirrors `graph.rank` |
+| `web/vwm.js`, `web/rank.js` | the panel on the H3 Prompt node (picks, picker, live preview) and the H3 Subject card; `rank.js` mirrors `graph.rank` |
 | `examples/` | the example workflow; its widget values follow the nodes' input order (`tests/test_example_workflow.py`) |
-| `tests/` | pytest; `test_write.py` pins text equal to `legacy-v1` |
+| `vwm/size.py` | width and height from shape and megapixels (ComfyUI's Resolution Selector maths) |
+| `tests/` | pytest; `test_write.py` pins text equal to `legacy-v1`; `tests/browser/` runs the panel in the real frontend |
 | `docs/H3_FACTS.md` | what is confirmed about H3 and what is a choice made here |
 | `README.md`, `CHANGELOG.md`, `pyproject.toml` | the manual; what changed; the version |
 
@@ -29,6 +30,7 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 - A sentence the earlier builder also wrote -> keep it equal, or say in `docs/H3_FACTS.md` why it differs.
 - An option in `web/graph.json` -> tags, likes and clash from the traits already used; run the tests.
 - A node input added, removed or moved -> `examples/*.json` widget values in the same order.
+- Anything a person sees on the panel (`web/vwm.js`) -> `tests/browser/test_panel_real.py` and the README's panel and card sections.
 - A version -> `pyproject.toml`, `__init__.py` and the top of `CHANGELOG.md` together (`tests/test_version.py`).
 
 ## Before you push

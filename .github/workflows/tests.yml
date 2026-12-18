@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: "22"
       - run: pip install pytest
-      - run: python -m pytest -q
+      - run: python -m pytest -q --ignore=tests/browser
   browser:
     runs-on: ubuntu-latest
     steps:
@@ -27,5 +27,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest playwright && python -m playwright install --with-deps chromium
-      - run: python -m pytest -q tests/test_picks_browser.py
+      - run: pip install pytest playwright aiohttp comfyui-frontend-package==1.59.15 && python -m playwright install --with-deps chromium
+      - run: python -m pytest -q tests/browser

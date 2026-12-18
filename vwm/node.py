@@ -7,7 +7,7 @@ import random
 import zlib
 
 from . import beats as B
-from . import check, graph as G, write as W
+from . import check, graph as G, size as Z, write as W
 
 AUTO_, OFF_ = "(auto)", "(off)"
 MODES = ["t2va", "ref2va"]
@@ -48,9 +48,15 @@ def more_picks(graph, res, field, k, seed, used):
     return out
 
 
-def build(mode="t2va", length=243, seed=0, fill="full", fields=None, speed="", amount="", beats_text="",
-          section_text="", weights="", ban="", subjects=None, refs=None, graph=None):
-    """-> (prompt, why, warnings, frames). fields: {field: (choice, text)}."""
+def build(*a, **kw):
+    """-> (prompt, why, warnings, frames). See build_full."""
+    r = build_full(*a, **kw)
+    return r["prompt"], r["why"], r["warnings"], r["frames"]
+
+
+def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed="", amount="", beats_text="",
+               section_text="", weights="", ban="", subjects=None, refs=None, graph=None):
+    """-> {prompt, why, warnings (text), notes (list), frames, values, why_of, states}. fields: {field: (choice, text)}."""
     graph = graph or G.load()
     notes = []
     frames = W.snap_frames(int(length))
@@ -117,8 +123,14 @@ def build(mode="t2va", length=243, seed=0, fill="full", fields=None, speed="", a
     if v.get("move") and any(b.kind == "camera" for b in beats):
         res.rules.insert(0, f"camera move: '{v['move']}' is not written; your camera beats move the camera")
     why = G.explain(graph, res)
-    warn = "\n".join("- " + n for n in dict.fromkeys(notes)) or OK
-    return prompt, why, warn, frames
+    values, why_of = dict(res.values), dict(res.why)
+    if subjects:  # the Subject nodes say who is in it; the subject field only names those left on (auto)
+        values["subject"] = ", ".join(s["noun"] for s in subs.values() if s["noun"])
+        why_of["subject"] = "from the Subject nodes" + (" (the web named the (auto) ones)" if blank else "")
+    notes = list(dict.fromkeys(notes))
+    warn = "\n".join("- " + n for n in notes) or OK
+    return {"prompt": prompt, "why": why, "warnings": warn, "notes": notes, "frames": frames, "values": values,
+            "why_of": why_of, "states": dict(res.state), "rules": list(res.rules)}
 
 
 def _opt(d):
@@ -130,7 +142,10 @@ class VWMPrompt:
     def INPUT_TYPES(cls):
         g = G.load()
         req = {"mode": (MODES,), "length": ("INT", {"default": 243, "min": 22, "max": 3592, "step": 17}),
-               "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": True}),
+               "shape": (Z.SHAPES,),
+               "megapixels": ("FLOAT", {"default": Z.MP_DEFAULT, "min": Z.MP_MIN, "max": Z.MP_MAX, "step": 0.05, "round": 0.01,
+                                        "tooltip": "Size by pixel count: 0.4 is a quick draft (864x480 at 16:9), 0.98 the native 1344x768."}),
+               "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": "fixed"}),
                "fill": (list(G.FILLS), {"tooltip": "How much the web fills the (auto) fields: all / only linked ones / none."})}
         for f in g.order:
             req[f] = ([AUTO_, OFF_] + g.texts(f),)
@@ -143,16 +158,74 @@ class VWMPrompt:
                     "ban": ("STRING", {"default": "", "tooltip": "words, comma separated: options with them are never picked"})})
         return {"required": req, "optional": {"subjects": ("VWM_SUBJECTS",), "refs": ("VWM_REFS",)}}
 
-    RETURN_TYPES = ("STRING", "STRING", "STRING", "INT")
-    RETURN_NAMES = ("prompt", "why", "warnings", "length")
+    RETURN_TYPES = ("STRING", "STRING", "STRING", "INT", "INT", "INT")
+    RETURN_NAMES = ("prompt", "why", "warnings", "length", "width", "height")
     FUNCTION = "run"
     CATEGORY = CAT
 
-    def run(self, mode, length, seed, fill, move_speed, move_amount, beats, sections, weights, ban, subjects=None, refs=None, **kw):
-        g = G.load()
-        fields = {f: (kw.get(f, AUTO_), kw.get(f + "_text", "")) for f in g.order}
-        return build(mode, length, seed, fill, fields, _opt(move_speed), _opt(move_amount), beats, sections, weights, ban,
-                     subjects, refs, g)
+    def run(self, mode, length, seed, fill, move_speed, move_amount, beats, sections, weights, ban, subjects=None, refs=None,
+            shape="16:9", megapixels=Z.MP_DEFAULT, **kw):
+        r = prompt_result(dict(kw, mode=mode, length=length, seed=seed, fill=fill, move_speed=move_speed, move_amount=move_amount,
+                               beats=beats, sections=sections, weights=weights, ban=ban, shape=shape, megapixels=megapixels),
+                          subjects, refs)
+        return r["prompt"], r["why"], r["warnings"], r["frames"], r["width"], r["height"]
+
+
+def prompt_result(w, subjects=None, refs=None):
+    """The Prompt node's whole result from its widget values w (the node's run, and the editor's live preview)."""
+    g = G.load()
+    fields = {f: (w.get(f, AUTO_), w.get(f + "_text", "")) for f in g.order}
+    r = build_full(w.get("mode", "t2va"), w.get("length", 243), int(w.get("seed", 0)), w.get("fill", "full"), fields,
+                   _opt(w.get("move_speed")), _opt(w.get("move_amount")), w.get("beats", ""), w.get("sections", ""),
+                   w.get("weights", ""), w.get("ban", ""), subjects, refs, g)
+    r["width"], r["height"] = Z.mp_size(w.get("shape", "16:9"), w.get("megapixels", Z.MP_DEFAULT))
+    if r["width"] * r["height"] > Z.NATIVE * 1.05:
+        r["notes"].append(f"{r['width']}x{r['height']} is above H3's native 1344x768 pixel count; it is slower and may not look better.")
+        r["warnings"] = "\n".join("- " + n for n in r["notes"])
+    return r
+
+
+def preview(payload):
+    """The live preview: {"prompt": the Prompt node's widget values, "subjects": [Subject widget values, in chain order],
+    "refs": [Reference widget values]} -> the result, as JSON-ready data. Bad values come back as an error, not a crash."""
+    subs = None
+    for s in payload.get("subjects") or []:
+        subs = VWMSubject().run(**_fill(VWMSubject, s), subjects=subs)[0]
+    refs = None
+    for r in payload.get("refs") or []:
+        refs = VWMReference().run(**_fill(VWMReference, r), refs=refs)[0]
+    r = prompt_result(_fill(VWMPrompt, payload.get("prompt") or {}), subs, refs)
+    return {k: r[k] for k in ("prompt", "why", "warnings", "notes", "frames", "width", "height", "values", "why_of", "states")}
+
+
+def subject_preview(payload):
+    """The Subject panel's line: {"subject": its widget values, "n": its place in the chain} -> how it is written."""
+    n = int(payload.get("n") or 1)
+    raw = VWMSubject().run(**_fill(VWMSubject, payload.get("subject") or {}))[0][0]
+    s = W.subject(**dict(raw, n=n))
+    notes = [] if raw["noun"] else ["Who it is: the web picks on the H3 Prompt node; 'person' stands in here."]
+    mk, ch = W.effective(s, notes)
+    lab = f"<Subject {n}>"
+    out = {"leads": W.leads(s), "marker": mk if s["source"] else "", "changes": ch, "notes": notes,
+           "t2va": W.cap(W.words_phrase(s)) + (f", {s['position']} of the frame" if s["position"] else "") + ".",
+           "ref2va": f"{lab} is {W.define(s, mk, ch)}."}
+    if s["source"]:
+        out["retention"] = f"{lab}: {mk} - " + W.explain(mk, lab, f"<{s['source']}>", ch)
+    return out
+
+
+def _fill(cls, vals):
+    """A node's inputs from saved values, each missing or unknown one at its default."""
+    out = {}
+    for k, spec in cls.INPUT_TYPES()["required"].items():
+        v = vals.get(k)
+        if isinstance(spec[0], list):
+            out[k] = v if v in spec[0] else spec[0][0]
+        else:
+            d = spec[1].get("default") if len(spec) > 1 else ""
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) if isinstance(d, (int, float)) else isinstance(v, type(d))
+            out[k] = v if ok else d
+    return out
 
 
 class VWMSubject:

@@ -13,8 +13,8 @@ ATTRS = ("body", "outfit", "hair", "face", "marks", "colours", "props", "voice")
 ATTR_NAMES = {"body": "build", "face": "face", "hair": "hair", "outfit": "outfit", "marks": "marks", "colours": "colours",
               "props": "props", "voice": "voice"}
 RETENTION = ("fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference")
-ON_CHANGE = ("partially_preserved (write the changes)", "fully_preserved (drop the changes)",
-             "fully_preserved + changes (experimental)")
+ON_CHANGE = ("write changes (partial)", "drop changes (full)",
+             "changes + full (experimental)")
 POSITIONS = ("(none)", "on the left", "on the right", "in the center", "in the foreground", "in the background")
 REF_LOOSE = {"attribute_transfer": "taking selected attributes from {src}", "weak_reference": "loosely based on {src}"}
 FOLLOW_REF = " Where the words and {src} differ, follow {src}."
@@ -319,6 +319,20 @@ def ref_numbers(refs):
     return pics, vids, auds
 
 
+def define(s, mk, ch, sheet=False):
+    """What <Subject N> is (after "is", without the stop): who they are in their reference and what changes, or the
+    person in words with what a loose reference gives them, or the person in words."""
+    src = s["source"]
+    where = (f"across the panels of <{src}>" if sheet else
+             f"{s['where_in_ref']} of <{src}>" if s["where_in_ref"] else f"in <{src}>")
+    if leads(s):
+        d = f"the {s['noun'] or 'person'} {where}"
+        return d + (", now " + ", ".join(attr_phrase(a, s[a]) for a in ch) if ch else "")
+    if src:
+        return words_phrase(s) + ", " + REF_LOOSE.get(mk, "loosely based on {src}").format(src=f"<{src}>")
+    return words_phrase(s)
+
+
 def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", notes=None):
     notes = notes if notes is not None else []
     pics, vids, auds = ref_numbers(refs)
@@ -334,18 +348,7 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
         if src and not r:
             notes.append(f"Subject {n} takes their look from <{src}>, but no reference is <{src}>. Add a Reference node for it.")
         mk, ch = effective(s, notes)
-        sheet = bool(r and r.get("role") == "reference sheet")
-        where = (f"across the panels of <{src}>" if sheet else
-                 f"{s['where_in_ref']} of <{src}>" if s["where_in_ref"] else f"in <{src}>")
-        if leads(s):
-            d = f"the {s['noun'] or 'person'} {where}"
-            if ch:
-                d += ", now " + ", ".join(attr_phrase(a, s[a]) for a in ch)
-        elif src:
-            d = words_phrase(s) + ", " + REF_LOOSE.get(mk, "loosely based on {src}").format(src=f"<{src}>")
-        else:
-            d = words_phrase(s)
-        defs.append(f"{lab} is {d}.")
+        defs.append(f"{lab} is {define(s, mk, ch, bool(r and r.get('role') == 'reference sheet'))}.")
         if src:
             note = "appears in [Shot 1]" if n in in_shot else "not in any shot"
             ret.append(f"{lab} ({note}): {mk} - " + explain(mk, lab, f"<{src}>", ch))

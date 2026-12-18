@@ -54,5 +54,5 @@ have not been run on H3 yet.
 
 ## Not yet checked
 - A real ComfyUI install of this version (the tests run the nodes without ComfyUI).
-- How H3 follows a fully_preserved subject with a change written ("fully_preserved + changes (experimental)").
+- How H3 follows a fully_preserved subject with a change written ("changes + full (experimental)").
 - The earlier builder's 12-case run on H3 (`legacy-v1:docs/H3_VALIDATION.md`) has not been redone for this version.
