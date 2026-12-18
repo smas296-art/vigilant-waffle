@@ -21,7 +21,7 @@ Restart ComfyUI and hard-refresh the browser (Ctrl+Shift+R). The nodes are under
 Python packages are needed.
 
 **Coming from the earlier H3 Prompt Builder (0.9.0)?** This version replaces it, and its nodes are gone. To keep it:
-`git checkout legacy-v1` in this folder, and restart ComfyUI.
+`git checkout legacy-v1` in this folder (or `git checkout 965d412`, the same version), and restart ComfyUI.
 
 ## The three nodes
 
