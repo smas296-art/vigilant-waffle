@@ -151,7 +151,8 @@ def effective(s, notes):
                      "Set 'on change' to partially_preserved to write it.")
         return mk, []
     if how == ON_CHANGE[0]:
-        notes.append(f"Subject {s['n']}: their {names} change, so fully_preserved is written as partially_preserved.")
+        verb = "changes" if len(ch) == 1 and not ATTR_NAMES[ch[0]].endswith("s") else "change"
+        notes.append(f"Subject {s['n']}: their {names} {verb}, so fully_preserved is written as partially_preserved.")
         return "partially_preserved", ch
     return mk, ch
 
