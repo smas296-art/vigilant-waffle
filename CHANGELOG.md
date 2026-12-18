@@ -3,6 +3,13 @@
 Every release, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- An example workflow, `examples/visual-word-magic_ref2va.json`: a subject kept from a picture with one change, a
+  subject the web picks, beats, and the prompt wired into ComfyUI's MiniMax H3 Reference to Video and on to Save Video.
+  `tests/test_example_workflow.py` checks its links and runs its nodes.
+
 ## [2.0.0] - 2026-12-18
 
 Rebuilt from the ground up as **visual-word-magic**: a few linked picks instead of about 100 dropdowns and a large

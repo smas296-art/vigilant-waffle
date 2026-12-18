@@ -17,6 +17,7 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 | `vwm/node.py` | the nodes, and `build()` that ties it together |
 | `web/graph.json` | the options and their traits (the one data file) |
 | `web/rank.js`, `web/picks.js` | the live re-ranking in ComfyUI; `rank.js` mirrors `graph.rank` |
+| `examples/` | the example workflow; its widget values follow the nodes' input order (`tests/test_example_workflow.py`) |
 | `tests/` | pytest; `test_write.py` pins text equal to `legacy-v1` |
 | `docs/H3_FACTS.md` | what is confirmed about H3 and what is a choice made here |
 | `README.md`, `CHANGELOG.md`, `pyproject.toml` | the manual; what changed; the version |
@@ -27,6 +28,7 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 - A sentence in `vwm/write.py` -> `docs/H3_FACTS.md` (confirmed or mine) and the README if a user sees it.
 - A sentence the earlier builder also wrote -> keep it equal, or say in `docs/H3_FACTS.md` why it differs.
 - An option in `web/graph.json` -> tags, likes and clash from the traits already used; run the tests.
+- A node input added, removed or moved -> `examples/*.json` widget values in the same order.
 - A version -> `pyproject.toml`, `__init__.py` and the top of `CHANGELOG.md` together (`tests/test_version.py`).
 
 ## Before you push

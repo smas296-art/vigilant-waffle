@@ -23,6 +23,21 @@ Python packages are needed.
 **Coming from the earlier H3 Prompt Builder (0.9.0)?** This version replaces it, and its nodes are gone. To keep it:
 `git checkout legacy-v1` in this folder (or `git checkout 965d412`, the same version), and restart ComfyUI.
 
+## Example workflow
+
+Drag [examples/visual-word-magic_ref2va.json](examples/visual-word-magic_ref2va.json) onto ComfyUI. It is ready to run
+once you pick a picture in **Load Image (Picture 1)** and have the MiniMax H3 models. The **Start here** note on the
+canvas walks through it:
+
+- **H3 Subject S1** keeps the person from Picture 1 and changes only her outfit.
+- **H3 Subject S2** is picked by the web.
+- **H3 Prompt** has place and time locked ("on a rainy city street", "at night"); everything else fills to fit them.
+- Beats run in order, including a `?` beat, a camera beat and a sound beat.
+- The prompt, `why` and `warnings` show in preview boxes. The prompt and length feed ComfyUI's **MiniMax H3 Reference
+  to Video** node, wired to sampling, decode and **Save Video** like the H3 template.
+
+Change the seed for another take, or lock or turn off any field.
+
 ## The three nodes
 
 ```
