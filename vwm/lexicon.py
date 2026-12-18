@@ -99,6 +99,51 @@ def phased(verb, phase):
     return f"{phase} {gerund(verb)}"
 
 
+
+# What kind of thing a subject is, read from its noun. The kind decides what a planned reel has it do (vwm/reels.py:
+# a car is never told to walk) and joins the scene (a vehicle stays outdoors).
+KINDS = ("person", "animal", "vehicle", "object", "place")
+KIND_WORDS = {
+    "person": "man woman boy girl child kid baby lady gentleman person human figure teenager adult elder soldier knight "
+              "warrior wizard witch king queen prince princess dancer singer musician doctor nurse chef farmer fisherman "
+              "pilot astronaut courier worker student teacher monk priest samurai ninja cowboy pirate detective officer "
+              "athlete runner boxer hero heroine villain robot android cyborg alien elf dwarf giant angel demon ghost "
+              "zombie vampire character mascot model bride groom sailor hunter explorer traveller traveler guard captain keeper driver rider",
+    "animal": "dog puppy cat kitten fox wolf bear lion tiger leopard panther horse pony deer stag rabbit hare mouse rat "
+              "squirrel bird eagle owl hawk crow raven parrot duck swan penguin fish shark whale dolphin octopus turtle "
+              "frog snake lizard dragon dinosaur elephant giraffe monkey ape gorilla panda cow bull sheep goat pig "
+              "chicken rooster butterfly bee spider insect creature beast monster animal pet unicorn griffin phoenix",
+    "vehicle": "car truck van bus taxi jeep suv motorcycle motorbike bike bicycle scooter tractor train tram locomotive "
+               "boat ship yacht canoe sailboat submarine plane airplane aeroplane jet helicopter drone rocket spaceship "
+               "spacecraft starship tank vehicle hovercraft carriage wagon cart limousine pickup racer",
+    "object": "bottle cup mug glass vase watch clock ring necklace bracelet jewel gem crown sword knife dagger shield "
+              "helmet shoe sneaker handbag phone smartphone laptop camera lamp lantern candle chair table sofa guitar "
+              "violin piano book box crate toy figurine statue sculpture trophy coin key flower rose cake perfume "
+              "product gadget device machine instrument tool mask teapot kettle globe compass umbrella headphones",
+    "place": "house cottage cabin castle palace tower temple church cathedral mosque shrine bridge building skyscraper "
+             "lighthouse windmill barn village town city garden park mountain island waterfall cave ruins monument "
+             "landscape skyline harbor harbour station fortress pyramid stadium fountain pier villa mansion hut",
+}
+_KIND_OF = {w: k for k, ws in KIND_WORDS.items() for w in ws.split()}
+_PREP = re.compile(r"\b(on|in|with|of|at|by|from|near|under|over|beside|behind|riding|wearing|holding|carrying|next)\b")
+
+
+def kind_of(noun):
+    """'red sports car' -> vehicle, 'a woman on a horse' -> person, 'thing' -> ''. The head noun decides: the last known
+    word before a preposition, else the first known word after it."""
+    low = (noun or "").lower()
+    head, _, tail = low.partition(_PREP.search(low).group(0)) if _PREP.search(low) else (low, "", "")
+    for words, pick in ((head, -1), (tail, 0)):
+        found = [_KIND_OF[w] for w in (x[:-1] if x.endswith("s") and x[:-1] in _KIND_OF else x for x in _WORD_START.findall(words))
+                 if w in _KIND_OF]
+        last = _WORD_START.findall(words)[-1:] if pick else []
+        if last and last[0] not in _KIND_OF and re.search(r"(er|or|ist)$", last[0]):
+            return "person"  # an agent noun we do not list: a lighthouse keeper, a car driver
+        if found:
+            return found[pick]
+    return ""
+
+
 # words that belong to one part of a person's look: a kept part named in your own words is flagged (check.py)
 ATTR_WORDS = {
     "face": "face eyes eye nose lips mouth beard moustache mustache freckles wrinkles cheeks jaw brows eyebrows",

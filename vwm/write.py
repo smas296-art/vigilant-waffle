@@ -15,6 +15,13 @@ ATTR_NAMES = {"body": "build", "face": "face", "hair": "hair", "outfit": "outfit
 RETENTION = ("fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference")
 ON_CHANGE = ("write changes (partial)", "drop changes (full)",
              "changes + full (experimental)")
+# What a subject must hold from its reference beyond its look: H3 tends to pull an unusual build or posture back toward
+# an ordinary one unless the definition says to keep it (the owner's finding; see docs/H3_FACTS.md).
+HOLD = ("(none)", "build", "posture", "build and posture")
+HOLD_DEF = {"build": "with the exact build and proportions shown there", "posture": "in the exact posture shown there",
+            "build and posture": "with the exact build, proportions and posture shown there"}
+HOLD_KEEP = {"build": "its build and proportions", "posture": "its posture",
+             "build and posture": "its build, its proportions and its posture"}
 POSITIONS = ("(none)", "on the left", "on the right", "in the center", "in the foreground", "in the background")
 REF_LOOSE = {"attribute_transfer": "taking selected attributes from {src}", "weak_reference": "loosely based on {src}"}
 FOLLOW_REF = " Where the words and {src} differ, follow {src}."
@@ -93,14 +100,22 @@ def seconds(frames):
 def subject(**kw):
     """A subject with every field present (what the Subject node gives)."""
     s = {"noun": "", "name": "", "position": "", "where_in_ref": "", "source": "", "retention": "fully_preserved",
-         "on_change": ON_CHANGE[0]}
+         "on_change": ON_CHANGE[0], "hold": "", "hold_words": ""}
     s.update({a: "" for a in ATTRS})
     s.update({k: (v.strip() if isinstance(v, str) else v) for k, v in kw.items()})
     if s["position"] == "(none)":
         s["position"] = ""
     if s["where_in_ref"] == "(none)":
         s["where_in_ref"] = ""
+    if s["hold"] not in HOLD_DEF:
+        s["hold"] = ""
     return s
+
+
+def hold_clause(s):
+    """What the definition adds for a subject that must hold its build or posture: the clause, then your own words for
+    what the reference shows ('a very long neck, bent low')."""
+    return ": ".join(x for x in (HOLD_DEF.get(s.get("hold", ""), ""), s.get("hold_words", "").strip(" .,;:")) if x)
 
 
 def _with(x, lead, keep=()):
@@ -389,6 +404,7 @@ def define(s, mk, ch, sheet=False):
              f"{s['where_in_ref']} of <{src}>" if s["where_in_ref"] else f"in <{src}>")
     if leads(s):
         d = f"the {s['noun'] or 'person'} {where}"
+        d += ", " + hold_clause(s) if hold_clause(s) else ""
         return d + (", now " + ", ".join(attr_phrase(a, s[a]) for a in ch) if ch else "")
     if src:
         return words_phrase(s) + ", " + REF_LOOSE.get(mk, "loosely based on {src}").format(src=f"<{src}>")
@@ -416,7 +432,7 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
         if src:
             here = [f"[Shot {i}]" for i, who in enumerate(where, 1) if n in who]
             note = "appears in " + ", ".join(here) if here else "not in any shot"
-            ret.append(f"{lab} ({note}): {mk} - " + explain(mk, lab, f"<{src}>", ch))
+            ret.append(f"{lab} ({note}): {mk} - " + explain(mk, lab, f"<{src}>", ch, s["hold"] if leads(s) else ""))
             found.setdefault("reference generation", True)
     for r in pics:
         if r["role"] == "style reference":
@@ -478,25 +494,28 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
             "detailed_description": desc, "overall_soundscape": [amb or "N/A"], "non_diegetic_music": [mus or "N/A"]}
     secs = apply_sections(secs, section_text, notes)
     words = len(" ".join(secs["detailed_description"]).split())
-    if words < 350:
-        notes.append(f"detailed_description is {words} words; full-reference prompts usually run 350-500. "
-                     "Add beats or +description: lines for more.")
+    if words < 120:
+        notes.append(f"detailed_description is {words} words, which leaves H3 little to go on (a planned reel runs "
+                     "150 to 400). Add beats or +description: lines for more.")
     return "\n\n".join(k + ":\n" + "\n".join(secs[k]) for k in REF2VA)
 
 
-def explain(mk, lab, src, ch=()):
-    """The retention line after the marker. ch: the look parts that change (written in the definition)."""
+def explain(mk, lab, src, ch=(), hold=""):
+    """The retention line after the marker. ch: the look parts that change (written in the definition). hold: what the
+    subject must hold beyond its look (HOLD)."""
     what = B.listing([ATTR_NAMES[a] for a in ch])
     verb = "changes" if len(ch) == 1 and not ATTR_NAMES[ch[0]].endswith("s") else "change"
+    held = f" {lab} holds {HOLD_KEEP[hold]} as {src} shows them, in every shot." if hold in HOLD_KEEP else ""
+    held = held.replace("shows them", "shows it") if hold == "posture" else held
     if mk == "fully_preserved":
         if ch:
-            return f"{lab} keeps the look defined by {src} exactly as it appears, except its {what}, which {verb} as described."
-        return f"{lab} keeps the look defined by {src} exactly as it appears." + FOLLOW_REF.format(src=src)
+            return f"{lab} keeps the look defined by {src} exactly as it appears, except its {what}, which {verb} as described." + held
+        return f"{lab} keeps the look defined by {src} exactly as it appears." + held + FOLLOW_REF.format(src=src)
     if mk == "partially_preserved":
         if ch:
             return (f"{lab} keeps its identity and key features from {src}; only its {what} {verb}, as described. "
-                    f"Everything else follows {src}.")
-        return f"{lab} keeps its identity and key features from {src}, while other details may change." + FOLLOW_REF.format(src=src)
+                    f"Everything else follows {src}.") + held
+        return f"{lab} keeps its identity and key features from {src}, while other details may change." + held + FOLLOW_REF.format(src=src)
     if mk == "attribute_transfer":
         return f"selected attributes from {src} are transferred onto {lab}."
     return f"{src} is only a loose reference for {lab}."

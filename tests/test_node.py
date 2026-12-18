@@ -28,7 +28,7 @@ def test_prompt_node_runs_with_defaults():
     prompt, why, warn, frames, width, height = N.VWMPrompt().run(**defaults(N.VWMPrompt))
     assert prompt.startswith("integrated_multimodal_description: [Shot 1] ") and frames == 243
     assert (width, height) == (864, 480)  # 0.4 megapixels at 16:9, a quick draft
-    assert why.startswith("place: ") and isinstance(warn, str)
+    assert why.startswith("subject 1: a") and "\nplace: " in why and isinstance(warn, str)
 
 
 def test_every_field_has_auto_off_and_text():

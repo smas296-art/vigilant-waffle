@@ -82,7 +82,7 @@ def test_the_default_is_a_showcase_of_subject_1():
     assert "<Subject 1> is the robot in <Picture 1>." in N.preview({"prompt": {"subject_text": "robot"}})["prompt"]
     # in t2va the same reel is of whoever the web picks
     t = N.preview({"prompt": {"mode": "t2va"}})
-    assert t["shots"] == 5 and "Picture 1" not in t["prompt"]
+    assert t["shots"] == len(t["shot_times"]) > 1 and "Picture 1" not in t["prompt"]
 
 
 def test_seconds_ratio_and_megapixels():

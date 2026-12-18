@@ -24,7 +24,7 @@
     "Node name for S&R": "Note"
    },
    "widgets_values": [
-    "visual-word-magic: a Subject 1 showcase (H3 reference to video)\n\n1. Load Image (Picture 1): pick a picture of who or what to show. Nothing else needs setting.\n2. H3 Subject S1 is kept whole from Picture 1 (fully_preserved): every look part reads \"kept\", so the clip shows the details the picture shows. Write a part to change it; ✕ keeps it again.\n3. H3 Prompt writes a highlight reel of S1 in five shots: a turn in full view, a close-up, the finest details, a low angle, and a walk toward the camera. Its card shows the size, the length, the shots and the prompt as it will run.\n4. ✎ Edit prompt opens the app, full-window: the clip (seconds, ratio, megapixels), the cast, the scene as chips (best fits first, clashes greyed), the shots and their beats, with the prompt, why and warnings beside them, live. 🎲 New take picks another scene around S1.\n5. seconds (1-15), aspect ratio and megapixels (0.1-1.0; 0.4 = quick draft 864x480, 1.0 = native 1344x768) are on the node. The length, width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n\nFor text to video: set mode to t2va and send the prompt to your H3 text-to-video template; S1 is then whoever the Scene picks."
+    "visual-word-magic: a Subject 1 showcase (H3 reference to video)\n\n1. Load Image (Picture 1): pick a picture of who or what to show. Nothing else needs setting.\n2. H3 Subject S1 is kept whole from Picture 1 (fully_preserved): every look part reads \"kept\", so the clip shows the details the picture shows. Write a part to change it. If the picture shows an unusual build or posture, set \"hold\" so the prompt tells H3 to keep it.\n3. H3 Prompt plans a showcase reel of S1 for the clip's length: by default five shots (full view, close-up, finest details, low angle, a walk toward the camera). Its card shows the reel as frames, the size and the prompt as it will run.\n4. Edit opens the app, full-window: the clip, the cast, the scene as a sentence whose phrases you click to change (dotted = the web's pick, solid = yours), the storyboard and the selected shot, with the prompt, why and notes beside them, live. Say what S1 is (a person, an animal, a vehicle, an object, a place) and the reel is worded for it. New take picks another scene and another cut of the reel.\n5. seconds (1-15), aspect ratio and megapixels (0.1-1.0; 0.4 = quick draft 864x480, 1.0 = native 1344x768) are on the node. The length, width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n\nFor text to video: set mode to t2va and send the prompt to your H3 text-to-video template; S1 is then whoever the web picks."
    ],
    "title": "Start here",
    "color": "#432",
@@ -121,7 +121,7 @@
    ],
    "size": [
     360,
-    680
+    760
    ],
    "flags": {},
    "order": 3,
@@ -162,7 +162,9 @@
     "Picture 1",
     "fully_preserved",
     "write changes (partial)",
-    "(none)"
+    "(none)",
+    "(none)",
+    ""
    ],
    "title": "H3 Subject S1 (kept whole from Picture 1)",
    "color": "#223",
@@ -177,7 +179,7 @@
    ],
    "size": [
     440,
-    620
+    780
    ],
    "flags": {},
    "order": 4,
@@ -275,10 +277,13 @@
     "",
     "(default)",
     "(default)",
-    "shot: full shot of S1, arc shot, slow\nS1 stands at ease, in full view from top to bottom, and turns slowly toward the camera\n. the light slides across S1 as the turn goes on, so the whole silhouette, every colour and every surface shows in turn\ncut: close-up of S1, push in, slow, small\nS1 looks straight into the lens, holds the look for a moment, then glances away\n. the frame stays close and steady, sharp enough to read each small feature exactly as it is\ncut: extreme close-up of S1's finest details, pan right, slow, small\n. the view glides over textures, edges and markings one after another, each crisp and in focus, with the background soft behind them\ncut: low-angle shot of S1, tilt up, slow\nS1 holds still, poised, as the view rises from the ground to the very top\n. seen from below, S1 fills the frame and stands out clearly against the setting\ncut: medium shot of S1, pull out, slow\nS1 walks toward the camera, slows down and stops\n. the setting opens up around S1 as the frame widens, and S1 stays the clear centre of the picture until the end",
     "",
     "",
-    ""
+    "",
+    "",
+    "showcase",
+    "(auto)",
+    "(auto)"
    ],
    "title": "H3 Prompt",
    "color": "#232",
@@ -1202,7 +1207,7 @@
     -20,
     -60,
     1360,
-    960
+    1020
    ],
    "color": "#3f789e",
    "font_size": 24,

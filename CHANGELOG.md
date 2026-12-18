@@ -6,6 +6,24 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Planned reels.** With `beats` empty the web plans the clip: `reel` (`showcase`, `reveal`, `in action`, `portrait`,
+  `one take`, or `(off)`), cut for the clip's `seconds` and a `pace` (`calm`, `steady`, `brisk`, or `(auto)` from the
+  scene): a showcase is 3 shots at 5 seconds, 5 at 10, 7 at 15. A new take is another scene and another cut of the reel.
+  Keep take, or a change to a shot, writes the plan into `beats`, where it is yours.
+- **What Subject 1 is.** `subject_kind` (person, animal, vehicle, object, place; `(auto)` reads it from the subject's
+  words). The reel has the subject do what it can do: a car sits parked and rolls forward, a tower stands and the
+  camera moves in. A vehicle and a place stay outdoors. In text to video the kind you set picks the subject, and the
+  subject list gains vehicles, objects and places.
+- **Hold an unusual build or posture.** `hold` and `hold_words` on the H3 Subject node: with a reference leading, the
+  definition says the build, the posture or both stay exactly as shown ("with the exact build, proportions and posture
+  shown there: very long arms, bent low"), the retention line repeats it for every shot, and a planned reel stops naming
+  postures. The marker stays `fully_preserved`. Not yet run on H3.
+- **The app is one screen that reads like the clip.** The cast and the scene are sentences whose phrases you click
+  (dotted: the web's pick; solid: yours); each list shows the best fits and why, the clashes and why, and takes your
+  own words. The reel is a storyboard, one drawn frame a shot in the clip's shape, over a ruler where cuts are dragged;
+  the selected shot is a sentence and its beats. The prompt beside it marks the selected shot and lights what changed.
+- The card on the node shows the reel as frames. The card, the app and the pickers share one look, with drawn icons, and
+  follow ComfyUI's light or dark theme.
 - **The app.** ✎ Edit prompt on the H3 Prompt node opens a full-window editor over ComfyUI: the clip (seconds, ratio,
   megapixels), the cast (the Subject and Reference nodes of the chain, edited in place, added and removed), the scene as
   chips (best fits first, clashes greyed with the reason, your own words), the shots and their beats, and the prompt,
@@ -19,6 +37,13 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `examples/visual-word-magic_ref2va.app.json`: the example as a ComfyUI app (App mode).
 
 ### Changed
+- `beats` is empty on a new node (the reel is planned). A workflow saved with the earlier default reel untouched is
+  planned again; any other beats are yours as before. New inputs come last, so saved workflows keep their values.
+- The lines a planned reel writes add nothing to the scene. Before, the default reel's own words could: "sharp enough
+  to read" counted as indoors, which left the weather empty and hid outdoor options.
+- With no picture Reference node, a picture a subject names is taken to be a picture of them (no note asks for a
+  Reference node). The app's lists are ranked by the node; `web/rank.js` is gone.
+- The "short description" note fires under 120 words (it was 350): a planned reel runs 150 to 400.
 - **The H3 Prompt node shows a compact card** in place of the panel of rows: the size, length and shots, the prompt
   as it will run, ✎ Edit prompt, 🎲 New take and Copy. The rows and the picker moved into the app.
 - **`seconds` replaces `length`** as the input: 1 to 15 in halves, written as the nearest H3 length (10 s → 243 frames).

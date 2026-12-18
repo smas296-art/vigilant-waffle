@@ -10,8 +10,9 @@ made here that H3 has not been proven to need.
   line between. An empty sound section is `N/A`.
 - `ref2va` (full reference): `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`,
   `overall_soundscape`, `non_diegetic_music`; each label on its own line, its lines under it, a blank line between.
-- The first shot starts with `[Shot 1]`. Full-reference `detailed_description` usually runs 350–500 words (the checker
-  notes when it is shorter).
+- The first shot starts with `[Shot 1]`. The guides' full-reference examples run 350–500 words of
+  `detailed_description`. Mine: the checker notes a description only under 120 words; the reels planned here run 150 to
+  400, and the owner reported good clips from the default showcase, which is in that range (December 2026).
 
 ## References (ComfyUI's MiniMax H3 Reference to Video node, v0.47.0)
 - Sockets are numbered in order: `ref_image_0..8` are `<Picture 1..9>`, `ref_video_0..2` are `<Video 1..3>`. A video's
@@ -64,13 +65,39 @@ made here that H3 has not been proven to need.
   the shot before.
 
 ## The default: a showcase of Subject 1 (mine)
-- A new H3 Prompt node is in ref2va with a five-shot reel of S1. With no Subject node chained, Subject 1 is
+- A new H3 Prompt node is in ref2va with a planned showcase reel of S1. With no Subject node chained, Subject 1 is
   "the main subject in <Picture 1>", `fully_preserved`, and a picture reference is taken as given. The reel's words say
   where to look (a full view, a close-up, the finest details, a low angle, a walk), never what is there, so they cannot
   contradict the picture; the retention line tells H3 to follow the picture where the two differ.
 - A subject kept from a picture or video and not named is written the same way ("the main subject in <Picture 2>").
-- Not tested on H3: whether "the main subject" picks the right one in a picture of several, and how well five shots
-  hold in ten seconds. Name the subject, or say where they are in the picture, when it shows more than one.
+- The owner reported good clips on H3 from version 2.0's default (December 2026: "the clips are perfect"). That
+  default was the five-shot showcase; the planned showcase for a person at ten seconds and a steady pace, with each
+  shot's first camera, is the same text word for word (`tests/test_reels.py`). Which subjects and settings those clips
+  used is not recorded here.
+- Not tested on H3: whether "the main subject" picks the right one in a picture of several. Name the subject, or say
+  where they are in the picture, when it shows more than one.
+
+## Planned reels, kinds and pace (mine)
+- The other reels (`reveal`, `in action`, `portrait`, `one take`), the lines for an animal, a vehicle, an object and a
+  place, the shot counts for other lengths and paces (about two seconds a shot; calm ×1.3, brisk ×0.75; never under
+  1.2 seconds), and the choice among two or three camera moves a shot: all my choices, none run on H3 yet. They are
+  built from the same parts as the showcase that was: one framing, one thing the subject does, one or two sentences on
+  what the view shows, one official camera move.
+- The kind is read from the subject's words (the last known word before a preposition: "a woman on a horse" is a
+  person). Not known: a person, and the app says it is assumed.
+- A vehicle and a place rule out indoor options; a set kind rules out subjects of the other kinds.
+
+## Holding an unusual build or posture
+- The owner's finding (December 2026): H3 does not reliably keep an abnormal build or posture from a reference, and
+  wording in `subject_definitions` can make it.
+- Mine, not yet run on H3: the wording. The definition ends ", with the exact build and proportions shown there" /
+  ", in the exact posture shown there" / ", with the exact build, proportions and posture shown there", then a colon
+  and the owner's own words for what the picture shows. The retention line adds "<Subject 1> holds its build and
+  proportions as <Picture 1> shows them, in every shot." The marker stays `fully_preserved`: nothing changes, so
+  nothing is a change. With the posture held, a planned reel of a person or an animal names no posture ("keeps its own
+  posture", "moves toward the camera in its own way of moving").
+- To check on H3: whether saying it once in the definition is enough, whether the retention line helps or is noise,
+  and whether naming the trait ("a very long neck") works better than "exactly as shown".
 
 ## The checker (from the guides' warnings)
 - No negative prompt in H3: "no", "not", "without", "avoid"... can add the very thing. Describe what is there instead.
@@ -82,6 +109,6 @@ made here that H3 has not been proven to need.
 have not been run on H3 yet.
 
 ## Not yet checked
-- A real ComfyUI install of this version (the tests run the nodes without ComfyUI).
+- The planned reels other than the person showcase, and the hold wording (above).
 - How H3 follows a fully_preserved subject with a change written ("changes + full (experimental)").
 - The earlier builder's 12-case run on H3 (`legacy-v1:docs/H3_VALIDATION.md`) has not been redone for this version.

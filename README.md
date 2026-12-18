@@ -9,7 +9,8 @@ part of the prompt can be added to or replaced.
 > is my own choice is listed in [docs/H3_FACTS.md](docs/H3_FACTS.md).
 
 Modes: **t2va** (text to video with audio) and **ref2va** (full reference), in one shot or several. A new H3 Prompt node
-starts as a **showcase of Subject 1**: a five-shot highlight reel of whoever Picture 1 shows, kept as the picture shows them.
+starts as a **showcase of Subject 1**: a reel of whoever or whatever Picture 1 shows, kept as the picture shows it,
+planned for the clip's length and for what the subject is (a person, an animal, a vehicle, an object, a place).
 
 ## Install
 
@@ -31,11 +32,13 @@ once you pick a picture in **Load Image (Picture 1)** and have the MiniMax H3 mo
 canvas walks through it:
 
 - **H3 Subject S1** is kept whole from Picture 1 (`fully_preserved`): every look part reads *kept*, so the clip shows
-  the details the picture shows.
-- **H3 Prompt** writes the showcase: five shots of S1 (a turn in full view, a close-up, the finest details, a low angle,
-  a walk toward the camera) in a scene the web picks around them. 🎲 New take picks another scene.
-- The prompt shows live on the H3 Prompt node's card. The prompt, length, width and height feed ComfyUI's **MiniMax H3
-  Reference to Video** node, wired to sampling, decode and **Save Video** like the H3 template. Nothing to set by hand.
+  the details the picture shows. If the picture shows an unusual build or posture, set **hold** (below).
+- **H3 Prompt** plans the showcase: at ten seconds, five shots of S1 (the full view, a close-up, the finest details, a
+  low angle, a walk toward the camera) in a scene the web picks around them. **New take** picks another scene and
+  another cut of the reel.
+- The reel and the prompt show live on the H3 Prompt node's card. The prompt, length, width and height feed ComfyUI's
+  **MiniMax H3 Reference to Video** node, wired to sampling, decode and **Save Video** like the H3 template. Nothing to
+  set by hand.
 - A **LoRA loader** sits in the model path, bypassed (purple). Pick your file, select it and press Ctrl+B.
 
 [examples/visual-word-magic_ref2va.app.json](examples/visual-word-magic_ref2va.app.json) is the same workflow saved as a
@@ -46,42 +49,53 @@ with the saved video as the result. App mode is marked experimental in ComfyUI 0
 
 The node keeps five ordinary widgets: `mode`, `seconds`, `aspect_ratio`, `megapixels` and `seed`. Under them is a card:
 
-- the size, the length and the shots (`864×480 · 10.1 s · 243 f · 5 shots`), who is in it and where;
-- the prompt as it will run, updated as you edit, before you run, with your Subject and Reference nodes included;
-- **✎ Edit prompt**, **🎲 New take** (the next seed), **Copy**, and the warning count (click it to read them).
+- **Edit**, **New take** (the next seed), copy, and the checker's result (click a note count to read the notes);
+- the reel as a strip of frames, one a shot, each drawn as its framing shows the subject, with its camera move;
+- who is in it and where, the size and the length (`864 × 480 · 10.1 s · 243 frames`);
+- the prompt as it will run, updated as you edit, before you run, with your Subject and Reference nodes included.
 
-**✎ Edit prompt** opens the app over ComfyUI, full-window. The editor is on the left and the result on the right
-(Prompt / Why / ⚠, Copy), live. Esc or **Done** goes back to the graph. Everything it shows is a value of the node, so
-a saved workflow, the API and a run see the same thing.
+**Edit** opens the app over ComfyUI, full-window: one screen that reads like the clip, top to bottom, with the result
+beside it (Prompt / Why / notes, Copy), live. Esc or **Done** goes back to the graph. Everything it shows is a value of
+the node, so a saved workflow, the API and a run see the same thing.
 
-- **Top bar**: text → video or reference → video, 🎲 New take, the seed, 🔒 Keep take (lock everything you see),
-  ✦ Free all, and the fill dial.
-- **Clip**: seconds (1 to 15), the ratio, megapixels (0.1 to 1.0), each with what it comes to (`10 s → 243 frames`,
-  `0.4 MP → 864×480`).
-- **Cast**: a card per H3 Subject node of the chain, the same card as on the node (below). **+ Add S2** and
-  **+ Add a reference** add the nodes and wire them; **✕ remove** deletes one. With no Subject node, reference → video
-  takes S1 to be whoever Picture 1 shows.
-- **Scene**: the 13 fields as chips. The dashed chip is what the web picked; the best fits follow (●●●). Click a chip
-  to lock it, click a locked chip to free it. **search · your own words** opens the full list, with clashes greyed and
-  the reason; press Enter on your own words to lock the field to them. The icon cycles ✦ auto → 🔒 locked → ⦸ off. Under
-  each row is why the web picked it, or why it is not written ("Shot 1 sets its own framing").
-- **Shots and beats**: a card per shot with its framing, camera move, pace, amount, how it begins (cut, fade...) and
-  when; under it, what happens in the shot, one beat a line. **+ Add a shot**, ↑ ↓ ⧉ 🗑, **★ Showcase reel** (the
-  default reel again) and **Edit as text** (the beats as the node keeps them).
-- **More**: the first shot's camera pace and amount, `+section:` lines, weights and ban.
+Words that end up in the prompt are set as sentences. A phrase with a **dotted** line under it is the web's pick; a
+**solid** line is yours. Click any phrase to change it: its list opens with the best fits first (●●●) and why they
+fit, the clashes greyed with the reason, and a search box that also takes your own words (type, Enter).
+
+- **Top bar**: text to video or reference to video; the take (its number, the one before, **New take**); **Keep take**
+  locks the scene and writes the reel down, so the next take changes nothing; **Free all** hands the scene back.
+- **Clip**: seconds (1 to 15), megapixels (0.1 to 1.0) and the ratio, with what they come to
+  (`864 × 480 · 243 frames · 10.1 s`).
+- **Cast**: a sentence per subject: *S1 is the main subject in Picture 1, a person, kept whole.* Who they are, the
+  picture that shows them, **what kind of thing S1 is** and how firmly the reference is kept are phrases you click.
+  **Hold its build / posture** tells H3 to keep an unusual body or pose exactly as the picture shows it, with a box for
+  what the picture shows in your words. **Change the look** opens the Subject card (below). **Subject 2** and
+  **Reference** add the nodes and wire them; **Remove** deletes one. With no Subject node, reference to video takes S1
+  to be whoever Picture 1 shows; the first thing you set gives S1 its node.
+- **Scene**: the style; the place, time, weather, light and mood; the lens; the sound and the music. Each list has
+  **Let the web pick**, **Leave out** and **Another** (lock the next best fit). A field the reel or your beats already
+  settle (framing, camera move, action) is not asked.
+- **Reel**: *A showcase at a steady pace: 5 shots, planned by the web.* The reel and the pace are phrases you click.
+  Under it is the storyboard, one frame a shot in the clip's shape, and a ruler with each shot's share of the clip:
+  click a frame to select the shot, drag a cut along the ruler to move it, **+** adds a shot.
+- **Shot n**: the selected shot as a sentence (how it begins and when, its framing, its camera move, pace and amount)
+  and what happens in it, one beat a line. Earlier, Later, Duplicate, Delete; **All shots as text** shows the beats as
+  the node keeps them. Changing a shot of a planned reel makes the reel yours (it is written into `beats`), and a new
+  take then leaves the shots alone; **Let the web plan again** clears them.
+- **More controls**: the fill dial, the camera pace and amount of a single shot, `+section:` lines, weights and ban.
 
 The seed stays put after a run, so the preview is always the take that runs. The card and the app need ComfyUI's
-frontend; in the API every field is still an ordinary input.
+frontend; in the API every field is still an ordinary input. They follow ComfyUI's light or dark theme.
 
 ## The card on the H3 Subject node
 
-The Subject node's 17 inputs fold into a card (the app's Cast shows the same card):
+The Subject node's inputs fold into a card (**Change the look** in the app shows the same card):
 
 - **S1** (its number in the chain, as beats call it), **who** (click: the web's list, or type your own words and press
-  Enter; `who? the web picks` leaves it to the H3 Prompt node, and someone kept from a picture is whoever it shows), a
-  short name, and where they stand.
-- **Reference**: the picture or video that shows them, and how firmly it is kept. `in it` (where they are in the
-  reference) shows once a source is set; `on change` shows only when it matters: `fully_preserved` with a change.
+  Enter; left to the web, someone kept from a picture is whoever it shows), a short name, and where they stand.
+- **Kept from**: the picture or video that shows them, and how firmly it is kept. `in it` (where they are in the
+  reference) shows once a source is set; `on change` shows only when it matters: `fully_preserved` with a change;
+  `hold` (build, posture or both) and what the picture shows show when the reference leads.
 - **Look**: eight parts. With a reference leading, an empty part reads *kept* and a part you write is a change (framed
   in amber); ✕ keeps it again. Without one, the parts describe them in words.
 - **Written as**: the line the prompt will write for them (ref2va and t2va), the retention line and its marker, and any
@@ -106,7 +120,10 @@ The Subject node's 17 inputs fold into a card (the app's Cast shows the same car
 | a list per field | place, time, weather, light, mood, style, framing, lens, camera move, subject, action, ambience, music. `(auto)` lets the web fill it, `(off)` writes nothing, an option locks it |
 | `<field>_text` | your own words: lock the field to them. They still join the web: "a flooded tunnel" counts as wet, dark, inside |
 | `move_speed`, `move_amount` | slow / fast, small / large for the first shot's camera move |
-| `beats` | what happens, in order, and the shots (below). A new node has the showcase reel here |
+| `beats` | what happens, in order, and the shots (below). Empty on a new node: the reel is planned |
+| `reel` | the clip planned for you while `beats` is empty: `showcase`, `reveal`, `in action`, `portrait`, `one take`, or `(off)` (below) |
+| `subject_kind` | what Subject 1 is: person, animal, vehicle, object or place. `(auto)` reads it from the subject's words |
+| `pace` | how fast a planned reel cuts: `calm`, `steady`, `brisk`. `(auto)` takes it from the scene |
 | `sections` | `+soundscape: A door creaks.` adds to a section; `=music: A lone cello.` replaces it. Names: description, soundscape, music, and in ref2va definitions, summary, retention |
 | `weights` | `neon=3, fog=0.5`: options containing the word are picked more or less often; `=0` never |
 | `ban` | `rain, crowd`: options containing these are never picked |
@@ -121,7 +138,8 @@ first mention), `position` on the stage, and the look: `body`, `outfit`, `hair`,
 `voice`. Write them as you would say them: `short grey hair` becomes "with short grey hair", `a red coat` becomes "in a
 red coat".
 
-For **ref2va**: `source` (Picture 1–9 or Video 1–3), `retention`, `on_change`, `where_in_ref`.
+For **ref2va**: `source` (Picture 1–9 or Video 1–3), `retention`, `on_change`, `where_in_ref`, `hold`, `hold_words`.
+With no picture Reference node in the chain, a picture a subject names is taken to be a picture of them.
 
 **Kept from a reference.** With a source kept `fully_preserved` or `partially_preserved`, the reference owns the look:
 every look field you leave empty is kept and nothing is written for it. A field you fill is a **change**:
@@ -138,6 +156,19 @@ every look field you leave empty is kept and nothing is written for it. A field 
 `position` is where they are in the new video. With `attribute_transfer` or `weak_reference` the words lead, and every
 look field is written. Words in your beats that name a kept part ("brushes her blonde hair" while the hair is kept) are
 flagged: change it with the field instead.
+
+**Hold: an unusual build or posture.** H3 tends to pull a body toward ordinary proportions and an ordinary stance. With
+a reference leading, `hold` says in `subject_definitions` that the build, the posture or both stay as shown, and the
+retention line repeats it for every shot; the marker stays `fully_preserved`:
+
+```
+<Subject 1> is the main subject in <Picture 1>, with the exact build, proportions and posture shown there: very long
+arms, a short torso, bent low.
+```
+
+The words after the colon are `hold_words`: what the picture shows, in your words. With the posture held, a planned
+reel of a person or an animal stops naming postures ("stands at ease" becomes "keeps its own posture"), so the beats
+do not pull against the picture. This wording is new and has not been run on H3 yet.
 
 ### H3 Reference (chain them; numbered the way ComfyUI's H3 reference node numbers its sockets)
 
@@ -192,15 +223,39 @@ cut: ?
   shot on its own line in reference → video, and the summary says "across 5 shots". A subject's retention line lists
   the shots they are in.
 - The first shot's framing and camera move replace the Scene's framing and camera-move fields, which then are not
-  written (the app says so on their rows).
+  written (the app says so under the scene).
 
-### The showcase reel (the default)
+### Planned reels (the default)
 
-A new H3 Prompt node is set to reference → video, 10 seconds, with these beats: five shots of S1, each a different view.
+While `beats` is empty the web plans the clip. A new H3 Prompt node is set to reference to video, 10 seconds, reel
+`showcase`. What it plans from:
+
+- **The reel.** `showcase`: Subject 1 from every side (the full view, a close-up, the details, a low angle, a last
+  walk in). `reveal`: the details first, the whole last. `in action`: Subject 1 moving (in, at full pace, close, a
+  turn, a stop). `portrait`: few, long, quiet shots that stay close. `one take`: a single unbroken shot that travels
+  all the way around. `(off)`: one shot from the Scene's framing, camera move and action.
+- **The seconds and the pace.** A showcase shot runs about two seconds at a `steady` pace: 3 shots at 5 seconds, 5 at
+  10, 7 at 15. `calm` has fewer, longer shots and `brisk` more, shorter ones; on `(auto)` the scene decides (brisk when
+  two or more things in it move, calm when everything in it is quiet).
+- **What Subject 1 is.** A person stands, looks into the lens and walks in; an animal stands alert and trots; a
+  vehicle sits parked and rolls forward; an object rests and the camera travels; a place stands and the camera moves
+  in. A vehicle and a place stay outdoors. The kind is read from the subject's words ("red sports car", "lighthouse
+  keeper"); when the words do not say, it is taken to be a person, and the app says so: click the kind to set it. In
+  text to video, with the subject left to the web, the kind you set picks the subject (a vehicle, an object, a place),
+  and the scene follows it.
+- **The take.** Each shot has two or three camera moves that suit it; the seed and the scene choose among them, never
+  the same move twice running. A new take is another scene and another cut of the same reel.
+
+The plan is ordinary beats text. `why` lists it ("Shot 2: close, push in"), and **Keep take** or any change to a shot
+writes it into `beats`, where it is yours. The lines the planner writes say where to look, never what is there, and
+they add nothing to the scene: only your own beats do.
+
 With no Subject node chained, S1 is "the main subject in <Picture 1>", `fully_preserved`, so the words say where to
-look and the picture says what is there. Lock the **subject** field to name them ("robot"), or chain a Subject node to
-place them or change a part of their look. In text → video the same reel is of whoever the Scene picks.
+look and the picture says what is there. Name them in the app ("robot"), or chain a Subject node to place them or
+change a part of their look. In text to video the same reel is of whoever the web picks.
 
+A workflow saved before planned reels keeps working: its untouched default beats are read as "no beats of your own",
+and its other beats are yours as before.
 
 ## How the web works
 
@@ -208,6 +263,9 @@ Each option in [web/graph.json](web/graph.json) has `tags` (what it is), `likes`
 `clash` (traits it cannot stand). Your picks and your own words put traits in the scene; each `(auto)` field, in the
 order of the file, takes the options that do not clash, scores them (a liked trait in the scene is a point, a shared tag
 half a point) and the seed picks one, leaning hard toward the best fits. Its traits join the scene before the next field.
+Before any field, three things join the scene: what kind of thing Subject 1 is, the reel, and a pace you set. The
+lists in the app are ranked by the node itself, each against the scene without its own pick, so the browser shows
+exactly what a run would choose from.
 To add options, edit `web/graph.json`: the tests check it is sound.
 
 ## Tests
@@ -220,7 +278,8 @@ python -m pytest
 They run without ComfyUI. `tests/browser/test_panel_real.py` runs the card and the app inside the real ComfyUI frontend, served by a
 stand-in for ComfyUI's server with no models (`pip install playwright aiohttp comfyui-frontend-package==1.59.15`;
 skipped without them). `tests/test_write.py` pins the same text as the earlier builder (`legacy-v1`) for the same scene;
-`tests/test_js_parity.py` checks the browser's ranking against Python (needs Node.js).
+`tests/test_js_parity.py` checks that the app's shots write beats the node reads back the same, and that the storyboard
+draws every framing the reels and the lists can produce (needs Node.js).
 
 ## What is next
 
