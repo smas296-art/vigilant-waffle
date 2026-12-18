@@ -1,45 +1,37 @@
-# MiniMax H3 Prompt Builder: start here
+# visual-word-magic: start here
 
-ComfyUI custom nodes that write prompts for the MiniMax H3 video model: two nodes, an editor that opens over the canvas,
-and the same editor as a stand-alone page. A user installs it by cloning this whole repository into ComfyUI's custom
-nodes folder, so everything here ships. This file only routes: with the two pages of the map it tells you where to go,
-and the code tells you the rest.
+ComfyUI custom nodes that write prompts for the MiniMax H3 video model from a few linked picks. A user installs it by
+cloning this whole repository into ComfyUI's custom nodes folder, so everything here ships. The earlier, much larger
+builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back.
 
 ## Where things live
 
 | Path | What it holds |
 |---|---|
-| `h3_core.py` | the classic node, and every sentence of the prompt either node writes |
-| `h3_ui.py` | the builder node: reads the editor's saved state and runs the same build |
-| `h3_packs.py`, `h3_config.py` | reading the option packs; checks on the options file |
-| `__init__.py` | what ComfyUI loads: both nodes, the `js/` folder, the routes the editor reads |
-| `web_src/` | the editor's source, one page |
-| `js/` | what ComfyUI serves: the add-on `js/h3_builder.js` and the built editor |
-| `options/`, `prompt_options.json`, `schemas/` | the option packs, the options file built from them, and its schema |
-| `tools/` | builders, checkers and two tools for a real install; each says what it does in its first lines |
-| `tests/` | Python tests; the browser tests and the stand-ins for ComfyUI are in `tests/browser/` |
-| `examples/` | the example workflow and the example app |
-| `docs/` | the built stand-alone page, compatibility, releasing, design records, and the map in `docs/map/` |
-| `.github/workflows/` | CI: the tests on every push, a nightly comparison, a release on a version tag |
-| `README.md`, `ROADMAP.md`, `CHANGELOG.md`, `pyproject.toml` | the manual; the plan and the rules; what changed; the version |
+| `__init__.py` | what ComfyUI loads: the three nodes and the `web/` folder |
+| `vwm/graph.py` | the option web: traits, ranking, clashes, seeded fill, the why notes |
+| `vwm/lexicon.py` | your own words -> traits; verb forms for phases; the words of each look part |
+| `vwm/beats.py` | the beats: parsing, joiners, camera and sound beats |
+| `vwm/write.py` | the prompt: t2va and ref2va layouts, subjects, references, kept looks and changes |
+| `vwm/check.py` | the checker |
+| `vwm/node.py` | the nodes, and `build()` that ties it together |
+| `web/graph.json` | the options and their traits (the one data file) |
+| `web/rank.js`, `web/picks.js` | the live re-ranking in ComfyUI; `rank.js` mirrors `graph.rank` |
+| `tests/` | pytest; `test_write.py` pins text equal to `legacy-v1` |
+| `docs/H3_FACTS.md` | what is confirmed about H3 and what is a choice made here |
+| `README.md`, `CHANGELOG.md`, `pyproject.toml` | the manual; what changed; the version |
 
-## Route by what you are doing
+## What moves together
 
-| If you are | Read | Then |
-|---|---|---|
-| new here, or unsure what a name means | [what is what](docs/map/CONTEXT.md) | come back to this table |
-| about to change something | your sections of [what moves with it](docs/map/effects.md) | run the checks they name |
-| picking up where someone stopped | the open pull requests, newest first, and what each says is left | carry on in that branch |
-| choosing what to do next | [Status](ROADMAP.md#status), then [ideas not in the plan](ROADMAP.md#ideas-not-in-the-plan) | ask the owner before starting one |
-| checking what is already done | [CHANGELOG.md](CHANGELOG.md), newest first | the merged pull requests show anything newer |
-| asking why something is the way it is | the design record whose name fits, in `docs/superpowers/specs/` | where it and the code differ, the code is right |
-| asking what a user sees | that feature's section of [README.md](README.md), not the whole file | |
-| running the checks | [Tests](README.md#tests) | |
-| releasing | [docs/RELEASING.md](docs/RELEASING.md) | |
+- A ranking rule in `vwm/graph.py` -> the same in `web/rank.js` (`tests/test_js_parity.py`).
+- A sentence in `vwm/write.py` -> `docs/H3_FACTS.md` (confirmed or mine) and the README if a user sees it.
+- A sentence the earlier builder also wrote -> keep it equal, or say in `docs/H3_FACTS.md` why it differs.
+- An option in `web/graph.json` -> tags, likes and clash from the traits already used; run the tests.
+- A version -> `pyproject.toml`, `__init__.py` and the top of `CHANGELOG.md` together (`tests/test_version.py`).
 
 ## Before you push
 
-- Read [how to contribute](ROADMAP.md#how-to-contribute): tests first, and the rules every change must keep.
+- Tests first; `python -m pytest` green.
 - Work on a branch and open a pull request. Nothing reaches `main` until the repository's owner says so.
 - Nothing personal goes in: nobody's own workflows, pictures, or model and LoRA names.
 - If you stop before the work is finished, write into its pull request what is done, what is left and what was not
