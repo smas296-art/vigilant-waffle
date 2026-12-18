@@ -132,7 +132,7 @@
    {"t": "crowd murmur", "tags": "busy", "likes": "busy urban"},
    {"t": "crashing waves", "tags": "water", "likes": "water open", "clash": "interior"},
    {"t": "crackling fire", "tags": "warm interior", "likes": "home warm intimate", "clash": "exterior wet"},
-   {"t": "footsteps on wet pavement", "tags": "wet urban", "likes": "wet urban night", "clash": "dry"}
+   {"t": "footsteps on wet pavement", "tags": "wet urban exterior", "likes": "wet urban night", "clash": "dry interior"}
   ],
   "music": [
    {"t": "solo piano", "tags": "quiet", "likes": "quiet sad calm intimate"},

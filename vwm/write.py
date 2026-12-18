@@ -13,8 +13,8 @@ ATTRS = ("body", "outfit", "hair", "face", "marks", "colours", "props", "voice")
 ATTR_NAMES = {"body": "build", "face": "face", "hair": "hair", "outfit": "outfit", "marks": "marks", "colours": "colours",
               "props": "props", "voice": "voice"}
 RETENTION = ("fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference")
-ON_CHANGE = ("partially_preserved (write the changes)", "fully_preserved (drop the changes)",
-             "fully_preserved + changes (experimental)")
+ON_CHANGE = ("write changes (partial)", "drop changes (full)",
+             "changes + full (experimental)")
 POSITIONS = ("(none)", "on the left", "on the right", "in the center", "in the foreground", "in the background")
 REF_LOOSE = {"attribute_transfer": "taking selected attributes from {src}", "weak_reference": "loosely based on {src}"}
 FOLLOW_REF = " Where the words and {src} differ, follow {src}."

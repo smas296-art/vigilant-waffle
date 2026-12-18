@@ -13,7 +13,7 @@
    ],
    "size": [
     440,
-    520
+    560
    ],
    "flags": {},
    "order": 0,
@@ -24,7 +24,7 @@
     "Node name for S&R": "Note"
    },
    "widgets_values": [
-    "visual-word-magic: an H3 ref2va example\n\n1. Load Image (Picture 1): pick a picture of the person to keep.\n2. H3 Subject S1 takes their look from Picture 1, fully_preserved. Only her outfit changes (\"a yellow raincoat\"): every look field left empty is kept from the picture. on_change decides what a change does to fully_preserved.\n3. H3 Subject S2 has no source: the web picks who it is (noun: (auto)) and they are written in words.\n4. H3 Prompt: place and time are locked, everything on (auto) fills from the web to fit them. Change the seed for another take; lock or (off) any field; type your own words in any _text box.\n5. Beats are the order of events, one per line (then / while / as / until / .), with camera: and sound: lines and ? for a beat the web fills.\n6. Run. 'why' shows where each pick came from; 'warnings' shows what the checker found.\n\nFor t2va: set mode to t2va and send the prompt to your H3 text-to-video template instead; the references are left out."
+    "visual-word-magic: an H3 ref2va example\n\n1. Load Image (Picture 1): pick a picture of the person to keep.\n2. H3 Subject S1 takes their look from Picture 1, fully_preserved. Only her outfit changes (\"a yellow raincoat\"): every look field left empty is kept. on_change decides what a change does to fully_preserved.\n3. H3 Subject S2 has no source: the web picks who it is.\n4. H3 Prompt shows the prompt live, on the node, as you edit. Its rows:\n   - click a value: search, best fits first, clashes greyed; type your own words and press Enter\n   - click the icon: auto (✦) → locked (🔒) → off (⦸)\n   - 🎲 New take: the next seed; 🔒 Keep this take: lock what you see; ✦ Free all\n   - Why and the ⚠ tab say where each pick came from and what the checker found\n5. megapixels sets the size (0.4 = quick draft 864x480, 0.98 = native 1344x768). Width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n7. Beats are the order of events, one per line (then / while / as / until / .), with camera: and sound: lines, and ? for a beat the web fills.\n\nFor t2va: set mode to t2va and send the prompt to your H3 text-to-video template; the references are left out."
    ],
    "title": "Start here",
    "color": "#432",
@@ -50,7 +50,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      9
+      8
      ]
     },
     {
@@ -161,7 +161,7 @@
     "",
     "Picture 1",
     "fully_preserved",
-    "partially_preserved (write the changes)",
+    "write changes (partial)",
     "(none)"
    ],
    "title": "H3 Subject S1 (from Picture 1)",
@@ -217,7 +217,7 @@
     "",
     "(none)",
     "fully_preserved",
-    "partially_preserved (write the changes)",
+    "write changes (partial)",
     "(none)"
    ],
    "title": "H3 Subject S2 (picked by the web)",
@@ -232,8 +232,8 @@
     0
    ],
    "size": [
-    420,
-    1150
+    460,
+    1180
    ],
    "flags": {},
    "order": 5,
@@ -257,29 +257,38 @@
      "name": "prompt",
      "type": "STRING",
      "links": [
-      4,
-      8
+      4
      ]
     },
     {
      "name": "why",
      "type": "STRING",
-     "links": [
-      6
-     ]
+     "links": []
     },
     {
      "name": "warnings",
      "type": "STRING",
-     "links": [
-      7
-     ]
+     "links": []
     },
     {
      "name": "length",
      "type": "INT",
      "links": [
       5
+     ]
+    },
+    {
+     "name": "width",
+     "type": "INT",
+     "links": [
+      6
+     ]
+    },
+    {
+     "name": "height",
+     "type": "INT",
+     "links": [
+      7
      ]
     }
    ],
@@ -289,6 +298,8 @@
    "widgets_values": [
     "ref2va",
     243,
+    "16:9",
+    0.4,
     7,
     "fixed",
     "full",
@@ -331,103 +342,25 @@
   },
   {
    "id": 7,
-   "type": "PreviewAny",
+   "type": "LoraLoaderModelOnly",
    "pos": [
-    1300,
-    760
-   ],
-   "size": [
-    420,
-    260
-   ],
-   "flags": {},
-   "order": 6,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "source",
-     "type": "*",
-     "link": 6
-    }
-   ],
-   "outputs": [],
-   "properties": {
-    "Node name for S&R": "PreviewAny"
-   },
-   "widgets_values": [],
-   "title": "why"
-  },
-  {
-   "id": 8,
-   "type": "PreviewAny",
-   "pos": [
-    1300,
-    1060
-   ],
-   "size": [
-    420,
-    160
-   ],
-   "flags": {},
-   "order": 7,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "source",
-     "type": "*",
-     "link": 7
-    }
-   ],
-   "outputs": [],
-   "properties": {
-    "Node name for S&R": "PreviewAny"
-   },
-   "widgets_values": [],
-   "title": "warnings"
-  },
-  {
-   "id": 9,
-   "type": "PreviewAny",
-   "pos": [
-    1300,
-    420
-   ],
-   "size": [
-    420,
-    300
-   ],
-   "flags": {},
-   "order": 8,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "source",
-     "type": "*",
-     "link": 8
-    }
-   ],
-   "outputs": [],
-   "properties": {
-    "Node name for S&R": "PreviewAny"
-   },
-   "widgets_values": [],
-   "title": "prompt"
-  },
-  {
-   "id": 10,
-   "type": "UNETLoader",
-   "pos": [
-    1760,
-    0
+    1340,
+    720
    ],
    "size": [
     560,
     90
    ],
    "flags": {},
-   "order": 9,
-   "mode": 0,
-   "inputs": [],
+   "order": 7,
+   "mode": 4,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 12
+    }
+   ],
    "outputs": [
     {
      "name": "MODEL",
@@ -435,6 +368,39 @@
      "links": [
       13,
       14
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoaderModelOnly"
+   },
+   "widgets_values": [
+    "your_lora.safetensors",
+    1.0
+   ],
+   "title": "LoRA (bypassed: pick yours, then Ctrl+B)"
+  },
+  {
+   "id": 10,
+   "type": "UNETLoader",
+   "pos": [
+    1340,
+    560
+   ],
+   "size": [
+    560,
+    90
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      12
      ]
     }
    ],
@@ -459,15 +425,15 @@
    "id": 11,
    "type": "CLIPLoader",
    "pos": [
-    1760,
-    130
+    1340,
+    0
    ],
    "size": [
     560,
     110
    ],
    "flags": {},
-   "order": 10,
+   "order": 8,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -475,7 +441,7 @@
      "name": "CLIP",
      "type": "CLIP",
      "links": [
-      10
+      9
      ]
     }
    ],
@@ -501,15 +467,15 @@
    "id": 12,
    "type": "VAELoader",
    "pos": [
-    1760,
-    280
+    1340,
+    180
    ],
    "size": [
     560,
     60
    ],
    "flags": {},
-   "order": 11,
+   "order": 9,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -517,7 +483,7 @@
      "name": "VAE",
      "type": "VAE",
      "links": [
-      11,
+      10,
       22
      ]
     }
@@ -542,15 +508,15 @@
    "id": 13,
    "type": "VAELoader",
    "pos": [
-    1760,
-    380
+    1340,
+    330
    ],
    "size": [
     560,
     60
    ],
    "flags": {},
-   "order": 12,
+   "order": 10,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -558,7 +524,7 @@
      "name": "VAE",
      "type": "VAE",
      "links": [
-      12,
+      11,
       24
      ]
     }
@@ -583,7 +549,7 @@
    "id": 14,
    "type": "MiniMaxH3ReferenceToVideo",
    "pos": [
-    2360,
+    1980,
     0
    ],
    "size": [
@@ -591,30 +557,30 @@
     330
    ],
    "flags": {},
-   "order": 13,
+   "order": 11,
    "mode": 0,
    "inputs": [
     {
      "name": "clip",
      "type": "CLIP",
-     "link": 10
+     "link": 9
     },
     {
      "name": "vae",
      "type": "VAE",
-     "link": 11,
+     "link": 10,
      "shape": 7
     },
     {
      "name": "audio_vae",
      "type": "VAE",
-     "link": 12,
+     "link": 11,
      "shape": 7
     },
     {
      "name": "ref_images.ref_image_0",
      "type": "IMAGE",
-     "link": 9,
+     "link": 8,
      "label": "ref_image_0",
      "shape": 7
     },
@@ -636,7 +602,7 @@
     {
      "name": "width",
      "type": "INT",
-     "link": null,
+     "link": 6,
      "widget": {
       "name": "width"
      }
@@ -644,7 +610,7 @@
     {
      "name": "height",
      "type": "INT",
-     "link": null,
+     "link": 7,
      "widget": {
       "name": "height"
      }
@@ -689,8 +655,8 @@
    },
    "widgets_values": [
     "",
-    1344,
-    768,
+    864,
+    480,
     243,
     "match"
    ]
@@ -699,7 +665,7 @@
    "id": 15,
    "type": "RandomNoise",
    "pos": [
-    2720,
+    2360,
     0
    ],
    "size": [
@@ -707,7 +673,7 @@
     90
    ],
    "flags": {},
-   "order": 14,
+   "order": 12,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -733,15 +699,15 @@
    "id": 16,
    "type": "BasicGuider",
    "pos": [
-    2720,
-    130
+    2360,
+    150
    ],
    "size": [
     300,
     50
    ],
    "flags": {},
-   "order": 15,
+   "order": 13,
    "mode": 0,
    "inputs": [
     {
@@ -775,15 +741,15 @@
    "id": 17,
    "type": "KSamplerSelect",
    "pos": [
-    2720,
-    220
+    2360,
+    260
    ],
    "size": [
     300,
     60
    ],
    "flags": {},
-   "order": 16,
+   "order": 14,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -808,15 +774,15 @@
    "id": 18,
    "type": "BasicScheduler",
    "pos": [
-    2720,
-    320
+    2360,
+    380
    ],
    "size": [
     300,
     110
    ],
    "flags": {},
-   "order": 17,
+   "order": 15,
    "mode": 0,
    "inputs": [
     {
@@ -849,7 +815,7 @@
    "id": 19,
    "type": "SamplerCustomAdvanced",
    "pos": [
-    3060,
+    2720,
     0
    ],
    "size": [
@@ -857,7 +823,7 @@
     130
    ],
    "flags": {},
-   "order": 18,
+   "order": 16,
    "mode": 0,
    "inputs": [
     {
@@ -912,7 +878,7 @@
    "id": 20,
    "type": "VAEDecode",
    "pos": [
-    3380,
+    3060,
     0
    ],
    "size": [
@@ -920,7 +886,7 @@
     50
    ],
    "flags": {},
-   "order": 19,
+   "order": 17,
    "mode": 0,
    "inputs": [
     {
@@ -954,15 +920,15 @@
    "id": 21,
    "type": "VAEDecodeAudio",
    "pos": [
-    3380,
-    90
+    3060,
+    100
    ],
    "size": [
     220,
     50
    ],
    "flags": {},
-   "order": 20,
+   "order": 18,
    "mode": 0,
    "inputs": [
     {
@@ -996,15 +962,15 @@
    "id": 22,
    "type": "CreateVideo",
    "pos": [
-    3380,
-    180
+    3060,
+    200
    ],
    "size": [
     270,
     150
    ],
    "flags": {},
-   "order": 21,
+   "order": 19,
    "mode": 0,
    "inputs": [
     {
@@ -1044,15 +1010,15 @@
    "id": 23,
    "type": "SaveVideo",
    "pos": [
-    3380,
-    370
+    3060,
+    400
    ],
    "size": [
     420,
     330
    ],
    "flags": {},
-   "order": 22,
+   "order": 20,
    "mode": 0,
    "inputs": [
     {
@@ -1119,29 +1085,21 @@
   [
    6,
    6,
-   1,
-   7,
-   0,
-   "STRING"
+   4,
+   14,
+   6,
+   "INT"
   ],
   [
    7,
    6,
-   2,
-   8,
-   0,
-   "STRING"
+   5,
+   14,
+   7,
+   "INT"
   ],
   [
    8,
-   6,
-   0,
-   9,
-   0,
-   "STRING"
-  ],
-  [
-   9,
    2,
    0,
    14,
@@ -1149,7 +1107,7 @@
    "IMAGE"
   ],
   [
-   10,
+   9,
    11,
    0,
    14,
@@ -1157,7 +1115,7 @@
    "CLIP"
   ],
   [
-   11,
+   10,
    12,
    0,
    14,
@@ -1165,7 +1123,7 @@
    "VAE"
   ],
   [
-   12,
+   11,
    13,
    0,
    14,
@@ -1173,8 +1131,16 @@
    "VAE"
   ],
   [
-   13,
+   12,
    10,
+   0,
+   7,
+   0,
+   "MODEL"
+  ],
+  [
+   13,
+   7,
    0,
    16,
    0,
@@ -1182,7 +1148,7 @@
   ],
   [
    14,
-   10,
+   7,
    0,
    18,
    0,
@@ -1299,7 +1265,7 @@
    "bounding": [
     -20,
     -60,
-    1760,
+    1340,
     1300
    ],
    "color": "#3f789e",
@@ -1309,10 +1275,10 @@
   {
    "title": "MiniMax H3 (ComfyUI core)",
    "bounding": [
-    1740,
+    1320,
     -60,
-    2100,
-    820
+    2200,
+    900
    ],
    "color": "#8A8",
    "font_size": 24,

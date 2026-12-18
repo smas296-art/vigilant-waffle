@@ -33,16 +33,33 @@ canvas walks through it:
 - **H3 Subject S2** is picked by the web.
 - **H3 Prompt** has place and time locked ("on a rainy city street", "at night"); everything else fills to fit them.
 - Beats run in order, including a `?` beat, a camera beat and a sound beat.
-- The prompt, `why` and `warnings` show in preview boxes. The prompt and length feed ComfyUI's **MiniMax H3 Reference
-  to Video** node, wired to sampling, decode and **Save Video** like the H3 template.
+- The prompt shows live on the H3 Prompt node itself. The prompt, length, width and height feed ComfyUI's **MiniMax H3
+  Reference to Video** node, wired to sampling, decode and **Save Video** like the H3 template. Nothing to set by hand.
+- A **LoRA loader** sits in the model path, bypassed (purple). Pick your file, select it and press Ctrl+B.
 
-Change the seed for another take, or lock or turn off any field.
+## The panel on the H3 Prompt node
+
+The 13 fields are folded into one panel, with the prompt under them. It updates as you edit, before you run, and it is
+exactly what a run gives, with your Subject and Reference nodes included.
+
+- **Rows**: one per field. An italic value is what the web filled; a bold one is locked. Hover over an italic value to
+  see why it was picked.
+- **Click a value** to open the picker: search as you type, best fits first (●●● fits), clashes greyed at the end with
+  the reason. Press Enter on a typed phrase that is not in the list to lock the field to your own words.
+- **Click the icon** to cycle: ✦ auto → 🔒 locked (to what it shows) → ⦸ off.
+- **🎲 New take**: the next seed. Every auto field picks again; locked ones stay.
+- **🔒 Keep this take**: lock everything you see. **✦ Free all**: everything back to auto.
+- **More**: camera speed and amount, `+section:` lines, weights and ban.
+- **Prompt / Why / ⚠** tabs, and **Copy**. The size and length are shown top right (`864×480 · 243 f`).
+
+The seed stays put after a run, so the preview is always the take that runs. The panel needs ComfyUI's frontend; in the
+API, or with the panel turned off, every field is still an ordinary input.
 
 ## The three nodes
 
 ```
-[H3 Subject] -> [H3 Subject] --subjects--> [H3 Prompt] --prompt--> (H3 node's text)
-[H3 Reference] -> [H3 Reference] --refs--/        \--why, warnings, length
+[H3 Subject] -> [H3 Subject] --subjects--> [H3 Prompt] --prompt, length, width, height--> (H3 node)
+[H3 Reference] -> [H3 Reference] --refs--/        \--why, warnings
 ```
 
 ### H3 Prompt
@@ -51,7 +68,8 @@ Change the seed for another take, or lock or turn off any field.
 |---|---|
 | `mode` | `t2va` or `ref2va` |
 | `length` | frames; snapped to H3's 17k+5 (243 ≈ 10.1 s) and given back on the `length` output |
-| `seed` | picks the `(auto)` fields; the same seed and picks give the same prompt |
+| `shape`, `megapixels` | the size, as ComfyUI's Resolution Selector gives it with Multiple 32: 0.4 is a quick draft (864×480 at 16:9), 0.98 the native 1344×768. Out on `width` and `height` |
+| `seed` | picks the `(auto)` fields; the same seed and picks give the same prompt. Stays fixed after a run |
 | `fill` | `full`: fill every `(auto)` field · `light`: only fields something you picked links to · `none`: only what you set |
 | a list per field | place, time, weather, light, mood, style, framing, lens, camera move, subject, action, ambience, music. `(auto)` lets the web fill it, `(off)` writes nothing, an option locks it |
 | `<field>_text` | your own words: lock the field to them. They still join the web: "a flooded tunnel" counts as wet, dark, inside |
@@ -61,10 +79,8 @@ Change the seed for another take, or lock or turn off any field.
 | `weights` | `neon=3, fog=0.5`: options containing the word are picked more or less often; `=0` never |
 | `ban` | `rain, crowd`: options containing these are never picked |
 
-Outputs: `prompt`; `why` (every field, what it came from, and what was hidden and why); `warnings`; `length`.
-
-In ComfyUI the lists re-rank as you pick: what fits moves up, what clashes is taken out, and the field's label says how
-many clash. A value you already chose always stays.
+Outputs: `prompt`; `why` (every field, what it came from, and what was hidden and why); `warnings`; `length`, `width`,
+`height`.
 
 ### H3 Subject (chain up to 3; the first is S1)
 
@@ -82,9 +98,9 @@ every look field you leave empty is kept and nothing is written for it. A field 
 
 | on_change | written as |
 |---|---|
-| partially_preserved (write the changes) | `partially_preserved`, and the retention line names what changes |
-| fully_preserved (drop the changes) | `fully_preserved`, nothing changed; the warning lists what was dropped |
-| fully_preserved + changes (experimental) | `fully_preserved`, "except its outfit, which changes as described" |
+| write changes (partial) | `partially_preserved`, and the retention line names what changes |
+| drop changes (full) | `fully_preserved`, nothing changed; the warning lists what was dropped |
+| changes + full (experimental) | `fully_preserved`, "except its outfit, which changes as described" |
 
 `where_in_ref` says where they are in the picture when it shows several people ("the woman on the left of <Picture 1>");
 `position` is where they are in the new video. With `attribute_transfer` or `weak_reference` the words lead, and every
@@ -135,8 +151,10 @@ pip install pytest
 python -m pytest
 ```
 
-They run without ComfyUI. `tests/test_picks_browser.py` also needs `pip install playwright` and Chromium (skipped without). `tests/test_write.py` pins the same text as the earlier builder (`legacy-v1`) for the same
-scene; `tests/test_js_parity.py` checks the live ranking in the browser against Python (needs Node.js).
+They run without ComfyUI. `tests/browser/test_panel_real.py` runs the panel inside the real ComfyUI frontend, served by a
+stand-in for ComfyUI's server with no models (`pip install playwright aiohttp comfyui-frontend-package==1.59.15`;
+skipped without them). `tests/test_write.py` pins the same text as the earlier builder (`legacy-v1`) for the same scene;
+`tests/test_js_parity.py` checks the browser's ranking against Python (needs Node.js).
 
 ## What is next
 

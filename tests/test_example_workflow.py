@@ -63,7 +63,23 @@ def test_example_runs():
         for n in ours:
             kwargs(n)
         prompt_node = next(n for n in ours if n["type"] == "VWMPrompt")
-        prompt, why, warn, length = run(w, prompt_node["id"], {})
+        prompt, why, warn, length, width, height = run(w, prompt_node["id"], {})
         assert prompt.strip() and "?" not in prompt and length in (124, 243, 362, 481)
         if kwargs(prompt_node)["mode"] == "ref2va":
             assert prompt.startswith("subject_definitions:\n<Subject 1> is the woman in <Picture 1>, now in a yellow raincoat.")
+
+
+def test_nothing_to_set_by_hand():
+    """Size and length come from the Prompt node; a LoRA loader is in the model path, bypassed until you pick a file."""
+    for f in FILES:
+        w = json.load(open(f, encoding="utf-8"))
+        by = {n["id"]: n for n in w["nodes"]}
+        p = next(n["id"] for n in w["nodes"] if n["type"] == "VWMPrompt")
+        h3 = next((n for n in w["nodes"] if n["type"].startswith("MiniMaxH3")), None)
+        if h3:
+            fed = {i["name"]: next(l for l in w["links"] if l[0] == i["link"])[1] for i in h3["inputs"] if i.get("link") is not None}
+            assert all(fed.get(k) == p for k in ("prompt", "length", "width", "height")), fed
+        for n in w["nodes"]:
+            if n["type"].startswith("LoraLoader"):
+                assert n["mode"] == 4 and n["widgets_values"][0] == "your_lora.safetensors"
+                assert all(by[l[3]]["type"] in ("BasicGuider", "BasicScheduler") for l in w["links"] if l[1] == n["id"])
