@@ -21,7 +21,7 @@ def free_text(where, text, notes):
         notes.append(f"{where} looks like dialogue in quotation marks. Spoken lines are not in this version yet; "
                      "quoted words can come out as on-screen text.")
     if RANGE_RE.search(text):
-        notes.append(f"{where} has a time range. H3 wants single cut times; this version writes one shot.")
+        notes.append(f"{where} has a time range. H3 wants single cut times: begin a shot with a line like 'cut 5: close-up'.")
     if EMOJI_RE.search(text):
         notes.append(f"{where} has an emoji. Say it in words.")
 
@@ -34,7 +34,7 @@ def kept_words(subs, beats, section_text, notes):
             continue
         kept = [a for a in ATTR_NAMES if not s[a] and ATTR_WORDS.get(a)]
         texts = [(f"Beat line {b.line}", " ".join((b.verb, b.obj, b.manner, b.target, b.text)))
-                 for b in beats if n in b.who or f"S{n}" in " ".join((b.text, b.obj, b.target))]
+                 for b in beats if b.kind != "cut" and (n in b.who or f"S{n}" in " ".join((b.text, b.obj, b.target)))]
         texts += [("Section text", section_text or "")] if len(subs) == 1 else []
         for where, t in texts:
             words = set(re.findall(r"[a-z-]+", t.lower()))

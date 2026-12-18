@@ -5,6 +5,35 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **The app.** ✎ Edit prompt on the H3 Prompt node opens a full-window editor over ComfyUI: the clip (seconds, ratio,
+  megapixels), the cast (the Subject and Reference nodes of the chain, edited in place, added and removed), the scene as
+  chips (best fits first, clashes greyed with the reason, your own words), the shots and their beats, and the prompt,
+  why and warnings beside it all, live. It edits the node's own values, so workflows and the API are unchanged.
+- **Shots.** A beats line starting with `cut` begins a new shot, with its framing, camera move, pace and amount, a
+  transition (`fade`, `cross-dissolve`, `wipe`) and an optional time (`cut 6.5: wide shot`). `?` lets the web pick the
+  framing and the move. Written as the earlier builder wrote cuts: `[Shot 2] At 00:02.000, the camera cuts to a
+  close-up of <Subject 1>.`; the summary says "across N shots" and each retention line lists the subject's shots.
+- **The default is a showcase of Subject 1**: a new H3 Prompt node is in reference → video with a five-shot reel of S1.
+  With no Subject node, S1 is "the main subject in <Picture 1>", kept whole.
+- `examples/visual-word-magic_ref2va.app.json`: the example as a ComfyUI app (App mode).
+
+### Changed
+- **The H3 Prompt node shows a compact card** in place of the panel of rows: the size, length and shots, the prompt
+  as it will run, ✎ Edit prompt, 🎲 New take and Copy. The rows and the picker moved into the app.
+- **`seconds` replaces `length`** as the input: 1 to 15 in halves, written as the nearest H3 length (10 s → 243 frames).
+  The `length` output still gives the frames.
+- **`aspect_ratio` replaces `shape`**, with the ratio names of ComfyUI's Resolution Selector. **`megapixels` runs 0.1 to
+  1.0 in tenths**; 1.0 at 16:9 is the native 1344×768.
+- `mode` starts on `ref2va`. The example is the showcase: S1 kept whole from Picture 1.
+- A field the beats already settle is not picked by the web: the Scene's framing and camera move when the first shot
+  sets its own, and the action when the beats say what happens. `why` says so.
+- A subject kept from a picture and left on `(auto)` is "the main subject" of that picture, not a pick of the web.
+- A workflow saved before this has `length` and `shape` values in the places of `seconds` and `aspect_ratio`: set those
+  two once after opening it.
+
+The entries below this line describe the node as it was before the app.
+
 ### Changed
 - **The H3 Prompt node has one panel instead of 26 widgets.** It shows a row per field (auto, locked or off), a picker
   (search, best fits first, clashes greyed with the reason, your own words on Enter), and the live prompt, why and

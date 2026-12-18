@@ -10,7 +10,7 @@ made here that H3 has not been proven to need.
   line between. An empty sound section is `N/A`.
 - `ref2va` (full reference): `subject_definitions`, `summary`, `retention_analysis`, `detailed_description`,
   `overall_soundscape`, `non_diegetic_music`; each label on its own line, its lines under it, a blank line between.
-- The shot starts with `[Shot 1]`. Full-reference `detailed_description` usually runs 350–500 words (the checker
+- The first shot starts with `[Shot 1]`. Full-reference `detailed_description` usually runs 350–500 words (the checker
   notes when it is shorter).
 
 ## References (ComfyUI's MiniMax H3 Reference to Video node, v0.47.0)
@@ -42,6 +42,35 @@ made here that H3 has not been proven to need.
   with amount (small, large) and speed (slow, fast). The sentence ("The camera slowly pushes in.") is mine.
 - Lengths are 17k+5 frames at 24 fps (124 ≈ 5.2 s, 243 ≈ 10.1 s, 362 ≈ 15.1 s, 481 ≈ 20.0 s). 1344×768 is the
   documented native size.
+- Mine: the `seconds` input runs 1 to 15 (15.1 s, 362 frames, is the top of the range H3 was trained on) and is written
+  as the nearest 17k+5 length. The earlier builder rounded a seconds socket up to the grid; for 5, 10 and 15 seconds
+  both give 124, 243 and 362.
+- Mine: `megapixels` runs 0.1 to 1.0 in tenths with ComfyUI's Resolution Selector maths (Multiple 32), except that 1.0
+  at 16:9 gives the native 1344×768 where that sum gives 1376×768, so the top of the dial is the size H3 was trained at.
+
+## Shots
+- A shot after the first opens with its cut time and what the camera cuts to: `[Shot 2] At 00:05.100, the camera cuts
+  to a close-up of <Subject 1>.` The cut is hard unless another transition is asked for (`the shot fades to`,
+  `cross-dissolves to`, `wipes to`): the base guide, 4.2. This is the earlier builder's wording, kept equal.
+- In t2va the shots follow each other in `integrated_multimodal_description`; in ref2va each shot is a line of
+  `detailed_description`. The summary reads "It runs 10.1 seconds across 5 shots." and a subject's retention line
+  lists the shots they are in ("appears in [Shot 1], [Shot 3]"). All as the earlier builder wrote them.
+- Differs from the earlier builder: there each shot had its own setting fields, written after the framing ("a
+  close-up: in a cozy cafe."). Here the scene is set once, in Shot 1; a later shot writes only its framing, unless you
+  put words after it on the cut line ("cut: wide shot, on the roof" -> "a wide shot: on the roof."). The fewer
+  repeated words is my choice; whether H3 holds a place better when every shot names it is not tested.
+- Mine: cuts without a time share the clip evenly, to a tenth of a second (the earlier builder did the same); a framing
+  names a subject by their label in ref2va; `?` on a cut line lets the web pick a framing and a move, never the same as
+  the shot before.
+
+## The default: a showcase of Subject 1 (mine)
+- A new H3 Prompt node is in ref2va with a five-shot reel of S1. With no Subject node chained, Subject 1 is
+  "the main subject in <Picture 1>", `fully_preserved`, and a picture reference is taken as given. The reel's words say
+  where to look (a full view, a close-up, the finest details, a low angle, a walk), never what is there, so they cannot
+  contradict the picture; the retention line tells H3 to follow the picture where the two differ.
+- A subject kept from a picture or video and not named is written the same way ("the main subject in <Picture 2>").
+- Not tested on H3: whether "the main subject" picks the right one in a picture of several, and how well five shots
+  hold in ten seconds. Name the subject, or say where they are in the picture, when it shows more than one.
 
 ## The checker (from the guides' warnings)
 - No negative prompt in H3: "no", "not", "without", "avoid"... can add the very thing. Describe what is there instead.

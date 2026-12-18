@@ -2,7 +2,7 @@
  "id": "6e0c1a52-0f3b-4d6c-9a1e-7a3b0c2d4e01",
  "revision": 0,
  "last_node_id": 23,
- "last_link_id": 27,
+ "last_link_id": 26,
  "nodes": [
   {
    "id": 1,
@@ -13,7 +13,7 @@
    ],
    "size": [
     440,
-    560
+    520
    ],
    "flags": {},
    "order": 0,
@@ -24,7 +24,7 @@
     "Node name for S&R": "Note"
    },
    "widgets_values": [
-    "visual-word-magic: an H3 ref2va example\n\n1. Load Image (Picture 1): pick a picture of the person to keep.\n2. H3 Subject S1 takes their look from Picture 1, fully_preserved. Only her outfit changes (\"a yellow raincoat\"): every look part left empty reads \"kept\". on change decides what a change does to fully_preserved; ✕ keeps a part again. \"written as\" shows the line the prompt gets.\n3. H3 Subject S2 has no source: the web picks who it is, and its look is in words.\n4. H3 Prompt shows the prompt live, on the node, as you edit. Its rows:\n   - click a value: search, best fits first, clashes greyed; type your own words and press Enter\n   - click the icon: auto (✦) → locked (🔒) → off (⦸)\n   - 🎲 New take: the next seed; 🔒 Keep this take: lock what you see; ✦ Free all\n   - Why and the ⚠ tab say where each pick came from and what the checker found\n5. megapixels sets the size (0.4 = quick draft 864x480, 0.98 = native 1344x768). Width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n7. Beats are the order of events, one per line (then / while / as / until / .), with camera: and sound: lines, and ? for a beat the web fills.\n\nFor t2va: set mode to t2va and send the prompt to your H3 text-to-video template; the references are left out."
+    "visual-word-magic: a Subject 1 showcase (H3 reference to video)\n\n1. Load Image (Picture 1): pick a picture of who or what to show. Nothing else needs setting.\n2. H3 Subject S1 is kept whole from Picture 1 (fully_preserved): every look part reads \"kept\", so the clip shows the details the picture shows. Write a part to change it; ✕ keeps it again.\n3. H3 Prompt writes a highlight reel of S1 in five shots: a turn in full view, a close-up, the finest details, a low angle, and a walk toward the camera. Its card shows the size, the length, the shots and the prompt as it will run.\n4. ✎ Edit prompt opens the app, full-window: the clip (seconds, ratio, megapixels), the cast, the scene as chips (best fits first, clashes greyed), the shots and their beats, with the prompt, why and warnings beside them, live. 🎲 New take picks another scene around S1.\n5. seconds (1-15), aspect ratio and megapixels (0.1-1.0; 0.4 = quick draft 864x480, 1.0 = native 1344x768) are on the node. The length, width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n\nFor text to video: set mode to t2va and send the prompt to your H3 text-to-video template; S1 is then whoever the Scene picks."
    ],
    "title": "Start here",
    "color": "#432",
@@ -50,7 +50,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      8
+      7
      ]
     },
     {
@@ -148,11 +148,11 @@
    },
    "widgets_values": [
     "(auto)",
-    "woman",
     "",
-    "on the left",
     "",
-    "a yellow raincoat",
+    "(none)",
+    "",
+    "",
     "",
     "",
     "",
@@ -164,63 +164,7 @@
     "write changes (partial)",
     "(none)"
    ],
-   "title": "H3 Subject S1 (from Picture 1)",
-   "color": "#223",
-   "bgcolor": "#335"
-  },
-  {
-   "id": 5,
-   "type": "VWMSubject",
-   "pos": [
-    480,
-    890
-   ],
-   "size": [
-    360,
-    680
-   ],
-   "flags": {},
-   "order": 4,
-   "mode": 0,
-   "inputs": [
-    {
-     "name": "subjects",
-     "type": "VWM_SUBJECTS",
-     "link": 2,
-     "shape": 7
-    }
-   ],
-   "outputs": [
-    {
-     "name": "subjects",
-     "type": "VWM_SUBJECTS",
-     "links": [
-      3
-     ]
-    }
-   ],
-   "properties": {
-    "Node name for S&R": "VWMSubject"
-   },
-   "widgets_values": [
-    "(auto)",
-    "",
-    "",
-    "on the right",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "(none)",
-    "fully_preserved",
-    "write changes (partial)",
-    "(none)"
-   ],
-   "title": "H3 Subject S2 (picked by the web)",
+   "title": "H3 Subject S1 (kept whole from Picture 1)",
    "color": "#223",
    "bgcolor": "#335"
   },
@@ -232,17 +176,17 @@
     0
    ],
    "size": [
-    460,
-    1180
+    440,
+    620
    ],
    "flags": {},
-   "order": 5,
+   "order": 4,
    "mode": 0,
    "inputs": [
     {
      "name": "subjects",
      "type": "VWM_SUBJECTS",
-     "link": 3,
+     "link": 2,
      "shape": 7
     },
     {
@@ -257,7 +201,7 @@
      "name": "prompt",
      "type": "STRING",
      "links": [
-      4
+      3
      ]
     },
     {
@@ -274,21 +218,21 @@
      "name": "length",
      "type": "INT",
      "links": [
-      5
+      4
      ]
     },
     {
      "name": "width",
      "type": "INT",
      "links": [
-      6
+      5
      ]
     },
     {
      "name": "height",
      "type": "INT",
      "links": [
-      7
+      6
      ]
     }
    ],
@@ -297,15 +241,15 @@
    },
    "widgets_values": [
     "ref2va",
-    243,
-    "16:9",
+    10.0,
+    "16:9 (Widescreen)",
     0.4,
     7,
     "fixed",
     "full",
-    "on a rainy city street",
+    "(auto)",
     "",
-    "at night",
+    "(auto)",
     "",
     "(auto)",
     "",
@@ -331,8 +275,8 @@
     "",
     "(default)",
     "(default)",
-    "S1 walks slowly forward\nthen S1 stops under a streetlight\nwhile S2 ?\nas camera: push in, slow, small\nsound: a distant train rumbles past\n. S1 turns toward S2",
-    "+soundscape: Rain drums on a tin awning.",
+    "shot: full shot of S1, arc shot, slow\nS1 stands at ease, in full view from top to bottom, and turns slowly toward the camera\n. the light slides across S1 as the turn goes on, so the whole silhouette, every colour and every surface shows in turn\ncut: close-up of S1, push in, slow, small\nS1 looks straight into the lens, holds the look for a moment, then glances away\n. the frame stays close and steady, sharp enough to read each small feature exactly as it is\ncut: extreme close-up of S1's finest details, pan right, slow, small\n. the view glides over textures, edges and markings one after another, each crisp and in focus, with the background soft behind them\ncut: low-angle shot of S1, tilt up, slow\nS1 holds still, poised, as the view rises from the ground to the very top\n. seen from below, S1 fills the frame and stands out clearly against the setting\ncut: medium shot of S1, pull out, slow\nS1 walks toward the camera, slows down and stops\n. the setting opens up around S1 as the frame widens, and S1 stays the clear centre of the picture until the end",
+    "",
     "",
     ""
    ],
@@ -344,7 +288,7 @@
    "id": 7,
    "type": "LoraLoaderModelOnly",
    "pos": [
-    1380,
+    1360,
     720
    ],
    "size": [
@@ -352,13 +296,13 @@
     90
    ],
    "flags": {},
-   "order": 7,
+   "order": 6,
    "mode": 4,
    "inputs": [
     {
      "name": "model",
      "type": "MODEL",
-     "link": 12
+     "link": 11
     }
    ],
    "outputs": [
@@ -366,8 +310,8 @@
      "name": "MODEL",
      "type": "MODEL",
      "links": [
-      13,
-      14
+      12,
+      13
      ]
     }
    ],
@@ -384,7 +328,7 @@
    "id": 10,
    "type": "UNETLoader",
    "pos": [
-    1380,
+    1360,
     560
    ],
    "size": [
@@ -392,7 +336,7 @@
     90
    ],
    "flags": {},
-   "order": 6,
+   "order": 5,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -400,7 +344,7 @@
      "name": "MODEL",
      "type": "MODEL",
      "links": [
-      12
+      11
      ]
     }
    ],
@@ -425,7 +369,7 @@
    "id": 11,
    "type": "CLIPLoader",
    "pos": [
-    1380,
+    1360,
     0
    ],
    "size": [
@@ -433,7 +377,7 @@
     110
    ],
    "flags": {},
-   "order": 8,
+   "order": 7,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -441,7 +385,7 @@
      "name": "CLIP",
      "type": "CLIP",
      "links": [
-      9
+      8
      ]
     }
    ],
@@ -467,7 +411,7 @@
    "id": 12,
    "type": "VAELoader",
    "pos": [
-    1380,
+    1360,
     180
    ],
    "size": [
@@ -475,7 +419,7 @@
     60
    ],
    "flags": {},
-   "order": 9,
+   "order": 8,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -483,8 +427,8 @@
      "name": "VAE",
      "type": "VAE",
      "links": [
-      10,
-      22
+      9,
+      21
      ]
     }
    ],
@@ -508,7 +452,7 @@
    "id": 13,
    "type": "VAELoader",
    "pos": [
-    1380,
+    1360,
     330
    ],
    "size": [
@@ -516,7 +460,7 @@
     60
    ],
    "flags": {},
-   "order": 10,
+   "order": 9,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -524,8 +468,8 @@
      "name": "VAE",
      "type": "VAE",
      "links": [
-      11,
-      24
+      10,
+      23
      ]
     }
    ],
@@ -549,7 +493,7 @@
    "id": 14,
    "type": "MiniMaxH3ReferenceToVideo",
    "pos": [
-    2020,
+    2000,
     0
    ],
    "size": [
@@ -557,30 +501,30 @@
     330
    ],
    "flags": {},
-   "order": 11,
+   "order": 10,
    "mode": 0,
    "inputs": [
     {
      "name": "clip",
      "type": "CLIP",
-     "link": 9
+     "link": 8
     },
     {
      "name": "vae",
      "type": "VAE",
-     "link": 10,
+     "link": 9,
      "shape": 7
     },
     {
      "name": "audio_vae",
      "type": "VAE",
-     "link": 11,
+     "link": 10,
      "shape": 7
     },
     {
      "name": "ref_images.ref_image_0",
      "type": "IMAGE",
-     "link": 8,
+     "link": 7,
      "label": "ref_image_0",
      "shape": 7
     },
@@ -594,7 +538,7 @@
     {
      "name": "prompt",
      "type": "STRING",
-     "link": 4,
+     "link": 3,
      "widget": {
       "name": "prompt"
      }
@@ -602,7 +546,7 @@
     {
      "name": "width",
      "type": "INT",
-     "link": 6,
+     "link": 5,
      "widget": {
       "name": "width"
      }
@@ -610,7 +554,7 @@
     {
      "name": "height",
      "type": "INT",
-     "link": 7,
+     "link": 6,
      "widget": {
       "name": "height"
      }
@@ -618,7 +562,7 @@
     {
      "name": "length",
      "type": "INT",
-     "link": 5,
+     "link": 4,
      "widget": {
       "name": "length"
      }
@@ -637,14 +581,14 @@
      "name": "positive",
      "type": "CONDITIONING",
      "links": [
-      15
+      14
      ]
     },
     {
      "name": "LATENT",
      "type": "LATENT",
      "links": [
-      20
+      19
      ]
     }
    ],
@@ -665,7 +609,7 @@
    "id": 15,
    "type": "RandomNoise",
    "pos": [
-    2400,
+    2380,
     0
    ],
    "size": [
@@ -673,7 +617,7 @@
     90
    ],
    "flags": {},
-   "order": 12,
+   "order": 11,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -681,7 +625,7 @@
      "name": "NOISE",
      "type": "NOISE",
      "links": [
-      16
+      15
      ]
     }
    ],
@@ -699,7 +643,7 @@
    "id": 16,
    "type": "BasicGuider",
    "pos": [
-    2400,
+    2380,
     150
    ],
    "size": [
@@ -707,18 +651,18 @@
     50
    ],
    "flags": {},
-   "order": 13,
+   "order": 12,
    "mode": 0,
    "inputs": [
     {
      "name": "model",
      "type": "MODEL",
-     "link": 13
+     "link": 12
     },
     {
      "name": "conditioning",
      "type": "CONDITIONING",
-     "link": 15
+     "link": 14
     }
    ],
    "outputs": [
@@ -726,7 +670,7 @@
      "name": "GUIDER",
      "type": "GUIDER",
      "links": [
-      17
+      16
      ]
     }
    ],
@@ -741,7 +685,7 @@
    "id": 17,
    "type": "KSamplerSelect",
    "pos": [
-    2400,
+    2380,
     260
    ],
    "size": [
@@ -749,7 +693,7 @@
     60
    ],
    "flags": {},
-   "order": 14,
+   "order": 13,
    "mode": 0,
    "inputs": [],
    "outputs": [
@@ -757,7 +701,7 @@
      "name": "SAMPLER",
      "type": "SAMPLER",
      "links": [
-      18
+      17
      ]
     }
    ],
@@ -774,7 +718,7 @@
    "id": 18,
    "type": "BasicScheduler",
    "pos": [
-    2400,
+    2380,
     380
    ],
    "size": [
@@ -782,13 +726,13 @@
     110
    ],
    "flags": {},
-   "order": 15,
+   "order": 14,
    "mode": 0,
    "inputs": [
     {
      "name": "model",
      "type": "MODEL",
-     "link": 14
+     "link": 13
     }
    ],
    "outputs": [
@@ -796,7 +740,7 @@
      "name": "SIGMAS",
      "type": "SIGMAS",
      "links": [
-      19
+      18
      ]
     }
    ],
@@ -815,7 +759,7 @@
    "id": 19,
    "type": "SamplerCustomAdvanced",
    "pos": [
-    2760,
+    2740,
     0
    ],
    "size": [
@@ -823,33 +767,33 @@
     130
    ],
    "flags": {},
-   "order": 16,
+   "order": 15,
    "mode": 0,
    "inputs": [
     {
      "name": "noise",
      "type": "NOISE",
-     "link": 16
+     "link": 15
     },
     {
      "name": "guider",
      "type": "GUIDER",
-     "link": 17
+     "link": 16
     },
     {
      "name": "sampler",
      "type": "SAMPLER",
-     "link": 18
+     "link": 17
     },
     {
      "name": "sigmas",
      "type": "SIGMAS",
-     "link": 19
+     "link": 18
     },
     {
      "name": "latent_image",
      "type": "LATENT",
-     "link": 20
+     "link": 19
     }
    ],
    "outputs": [
@@ -857,8 +801,8 @@
      "name": "output",
      "type": "LATENT",
      "links": [
-      21,
-      23
+      20,
+      22
      ]
     },
     {
@@ -878,7 +822,7 @@
    "id": 20,
    "type": "VAEDecode",
    "pos": [
-    3100,
+    3080,
     0
    ],
    "size": [
@@ -886,18 +830,18 @@
     50
    ],
    "flags": {},
-   "order": 17,
+   "order": 16,
    "mode": 0,
    "inputs": [
     {
      "name": "samples",
      "type": "LATENT",
-     "link": 21
+     "link": 20
     },
     {
      "name": "vae",
      "type": "VAE",
-     "link": 22
+     "link": 21
     }
    ],
    "outputs": [
@@ -905,7 +849,7 @@
      "name": "IMAGE",
      "type": "IMAGE",
      "links": [
-      25
+      24
      ]
     }
    ],
@@ -920,7 +864,7 @@
    "id": 21,
    "type": "VAEDecodeAudio",
    "pos": [
-    3100,
+    3080,
     100
    ],
    "size": [
@@ -928,18 +872,18 @@
     50
    ],
    "flags": {},
-   "order": 18,
+   "order": 17,
    "mode": 0,
    "inputs": [
     {
      "name": "samples",
      "type": "LATENT",
-     "link": 23
+     "link": 22
     },
     {
      "name": "vae",
      "type": "VAE",
-     "link": 24
+     "link": 23
     }
    ],
    "outputs": [
@@ -947,7 +891,7 @@
      "name": "AUDIO",
      "type": "AUDIO",
      "links": [
-      26
+      25
      ]
     }
    ],
@@ -962,7 +906,7 @@
    "id": 22,
    "type": "CreateVideo",
    "pos": [
-    3100,
+    3080,
     200
    ],
    "size": [
@@ -970,18 +914,18 @@
     150
    ],
    "flags": {},
-   "order": 19,
+   "order": 18,
    "mode": 0,
    "inputs": [
     {
      "name": "images",
      "type": "IMAGE",
-     "link": 25
+     "link": 24
     },
     {
      "name": "audio",
      "type": "AUDIO",
-     "link": 26,
+     "link": 25,
      "shape": 7
     }
    ],
@@ -990,7 +934,7 @@
      "name": "VIDEO",
      "type": "VIDEO",
      "links": [
-      27
+      26
      ]
     }
    ],
@@ -1010,7 +954,7 @@
    "id": 23,
    "type": "SaveVideo",
    "pos": [
-    3100,
+    3080,
     400
    ],
    "size": [
@@ -1018,13 +962,13 @@
     330
    ],
    "flags": {},
-   "order": 20,
+   "order": 19,
    "mode": 0,
    "inputs": [
     {
      "name": "video",
      "type": "VIDEO",
-     "link": 27
+     "link": 26
     }
    ],
    "outputs": [],
@@ -1054,20 +998,12 @@
    2,
    4,
    0,
-   5,
-   0,
-   "VWM_SUBJECTS"
-  ],
-  [
-   3,
-   5,
-   0,
    6,
    0,
    "VWM_SUBJECTS"
   ],
   [
-   4,
+   3,
    6,
    0,
    14,
@@ -1075,7 +1011,7 @@
    "STRING"
   ],
   [
-   5,
+   4,
    6,
    3,
    14,
@@ -1083,7 +1019,7 @@
    "INT"
   ],
   [
-   6,
+   5,
    6,
    4,
    14,
@@ -1091,7 +1027,7 @@
    "INT"
   ],
   [
-   7,
+   6,
    6,
    5,
    14,
@@ -1099,7 +1035,7 @@
    "INT"
   ],
   [
-   8,
+   7,
    2,
    0,
    14,
@@ -1107,7 +1043,7 @@
    "IMAGE"
   ],
   [
-   9,
+   8,
    11,
    0,
    14,
@@ -1115,7 +1051,7 @@
    "CLIP"
   ],
   [
-   10,
+   9,
    12,
    0,
    14,
@@ -1123,7 +1059,7 @@
    "VAE"
   ],
   [
-   11,
+   10,
    13,
    0,
    14,
@@ -1131,7 +1067,7 @@
    "VAE"
   ],
   [
-   12,
+   11,
    10,
    0,
    7,
@@ -1139,7 +1075,7 @@
    "MODEL"
   ],
   [
-   13,
+   12,
    7,
    0,
    16,
@@ -1147,7 +1083,7 @@
    "MODEL"
   ],
   [
-   14,
+   13,
    7,
    0,
    18,
@@ -1155,7 +1091,7 @@
    "MODEL"
   ],
   [
-   15,
+   14,
    14,
    0,
    16,
@@ -1163,7 +1099,7 @@
    "CONDITIONING"
   ],
   [
-   16,
+   15,
    15,
    0,
    19,
@@ -1171,7 +1107,7 @@
    "NOISE"
   ],
   [
-   17,
+   16,
    16,
    0,
    19,
@@ -1179,7 +1115,7 @@
    "GUIDER"
   ],
   [
-   18,
+   17,
    17,
    0,
    19,
@@ -1187,7 +1123,7 @@
    "SAMPLER"
   ],
   [
-   19,
+   18,
    18,
    0,
    19,
@@ -1195,7 +1131,7 @@
    "SIGMAS"
   ],
   [
-   20,
+   19,
    14,
    1,
    19,
@@ -1203,7 +1139,7 @@
    "LATENT"
   ],
   [
-   21,
+   20,
    19,
    0,
    20,
@@ -1211,7 +1147,7 @@
    "LATENT"
   ],
   [
-   22,
+   21,
    12,
    0,
    20,
@@ -1219,7 +1155,7 @@
    "VAE"
   ],
   [
-   23,
+   22,
    19,
    0,
    21,
@@ -1227,7 +1163,7 @@
    "LATENT"
   ],
   [
-   24,
+   23,
    13,
    0,
    21,
@@ -1235,7 +1171,7 @@
    "VAE"
   ],
   [
-   25,
+   24,
    20,
    0,
    22,
@@ -1243,7 +1179,7 @@
    "IMAGE"
   ],
   [
-   26,
+   25,
    21,
    0,
    22,
@@ -1251,7 +1187,7 @@
    "AUDIO"
   ],
   [
-   27,
+   26,
    22,
    0,
    23,
@@ -1265,8 +1201,8 @@
    "bounding": [
     -20,
     -60,
-    1380,
-    1660
+    1360,
+    960
    ],
    "color": "#3f789e",
    "font_size": 24,
@@ -1275,7 +1211,7 @@
   {
    "title": "MiniMax H3 (ComfyUI core)",
    "bounding": [
-    1360,
+    1340,
     -60,
     2200,
     900
