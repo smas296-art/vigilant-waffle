@@ -355,8 +355,10 @@ def test_the_reel_and_its_shots(page):
     page.locator(".vwma-tools .vw-btn", has_text="Delete").click()
     frames(page, 5)
     # a cut is dragged along the ruler; its time is then written
-    h = page.locator(".vwma-ruler .cutat[data-i='2']").bounding_box()
-    bar = page.locator(".vwma-ruler .bar").bounding_box()
+    shown(page, "across 5 shots.")  # the result is in, so the ruler is not about to be drawn again
+    page.wait_for_timeout(400)
+    h, bar = page.evaluate("""() => ['.vwma-ruler .cutat[data-i="2"]', '.vwma-ruler .bar'].map(s => {
+        const r = document.querySelector(s).getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height}; })""")
     page.mouse.move(h["x"] + h["width"] / 2, h["y"] + h["height"] / 2)
     page.mouse.down()
     page.mouse.move(bar["x"] + bar["width"] * 0.5, h["y"] + h["height"] / 2, steps=4)
