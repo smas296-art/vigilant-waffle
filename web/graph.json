@@ -111,7 +111,16 @@
    {"t": "street musician", "tags": "person urban", "likes": "urban busy", "clash": "nature"},
    {"t": "red fox", "tags": "animal nature", "likes": "nature fog", "clash": "interior urban"},
    {"t": "stray cat", "tags": "animal urban", "likes": "urban night"},
-   {"t": "horse", "tags": "animal nature", "likes": "open nature", "clash": "interior urban"}
+   {"t": "horse", "tags": "animal nature", "likes": "open nature", "clash": "interior urban"},
+   {"t": "vintage motorcycle", "tags": "vehicle urban", "likes": "urban open dusk"},
+   {"t": "red sports car", "tags": "vehicle urban kinetic", "likes": "urban night kinetic"},
+   {"t": "fishing boat", "tags": "vehicle water", "likes": "water dawn calm", "clash": "urban"},
+   {"t": "paper lantern", "tags": "object warm", "likes": "night intimate calm"},
+   {"t": "pocket watch", "tags": "object still", "likes": "intimate quiet"},
+   {"t": "ceramic teapot", "tags": "object home", "likes": "warm calm intimate"},
+   {"t": "lighthouse", "tags": "place water", "likes": "water fog dusk", "clash": "urban"},
+   {"t": "stone cottage", "tags": "place nature", "likes": "nature calm fog", "clash": "urban"},
+   {"t": "old windmill", "tags": "place open", "likes": "open day nature", "clash": "urban"}
   ],
   "action": [
    {"t": "walks slowly forward", "tags": "calm", "likes": "calm quiet", "clash": "tense"},

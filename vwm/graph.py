@@ -78,6 +78,15 @@ class Scene:
         for t in sorted(traits):
             self.src.setdefault(t, []).append(who)
 
+    def without(self, who):
+        """The scene as it is for someone choosing `who` again: its own traits and clashes left out."""
+        s = Scene()
+        s.src = {t: [w for w in ws if w != who] for t, ws in self.src.items()}
+        s.forbid = {t: [w for w in ws if w != who] for t, ws in self.forbid.items()}
+        s.src = {t: ws for t, ws in s.src.items() if ws}
+        s.forbid = {t: ws for t, ws in s.forbid.items() if ws}
+        return s
+
     def clash_of(self, opt):
         """Why this option cannot be used here: '' when it can."""
         bad = sorted(opt.clash & set(self.src))
@@ -161,13 +170,31 @@ class Resolved:
         self.values, self.why, self.rules, self.state, self.scene = {}, {}, [], {}, None
 
 
-def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=()):
-    """picks: {field: (state, text)} with state auto / off / locked. extra: [(who, your own words)] that join the scene
-    first (subjects, beats). Locked fields join next, in graph order; auto fields are then filled in graph order, each
-    one joining the scene before the next is ranked."""
+# What a kind of subject, a reel or a pace brings to the scene before anything is picked.
+# What Subject 1's kind brings to the scene. Each kind rules out subjects of the other kinds, so with the kind set to
+# a vehicle the web picks a vehicle; a vehicle and a place are outdoors.
+KIND_TRAITS = {"person": {"tags": "person", "clash": "animal vehicle object place"},
+               "animal": {"tags": "animal", "clash": "person vehicle object place"},
+               "vehicle": {"tags": "vehicle exterior", "clash": "interior person animal object place"},
+               "object": {"tags": "object still", "clash": "person animal vehicle place"},
+               "place": {"tags": "place exterior open", "clash": "interior person animal vehicle object"}}
+# With no kind set, the web picks a person or an animal, as it always has; the other kinds are there to be asked for.
+KIND_DEFAULT = ("by default S1 is a person or an animal, which", {"t": "", "clash": "vehicle object place"})
+
+
+def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=(), first=(), lead=()):
+    """picks: {field: (state, text)} with state auto / off / locked. first: [(who, Option)] that join the scene before
+    anything else (what kind of thing Subject 1 is, the reel, the pace). extra: [(who, your own words)] that join next
+    (subjects, beats). Locked fields follow, in graph order; auto fields are then filled in graph order, each one
+    joining the scene before the next is ranked. lead: fields filled before the others (the subject, when you said what
+    kind of thing it is: the scene then follows the subject, not the other way round)."""
     weights, ban = parse_weights(weights), parse_ban(ban)
     scene, out = Scene(), Resolved()
     out.scene = scene
+    for who, opt in first:
+        scene.add(opt, who)
+        out.rules.append((f"{who}: adds {', '.join(sorted(opt.tags))}" + (f"; rules out {', '.join(sorted(opt.clash))}" if opt.clash else ""))
+                         if opt.tags else f"{who} rules out {', '.join(sorted(opt.clash))}")
     for who, text in extra:
         tr = traits_of(text)
         if tr:
@@ -185,7 +212,7 @@ def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=()):
             out.values[f], out.why[f] = text, "locked"
         elif state == OFF or (state == LOCKED and not text):
             out.values[f], out.why[f] = "", "off"
-    for f in graph.order:
+    for f in [f for f in lead if f in graph.order] + [f for f in graph.order if f not in lead]:
         if f in out.values:
             continue
         if fill == "none":
@@ -204,6 +231,19 @@ def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=()):
         out.values[f] = o.t
         out.why[f] = ("fits " + scene.because(tr)) if tr else "seed pick (nothing links to it yet)"
         scene.add(o, f)
+    return out
+
+
+def ranks(graph, res, weights="", ban=""):
+    """Every list as the scene ranks it now, each against the scene without its own pick:
+    {field: {"fit": [[text, score, why]] best first, "hid": [[text, why]]}}."""
+    weights, ban = parse_weights(weights), parse_ban(ban)
+    out = {}
+    for f in graph.order:
+        scene = res.scene.without(f)
+        fitting, hidden = rank(graph, f, scene, weights, ban)
+        out[f] = {"fit": [[o.t, s, scene.because(tr) if tr else ""] for o, s, _, tr in fitting],
+                  "hid": [[o.t, why] for o, why in hidden]}
     return out
 
 
