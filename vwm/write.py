@@ -81,6 +81,11 @@ def snap_frames(n):
     return max(22, 17 * round((n - 5) / 17) + 5)
 
 
+def frames_of(secs):
+    """Seconds -> the nearest H3 length (17k+5 frames at 24 fps): 5 -> 124, 10 -> 243, 15 -> 362."""
+    return snap_frames(round(float(secs) * FPS))
+
+
 def seconds(frames):
     return f"{frames / FPS:.1f}"
 
@@ -185,6 +190,14 @@ class Names:
         return full + (COMMA if "," in full else "")
 
 
+    def framed(self, n):
+        """Who a framing names ("a close-up of ..."): their label in full reference, where the definitions already say
+        who they are; in words, the same as any mention."""
+        if self.ref and n in self.subs:
+            return f"<Subject {self.subs[n]['label']}>"
+        return self(n)
+
+
 def short_names(subs):
     """'the woman'; with two women: their name, else the first detail that tells them apart."""
     out = {}
@@ -218,15 +231,39 @@ def setting_line(v):
     return cap(frame or where) + "." if (frame or where) else ""
 
 
-def camera_line(v, speed, amount, beats):
+def camera_line(move, speed, amount, beats):
+    """The camera sentence of a shot; none when its beats move the camera."""
     if any(b.kind == "camera" for b in beats):
         return ""
-    m = (v.get("move") or "").lower()
+    m = (move or "").lower()
     if m not in B.MOTIONS:
-        return f"The camera {v['move']}." if v.get("move") else ""
-    adv = {"slow": "slowly", "fast": "quickly"}.get(speed, "")
-    amt = {"small": "by a small amount", "large": "by a large amount"}.get(amount, "")
+        return f"The camera {move}." if move else ""
+    adv = {"slow": "slowly", "fast": "quickly"}.get(speed, speed if speed in ("slowly", "quickly") else "")
+    amt = {"small": "by a small amount", "large": "by a large amount"}.get(amount, amount if amount.startswith("by ") else "")
     return " ".join(x for x in ("The camera", adv, B.MOTIONS[m], amt) if x) + "."
+
+
+def mmss(t):
+    """A cut time as the guides write it: 00:05.000."""
+    m, sec = divmod(t, 60)
+    return f"{int(m):02d}:{sec:06.3f}"
+
+
+def cut_times(shots, frames, notes):
+    """When each shot begins, in seconds: the time on its cut line, else an even share of the clip, to a tenth."""
+    n, dur = len(shots), frames / FPS
+    even = [round(dur * i / n, 1) for i in range(n)]
+    if shots[0][0] is not None and shots[0][0].at:
+        notes.append(f"Beat line {shots[0][0].line}: the first shot starts at 0; its time is left out.")
+    times = [0.0] + [c.at if c.at is not None else even[i] for i, (c, _) in enumerate(shots) if i]
+    if any(b <= a for a, b in zip(times, times[1:])) or times[-1] >= dur:
+        if any(c.at is not None for c, _ in shots[1:]):
+            notes.append(f"The cut times must rise and stay under the clip's {dur:.1f} s; the cuts are spread evenly instead.")
+        times = even
+    for i, (a, b) in enumerate(zip(times, times[1:] + [dur]), 1):
+        if n > 1 and b - a < 1:
+            notes.append(f"Shot {i} lasts under 1 second.")
+    return times
 
 
 def style_opening(style, labels):
@@ -241,18 +278,42 @@ def style_opening(style, labels):
     return t
 
 
-def shot_text(v, beats, subs, names, speed, amount, ref):
-    """[Shot 1] and what happens in it."""
-    parts = []
-    if not ref and v.get("style"):
-        parts.append(cap(v["style"]) + ".")
-    parts.append(setting_line(v))
-    parts.append(B.sentences(beats, names))
-    for n, s in subs.items():
-        if n not in names.seen:
-            parts.append(cap(names(n)) + " is present in the scene.")
-    parts.append(camera_line(v, speed, amount, beats))
-    return tidy("[Shot 1] " + " ".join(p for p in parts if p))
+def shot_texts(v, shots, subs, names, speed, amount, ref, frames, notes):
+    """Each shot as its line: [Shot 1] with the style and the setting, then what happens and the camera; a later shot
+    opens with its cut time and what the camera cuts to."""
+    times = cut_times(shots, frames, notes)
+    anywhere = people(b for _, bs in shots for b in bs) | people(c for c, _ in shots if c)
+    out = []
+    for i, (cut, beats) in enumerate(shots, 1):
+        framing = B.with_s(cut.text, names.framed) if cut and cut.text else ""
+        parts = []
+        if i == 1:
+            if not ref and v.get("style"):
+                parts.append(cap(v["style"]) + ".")
+            parts.append(setting_line(dict(v, framing=framing or v.get("framing"))))
+            move, sp, am = (cut.verb, cut.manner, cut.obj) if cut and cut.verb else (v.get("move"), speed, amount)
+        else:
+            head = f"At {mmss(times[i - 1])}, {B.TRANSITIONS.get(cut.target, B.CUT)} " + (framing if framing[:2].lower() in ("a ", "an") or framing[:4].lower() == "the " else art(framing or "new view"))
+            parts.append(head + (f": {cut.extra}." if cut.extra else "."))
+            move, sp, am = cut.verb, cut.manner, cut.obj
+        if i == 1 and cut and cut.extra:
+            parts.append(cap(cut.extra) + ".")
+        parts.append(B.sentences(beats, names))
+        if i == 1:
+            for n in subs:
+                if n not in names.seen and n not in anywhere:
+                    parts.append(cap(names(n)) + " is present in the scene.")
+        parts.append(camera_line(move, sp, am, beats))
+        out.append(tidy(f"[Shot {i}] " + " ".join(p for p in parts if p)))
+    return out
+
+
+def people(beats):
+    """The subjects a run of beats names: who acts, and S1-S3 inside the words (a cut's framing included)."""
+    out = set()
+    for b in beats:
+        out |= set(b.who) | {int(m) for m in B.S_TOKEN.findall(" ".join((b.text, b.obj, b.target, b.extra)))}
+    return out
 
 
 def sound_lines(v, beats_sound=()):
@@ -288,11 +349,12 @@ def apply_sections(sections, text, notes):
     return sections
 
 
-def t2va(v, subs, beats, speed="", amount="", section_text="", notes=None):
+def t2va(v, subs, beats, speed="", amount="", section_text="", notes=None, frames=243):
     notes = notes if notes is not None else []
     names = Names(subs, False, {})
     amb, mus = sound_lines(v)
-    secs = {"integrated_multimodal_description": [shot_text(v, beats, subs, names, speed, amount, False)],
+    shots = B.shots(beats)
+    secs = {"integrated_multimodal_description": [" ".join(shot_texts(v, shots, subs, names, speed, amount, False, frames, notes))],
             "overall_soundscape": [amb or "N/A"], "non_diegetic_music": [mus or "N/A"]}
     secs = apply_sections(secs, section_text, notes)
     return "\n\n".join(f"{k}: {' '.join(secs[k])}" for k in T2VA)
@@ -341,7 +403,9 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
         s["label"] = n
     nxt = len(subs) + 1
     defs, ret, said, styles, found = [], [], [], [], {}
-    in_shot = {n for b in beats for n in b.who} | {int(m) for b in beats for m in B.S_TOKEN.findall(" ".join((b.text, b.obj, b.target)))}
+    shots = B.shots(beats)
+    where = [people(bs) | people([c] if c else []) for c, bs in shots]  # who each shot names
+    in_shot = set().union(*where)
     for n, s in subs.items():
         lab, src = f"<Subject {n}>", s["source"]
         r = by_label.get(src)
@@ -350,7 +414,8 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
         mk, ch = effective(s, notes)
         defs.append(f"{lab} is {define(s, mk, ch, bool(r and r.get('role') == 'reference sheet'))}.")
         if src:
-            note = "appears in [Shot 1]" if n in in_shot else "not in any shot"
+            here = [f"[Shot {i}]" for i, who in enumerate(where, 1) if n in who]
+            note = "appears in " + ", ".join(here) if here else "not in any shot"
             ret.append(f"{lab} ({note}): {mk} - " + explain(mk, lab, f"<{src}>", ch))
             found.setdefault("reference generation", True)
     for r in pics:
@@ -399,13 +464,13 @@ def ref2va(v, subs, refs, beats, frames, speed="", amount="", section_text="", n
     said += [x for _, _, x in audio]
     tasks = [t for t in TASKS if t in found] or ["reference generation"]
     edited = [f"<{r['label']}>" for r in vids if r["role"] == "editing source"]
-    shown = [f"<Subject {n}>" for n in subs if n in in_shot or not beats]
+    shown = [f"<Subject {n}>" for n in subs if n in in_shot or not any(b.kind != "cut" for b in beats)]
     place = ", ".join(x for x in (v.get("place"), v.get("time")) if x)
     summ = " ".join([f"[{' + '.join(tasks)}]"] + ([f"The target video is an edited version of {B.listing(edited)}."] if edited else [])
                     + [f"The target video shows {B.listing(shown) or 'the scene'}" + (f" {place}" if place else "") + ".",
-                       f"It runs {seconds(frames)} seconds as a single shot."] + [x for x in said if x])
+                       f"It runs {seconds(frames)} seconds " + ("as a single shot." if len(shots) == 1 else f"across {len(shots)} shots.")] + [x for x in said if x])
     names = Names(subs, True, {})
-    desc = [x for x in (style_opening(v.get("style", ""), styles), shot_text(v, beats, subs, names, speed, amount, True)) if x]
+    desc = [x for x in [style_opening(v.get("style", ""), styles)] + shot_texts(v, shots, subs, names, speed, amount, True, frames, notes) if x]
     amb, mus = sound_lines(v)
     amb = " ".join(x for x in [amb] + snd_extra if x)
     mus = " ".join(x for x in [mus] + mus_extra if x)

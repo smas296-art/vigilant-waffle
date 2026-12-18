@@ -13,6 +13,13 @@ A line is one beat. Two ways to write it:
 Joiners: then, while, as, until, and, "." (a new sentence). A line with none joins with "then"; the first beat starts the
 sentence. who: S1, S2, S3, or several (S1,S2), or camera, or sound. S1-S3 inside your words become the subjects' names.
 phase: starts / keeps / stops / finishes ("starts to open", "keeps opening"). Lines starting with # are skipped.
+
+Shots: a line starting with cut begins a new shot; shot: on the first line sets the first shot's framing and camera.
+
+          shot: full shot of S1, arc shot, slow       (framing, an official camera move, its speed and amount)
+          cut: close-up of S1, push in, slow, small    (the cut falls at an even share of the clip)
+          cut 6.5: wide shot, fade                     (a cut at 6.5 seconds; fade, cross-dissolve or wipe instead of a cut)
+          cut: ?                                       (? = the web picks the framing and the move; so does cut alone)
 """
 import re
 
@@ -35,13 +42,23 @@ MOTIONS = {
 }
 
 
-class Beat:
-    __slots__ = ("kind", "joiner", "who", "verb", "obj", "manner", "target", "phase", "text", "auto", "line")
+# how a shot after the first begins (the base guide, 4.2): a hard cut unless the cut line names another transition
+TRANSITIONS = {"cross-dissolve": "the shot cross-dissolves to", "dissolve": "the shot cross-dissolves to",
+               "fade": "the shot fades to", "wipe": "the shot wipes to"}
+CUT = "the camera cuts to"
+CUT_RE = re.compile(r"(cut|shot)\b\s*(?:at\s*)?(\d+(?:\.\d+)?)?\s*s?\s*(?::(.*))?$", re.I)
 
-    def __init__(self, kind, joiner="then", who=(), verb="", obj="", manner="", target="", phase="", text="", auto=False, line=0):
+
+class Beat:
+    """One beat. A cut (kind "cut") begins a shot: text is its framing, verb its camera move (a MOTIONS key), manner and
+    obj the move's speed and amount, target the transition, extra the words after the framing, at the cut time."""
+    __slots__ = ("kind", "joiner", "who", "verb", "obj", "manner", "target", "phase", "text", "auto", "line", "at", "extra")
+
+    def __init__(self, kind, joiner="then", who=(), verb="", obj="", manner="", target="", phase="", text="", auto=False,
+                 line=0, at=None, extra=""):
         self.kind, self.joiner, self.who = kind, joiner, tuple(who)
         self.verb, self.obj, self.manner, self.target, self.phase = verb, obj, manner, target, phase
-        self.text, self.auto, self.line = text, auto, line
+        self.text, self.auto, self.line, self.at, self.extra = text, auto, line, at, extra
 
     def __repr__(self):
         return f"Beat({self.kind}, {self.joiner}, {self.who}, {self.verb or self.text!r})"
@@ -65,6 +82,39 @@ def camera_words(s):
     return MOTIONS[move], speed, amp
 
 
+def cut_spec(spec):
+    """'close-up of S1, push in, slow, small, fade' -> the parts of a cut: framing, move, speed, amount, transition,
+    the words left over, and whether a ? asks the web to fill what is missing."""
+    out = {"framing": "", "move": "", "speed": "", "amount": "", "trans": "", "extra": [], "auto": not spec.strip()}
+    for part in (p.strip() for p in spec.split(",")):
+        low = part.lower()
+        if not part:
+            continue
+        if low == "?":
+            out["auto"] = True
+        elif low in TRANSITIONS:
+            out["trans"] = low
+        elif low in SPEEDS:
+            out["speed"] = SPEEDS[low]
+        elif low in AMPS:
+            out["amount"] = AMPS[low]
+        elif low in MOTIONS and not out["move"]:
+            out["move"] = low
+        elif not out["framing"]:
+            out["framing"] = part
+        else:
+            out["extra"].append(part)
+    return out
+
+
+def cut_line(line):
+    """A cut or shot line -> (kind word, seconds or None, its spec parts), else None."""
+    m = CUT_RE.match(line)
+    if not m or "|" in line:
+        return None
+    return m.group(1).lower(), (float(m.group(2)) if m.group(2) else None), cut_spec(m.group(3) or "")
+
+
 def parse(text, notes=None):
     """Your beats text -> [Beat]. Lines that cannot be read are noted and skipped."""
     notes = notes if notes is not None else []
@@ -72,6 +122,12 @@ def parse(text, notes=None):
     for n, raw in enumerate((text or "").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
+            continue
+        cut = cut_line(line)
+        if cut:
+            _, at, c = cut
+            out.append(Beat("cut", text=c["framing"], verb=c["move"], manner=c["speed"], obj=c["amount"], target=c["trans"],
+                            auto=c["auto"], line=n, at=at, extra=", ".join(c["extra"])))
             continue
         if "|" in line:
             parts = [p.strip() for p in line.split("|")] + [""] * 7
@@ -121,6 +177,38 @@ def parse(text, notes=None):
             out.append(Beat("act", j, ids, auto=(rest == "?"), text="" if rest == "?" else rest, line=n))
         else:
             out.append(Beat("free", j, text=line, line=n))
+    return out
+
+
+def shots(beats):
+    """The beats as shots: [(the cut that begins it or None, its beats)]. A cut before anything happens is the first
+    shot's own (as shot: is); every later cut begins a new shot."""
+    out = [(None, [])]
+    for b in beats:
+        if b.kind != "cut":
+            out[-1][1].append(b)
+        elif out[-1][0] is None and not out[-1][1] and len(out) == 1:
+            out[-1] = (b, [])
+        else:
+            out.append((b, []))
+    return out
+
+
+def shot_texts(text):
+    """The beats text as the editor shows it: one entry per shot, with its cut line read and its other lines as typed."""
+    out = [{"cut": None, "lines": []}]
+    for raw in (text or "").splitlines():
+        cut = cut_line(raw.strip())
+        if not cut:
+            out[-1]["lines"].append(raw)
+            continue
+        c = dict(cut[2], at=cut[1], extra=", ".join(cut[2]["extra"]))
+        c["speed"] = {"slowly": "slow", "quickly": "fast"}.get(c["speed"], "")
+        c["amount"] = {"by a small amount": "small", "by a large amount": "large"}.get(c["amount"], "")
+        if out[-1]["cut"] is None and not any(x.strip() and not x.strip().startswith("#") for x in out[-1]["lines"]) and len(out) == 1:
+            out[-1]["cut"] = c
+        else:
+            out.append({"cut": c, "lines": []})
     return out
 
 

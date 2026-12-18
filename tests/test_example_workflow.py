@@ -65,8 +65,30 @@ def test_example_runs():
         prompt_node = next(n for n in ours if n["type"] == "VWMPrompt")
         prompt, why, warn, length, width, height = run(w, prompt_node["id"], {})
         assert prompt.strip() and "?" not in prompt and length in (124, 243, 362, 481)
-        if kwargs(prompt_node)["mode"] == "ref2va":
-            assert prompt.startswith("subject_definitions:\n<Subject 1> is the woman in <Picture 1>, now in a yellow raincoat.")
+        if kwargs(prompt_node)["mode"] == "ref2va":  # the showcase: Subject 1 kept whole from Picture 1, in five shots
+            assert prompt.startswith("subject_definitions:\n<Subject 1> is the main subject in <Picture 1>.")
+            assert "across 5 shots." in prompt and "[Shot 5] At 00:08.100, the camera cuts to a medium shot of <Subject 1>." in prompt
+            assert "fully_preserved - <Subject 1> keeps the look defined by <Picture 1> exactly as it appears." in prompt
+            assert (length, width, height) == (243, 864, 480)
+
+
+def test_the_app_file_names_real_widgets():
+    """The .app.json is the same workflow with ComfyUI's App mode switched on: its inputs are widgets that exist (the
+    Prompt card is added by web/vwm.js), and its output is the node that saves the video."""
+    f = next(x for x in FILES if x.endswith(".app.json"))
+    w = json.load(open(f, encoding="utf-8"))
+    plain = json.load(open(f.replace(".app.json", ".json"), encoding="utf-8"))
+    assert [(n["id"], n["type"], n.get("widgets_values")) for n in w["nodes"]] == [(n["id"], n["type"], n.get("widgets_values")) for n in plain["nodes"]]
+    by = {n["id"]: n for n in w["nodes"]}
+    data = w["extra"]["linearData"]
+    assert w["extra"]["linearMode"] is True and [by[i]["type"] for i in data["outputs"]] == ["SaveVideo"]
+    js = open(os.path.join(ROOT, "web", "vwm.js"), encoding="utf-8").read()
+    for wid, label in data["inputs"]:
+        gid, nid, name = wid.split(":")
+        n = by[int(nid)]
+        assert gid == w["id"] and label
+        if n["type"] in CLASSES:
+            assert name in CLASSES[n["type"]].INPUT_TYPES()["required"] or f'"{name}"' in js, name
 
 
 def test_nothing_to_set_by_hand():

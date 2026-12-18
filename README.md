@@ -8,7 +8,8 @@ part of the prompt can be added to or replaced.
 > Unofficial. Not affiliated with MiniMax. The layouts follow MiniMax's published H3 guides; what is confirmed and what
 > is my own choice is listed in [docs/H3_FACTS.md](docs/H3_FACTS.md).
 
-Modes: **t2va** (text to video with audio) and **ref2va** (full reference). One shot per clip.
+Modes: **t2va** (text to video with audio) and **ref2va** (full reference), in one shot or several. A new H3 Prompt node
+starts as a **showcase of Subject 1**: a five-shot highlight reel of whoever Picture 1 shows, kept as the picture shows them.
 
 ## Install
 
@@ -29,38 +30,56 @@ Drag [examples/visual-word-magic_ref2va.json](examples/visual-word-magic_ref2va.
 once you pick a picture in **Load Image (Picture 1)** and have the MiniMax H3 models. The **Start here** note on the
 canvas walks through it:
 
-- **H3 Subject S1** keeps the person from Picture 1 and changes only her outfit; its card shows the line written.
-- **H3 Subject S2** is picked by the web.
-- **H3 Prompt** has place and time locked ("on a rainy city street", "at night"); everything else fills to fit them.
-- Beats run in order, including a `?` beat, a camera beat and a sound beat.
-- The prompt shows live on the H3 Prompt node itself. The prompt, length, width and height feed ComfyUI's **MiniMax H3
+- **H3 Subject S1** is kept whole from Picture 1 (`fully_preserved`): every look part reads *kept*, so the clip shows
+  the details the picture shows.
+- **H3 Prompt** writes the showcase: five shots of S1 (a turn in full view, a close-up, the finest details, a low angle,
+  a walk toward the camera) in a scene the web picks around them. 🎲 New take picks another scene.
+- The prompt shows live on the H3 Prompt node's card. The prompt, length, width and height feed ComfyUI's **MiniMax H3
   Reference to Video** node, wired to sampling, decode and **Save Video** like the H3 template. Nothing to set by hand.
 - A **LoRA loader** sits in the model path, bypassed (purple). Pick your file, select it and press Ctrl+B.
 
-## The panel on the H3 Prompt node
+[examples/visual-word-magic_ref2va.app.json](examples/visual-word-magic_ref2va.app.json) is the same workflow saved as a
+**ComfyUI app**: App mode hides the graph and shows Picture 1, the Prompt card, seconds, aspect ratio and megapixels,
+with the saved video as the result. App mode is marked experimental in ComfyUI 0.47.
 
-The 13 fields are folded into one panel, with the prompt under them. It updates as you edit, before you run, and it is
-exactly what a run gives, with your Subject and Reference nodes included.
+## The H3 Prompt node: a card, and the app behind it
 
-- **Rows**: one per field. An italic value is what the web filled; a bold one is locked. Hover over an italic value to
-  see why it was picked.
-- **Click a value** to open the picker: search as you type, best fits first (●●● fits), clashes greyed at the end with
-  the reason. Press Enter on a typed phrase that is not in the list to lock the field to your own words.
-- **Click the icon** to cycle: ✦ auto → 🔒 locked (to what it shows) → ⦸ off.
-- **🎲 New take**: the next seed. Every auto field picks again; locked ones stay.
-- **🔒 Keep this take**: lock everything you see. **✦ Free all**: everything back to auto.
-- **More**: camera speed and amount, `+section:` lines, weights and ban.
-- **Prompt / Why / ⚠** tabs, and **Copy**. The size and length are shown top right (`864×480 · 243 f`).
+The node keeps five ordinary widgets: `mode`, `seconds`, `aspect_ratio`, `megapixels` and `seed`. Under them is a card:
 
-The seed stays put after a run, so the preview is always the take that runs. The panel needs ComfyUI's frontend; in the
-API, or with the panel turned off, every field is still an ordinary input.
+- the size, the length and the shots (`864×480 · 10.1 s · 243 f · 5 shots`), who is in it and where;
+- the prompt as it will run, updated as you edit, before you run, with your Subject and Reference nodes included;
+- **✎ Edit prompt**, **🎲 New take** (the next seed), **Copy**, and the warning count (click it to read them).
+
+**✎ Edit prompt** opens the app over ComfyUI, full-window. The editor is on the left and the result on the right
+(Prompt / Why / ⚠, Copy), live. Esc or **Done** goes back to the graph. Everything it shows is a value of the node, so
+a saved workflow, the API and a run see the same thing.
+
+- **Top bar**: text → video or reference → video, 🎲 New take, the seed, 🔒 Keep take (lock everything you see),
+  ✦ Free all, and the fill dial.
+- **Clip**: seconds (1 to 15), the ratio, megapixels (0.1 to 1.0), each with what it comes to (`10 s → 243 frames`,
+  `0.4 MP → 864×480`).
+- **Cast**: a card per H3 Subject node of the chain, the same card as on the node (below). **+ Add S2** and
+  **+ Add a reference** add the nodes and wire them; **✕ remove** deletes one. With no Subject node, reference → video
+  takes S1 to be whoever Picture 1 shows.
+- **Scene**: the 13 fields as chips. The dashed chip is what the web picked; the best fits follow (●●●). Click a chip
+  to lock it, click a locked chip to free it. **search · your own words** opens the full list, with clashes greyed and
+  the reason; press Enter on your own words to lock the field to them. The icon cycles ✦ auto → 🔒 locked → ⦸ off. Under
+  each row is why the web picked it, or why it is not written ("Shot 1 sets its own framing").
+- **Shots and beats**: a card per shot with its framing, camera move, pace, amount, how it begins (cut, fade...) and
+  when; under it, what happens in the shot, one beat a line. **+ Add a shot**, ↑ ↓ ⧉ 🗑, **★ Showcase reel** (the
+  default reel again) and **Edit as text** (the beats as the node keeps them).
+- **More**: the first shot's camera pace and amount, `+section:` lines, weights and ban.
+
+The seed stays put after a run, so the preview is always the take that runs. The card and the app need ComfyUI's
+frontend; in the API every field is still an ordinary input.
 
 ## The card on the H3 Subject node
 
-The Subject node's 17 inputs fold into a card the same way:
+The Subject node's 17 inputs fold into a card (the app's Cast shows the same card):
 
 - **S1** (its number in the chain, as beats call it), **who** (click: the web's list, or type your own words and press
-  Enter; `who? the web picks` leaves it to the H3 Prompt node), a short name, and where they stand.
+  Enter; `who? the web picks` leaves it to the H3 Prompt node, and someone kept from a picture is whoever it shows), a
+  short name, and where they stand.
 - **Reference**: the picture or video that shows them, and how firmly it is kept. `in it` (where they are in the
   reference) shows once a source is set; `on change` shows only when it matters: `fully_preserved` with a change.
 - **Look**: eight parts. With a reference leading, an empty part reads *kept* and a part you write is a change (framed
@@ -79,15 +98,15 @@ The Subject node's 17 inputs fold into a card the same way:
 
 | Input | What it does |
 |---|---|
-| `mode` | `t2va` or `ref2va` |
-| `length` | frames; snapped to H3's 17k+5 (243 ≈ 10.1 s) and given back on the `length` output |
-| `shape`, `megapixels` | the size, as ComfyUI's Resolution Selector gives it with Multiple 32: 0.4 is a quick draft (864×480 at 16:9), 0.98 the native 1344×768. Out on `width` and `height` |
+| `mode` | `ref2va` (the default) or `t2va` |
+| `seconds` | 1 to 15, in halves. H3 lengths are 17k+5 frames at 24 fps, so 5 s is 124 frames, 10 s is 243 (10.1 s), 15 s is 362; the frames are on the `length` output |
+| `aspect_ratio`, `megapixels` | the size, with the ratios and the maths of ComfyUI's Resolution Selector (Multiple 32). Megapixels run 0.1 to 1.0 in tenths: 0.4 is a quick draft (864×480 at 16:9), 1.0 is the native 1344×768. Out on `width` and `height` |
 | `seed` | picks the `(auto)` fields; the same seed and picks give the same prompt. Stays fixed after a run |
 | `fill` | `full`: fill every `(auto)` field · `light`: only fields something you picked links to · `none`: only what you set |
 | a list per field | place, time, weather, light, mood, style, framing, lens, camera move, subject, action, ambience, music. `(auto)` lets the web fill it, `(off)` writes nothing, an option locks it |
 | `<field>_text` | your own words: lock the field to them. They still join the web: "a flooded tunnel" counts as wet, dark, inside |
-| `move_speed`, `move_amount` | slow / fast, small / large for the camera move |
-| `beats` | what happens, in order (below) |
+| `move_speed`, `move_amount` | slow / fast, small / large for the first shot's camera move |
+| `beats` | what happens, in order, and the shots (below). A new node has the showcase reel here |
 | `sections` | `+soundscape: A door creaks.` adds to a section; `=music: A lone cello.` replaces it. Names: description, soundscape, music, and in ref2va definitions, summary, retention |
 | `weights` | `neon=3, fog=0.5`: options containing the word are picked more or less often; `=0` never |
 | `ban` | `rain, crowd`: options containing these are never picked |
@@ -149,6 +168,40 @@ then | S1,S2 | sit | at the table | slowly | | starts
   stops or finishes ("starts to open", "keeps running"). A target without a preposition gets "toward".
 - Empty: S1 does the action field.
 
+### Shots
+
+A line starting with `cut` begins a new shot. `shot:` on the first line sets the first shot's own framing and camera.
+
+```
+shot: full shot of S1, arc shot, slow
+S1 turns slowly toward the camera
+cut: close-up of S1, push in, slow, small
+S1 looks into the lens
+cut 6.5: wide shot, fade
+cut: ?
+```
+
+- After the colon, with commas between: a **framing** ("close-up of S1", or your own words), an official **camera
+  move** with its pace (`slow`, `fast`) and amount (`small`, `large`), and `fade`, `cross-dissolve` or `wipe` instead of
+  a plain cut. Any other words are written after the framing ("cut: wide shot, on the roof").
+- `cut 6.5:` puts the cut at 6.5 seconds. Without a time the cuts share the clip evenly. Times that do not rise, or
+  that pass the end, are noted and spread evenly; so is a shot under a second.
+- `?` lets the web pick what is missing: `cut: ?` (or `cut` alone) picks a framing and a move that fit the scene, never
+  the same as the shot before; `cut: close-up of S1, ?` picks only the move.
+- It is written as the guides write cuts: `[Shot 2] At 00:02.000, the camera cuts to a close-up of <Subject 1>.`, each
+  shot on its own line in reference → video, and the summary says "across 5 shots". A subject's retention line lists
+  the shots they are in.
+- The first shot's framing and camera move replace the Scene's framing and camera-move fields, which then are not
+  written (the app says so on their rows).
+
+### The showcase reel (the default)
+
+A new H3 Prompt node is set to reference → video, 10 seconds, with these beats: five shots of S1, each a different view.
+With no Subject node chained, S1 is "the main subject in <Picture 1>", `fully_preserved`, so the words say where to
+look and the picture says what is there. Lock the **subject** field to name them ("robot"), or chain a Subject node to
+place them or change a part of their look. In text → video the same reel is of whoever the Scene picks.
+
+
 ## How the web works
 
 Each option in [web/graph.json](web/graph.json) has `tags` (what it is), `likes` (traits that make it fit better) and
@@ -164,12 +217,12 @@ pip install pytest
 python -m pytest
 ```
 
-They run without ComfyUI. `tests/browser/test_panel_real.py` runs the panel inside the real ComfyUI frontend, served by a
+They run without ComfyUI. `tests/browser/test_panel_real.py` runs the card and the app inside the real ComfyUI frontend, served by a
 stand-in for ComfyUI's server with no models (`pip install playwright aiohttp comfyui-frontend-package==1.59.15`;
 skipped without them). `tests/test_write.py` pins the same text as the earlier builder (`legacy-v1`) for the same scene;
 `tests/test_js_parity.py` checks the browser's ranking against Python (needs Node.js).
 
 ## What is next
 
-Not in this version, to be worked out first: the image modes (`i2va`, `fl2va`, `l2va`), several shots, and spoken
-lines. The earlier builder has all three, at `legacy-v1`.
+Not in this version, to be worked out first: the image modes (`i2va`, `fl2va`, `l2va`) and spoken lines. The earlier
+builder has both, at `legacy-v1`.

@@ -91,7 +91,7 @@ def test_weights_and_ban_controls():
 
 def test_megapixel_dial_matches_comfyui_resolution_selector():
     from vwm.size import mp_size
-    assert mp_size("16:9", 0.98) == (1344, 768) and mp_size("16:9", 0.4) == (864, 480)
+    assert mp_size("16:9", 0.9) == (1280, 736) and mp_size("16:9", 0.4) == (864, 480)
     assert mp_size("1:1", 0.4) == (640, 640) and mp_size("9:16", 0.4) == (480, 864)
     assert all(x % 32 == 0 for s in ("4:3", "21:9", "2:3") for x in mp_size(s, 0.73))
 
