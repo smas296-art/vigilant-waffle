@@ -1,9 +1,0 @@
-{
-  "format": 2,
-  "category": "cast.age",
-  "options": [
-    {"id": "young-adult", "text": "young adult", "tags": ["young"]},
-    {"id": "in-their-forties", "text": "forty-something", "tags": ["middle"], "aliases": ["in their forties"]},
-    {"id": "in-their-fifties", "text": "fifty-something", "tags": ["middle"], "aliases": ["in their fifties"]}
-  ]
-}

@@ -15,20 +15,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install jsonschema
-      - name: Option packs (schema, ids, aliases, generated files)
-        run: python tools/check_packs.py
-      - name: Options file (schema, templates, looks)
-        run: python tools/check_config.py
-      - name: Generated files match their sources (editor pages, example workflow and app)
-        run: |
-          python tools/build_pages.py
-          python tools/make_example_workflow.py
-          git diff --exit-code -- docs/index.html js/builder.html examples/ref2va_builder.json examples/ref2va_builder.app.json
-      - name: Example workflow and example app are sound
-        run: python tools/check_workflow.py examples/ref2va_builder.json examples/ref2va_builder.app.json
-      - name: Python tests
-        run: sh tests/run_py.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install pytest
+      - run: python -m pytest -q
   browser:
     runs-on: ubuntu-latest
     steps:
@@ -36,20 +27,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install playwright && python -m playwright install --with-deps chromium
-      - run: python tests/browser/test_embed.py
-      - run: python tests/browser/test_extension.py
-      - name: Inside the real ComfyUI frontend (an app, the classic node, Nodes 2.0)
-        run: |
-          pip install aiohttp comfyui-frontend-package==1.59.15
-          python tests/browser/test_app_mode.py
-      - run: python tests/browser/test_parity_ui.py
-      - run: python tests/browser/test_packs_ui.py
-      - name: Random parity (200 seeded cases)
-        run: python tests/browser/test_parity_fuzz.py
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: parity-mismatches
-          path: tests/browser/fuzz_failures/
-          if-no-files-found: ignore
+      - run: pip install pytest playwright && python -m playwright install --with-deps chromium
+      - run: python -m pytest -q tests/test_picks_browser.py

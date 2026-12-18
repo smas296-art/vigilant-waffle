@@ -1,5 +1,4 @@
 __pycache__/
 *.pyc
 .DS_Store
-tests/browser/fuzz_failures/
-h3_eval/
+.pytest_cache/

@@ -1,10 +1,41 @@
 # Changelog
 
-Every release of the H3 Prompt Builder, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
-and the version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html), with the rules in
-[docs/RELEASING.md](docs/RELEASING.md): what counts as a breaking change here is mostly about saved workflows and the text they queue.
+Every release, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
+numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-18
+
+Rebuilt from the ground up as **visual-word-magic**: a few linked picks instead of about 100 dropdowns and a large
+editor. The earlier builder (0.9.0 and the unreleased work after it, below) is kept whole at the `legacy-v1` tag.
+
+### Changed (breaking)
+- New nodes: **H3 Prompt**, **H3 Subject** and **H3 Reference** (category `prompt/visual-word-magic`). The old nodes
+  (`H3PromptBuilder`, `H3PromptBuilderUI`) are gone, so a workflow saved with them shows them as missing; to keep using
+  them, check out `legacy-v1` (see the README).
+- Modes: `t2va` and `ref2va` only. `i2va`, `fl2va` and `l2va` are left for later, after research.
+- One shot per clip; spoken lines (`<d>` tags) are not in this version.
+
+### Added
+- **The option web** (`web/graph.json`, `vwm/graph.py`): every option has traits. A pick adds its traits to the scene;
+  the other lists rank by fit, hide what clashes, and `(auto)` fields fill in order, seeded. The `why` output says what
+  each pick came from and what was hidden.
+- **Manual controls on every field**: a list with `(auto)`, `(off)` and the options, and a text box that locks the field
+  to your own words (they join the web through a small keyword lexicon). A fill dial (full / light / none), per-word
+  weights, a ban list, and `+section:` / `=section:` lines to add to or replace any part of the prompt.
+- **Beats**: an ordered list, one per line, with joiners (then, while, as, until, and, .), camera and sound beats,
+  `?` for a beat the web fills, and an exact form `joiner | who | verb | object | manner | target | phase`.
+- **Subjects kept from a reference**: each look part (build, outfit, hair, face, marks, colours, props, voice) is kept
+  unless you write a change in it; what a change does to `fully_preserved` is your choice (lower to
+  `partially_preserved`, drop the change, or keep both). The checker flags your words that restate a kept part.
+- In ComfyUI, the lists re-rank live as you pick (`web/picks.js`, `web/rank.js`).
+
+### Kept from the earlier builder
+- The H3 layouts, the reference numbering of ComfyUI's reference node, the definition, retention, summary and audio
+  lines, the official camera moves, the 17k+5 frame rule and the checker's rules, with tests that pin the same text as
+  `legacy-v1` for the same scene. See `docs/H3_FACTS.md`.
+
+## Legacy, after 0.9.0 (never released; kept at the legacy-v1 tag)
+
 
 ### Added
 - **Beats in a shot** (step 3 of the plan in issue 13). A shot can be written from an ordered list of up to 8 beats: an

@@ -1,0 +1,146 @@
+{
+ "version": 1,
+ "order": ["place", "time", "weather", "light", "mood", "style", "framing", "lens", "move", "subject", "action", "ambience", "music"],
+ "labels": {"place": "place", "time": "time", "weather": "weather", "light": "light", "mood": "mood / atmosphere", "style": "style", "framing": "framing", "lens": "lens", "move": "camera move", "subject": "subject", "action": "action", "ambience": "ambience", "music": "music score"},
+ "lists": {
+  "place": [
+   {"t": "in a cozy cafe", "tags": "interior warm urban quiet", "likes": "rain night dusk calm intimate"},
+   {"t": "on a rainy city street", "tags": "urban exterior wet grey", "likes": "night neon tense", "clash": "dry hot"},
+   {"t": "in a neon-lit back alley", "tags": "urban exterior night neon", "likes": "wet tense", "clash": "day bright"},
+   {"t": "on a crowded subway platform", "tags": "urban interior busy", "likes": "kinetic tense"},
+   {"t": "on a quiet rooftop", "tags": "urban exterior open", "likes": "dusk night calm"},
+   {"t": "in a misty pine forest", "tags": "nature exterior fog soft cold", "likes": "dawn calm quiet", "clash": "urban hot"},
+   {"t": "in a sunlit meadow", "tags": "nature exterior open bright warm", "likes": "day joyful calm", "clash": "night dark"},
+   {"t": "on a quiet beach", "tags": "nature exterior open water", "likes": "dusk dawn calm", "clash": "urban"},
+   {"t": "on a snowy mountain ridge", "tags": "nature exterior cold white open", "likes": "dawn wild", "clash": "hot dry"},
+   {"t": "in an empty desert", "tags": "dry hot open exterior", "likes": "day dusk still", "clash": "wet cold"},
+   {"t": "in a cluttered workshop", "tags": "interior warm", "likes": "still calm"},
+   {"t": "in a dim kitchen at home", "tags": "interior warm home", "likes": "intimate calm"},
+   {"t": "in a hushed library", "tags": "interior quiet", "likes": "still calm"},
+   {"t": "in a crowded night market", "tags": "urban exterior busy night", "likes": "joyful kinetic", "clash": "day"},
+   {"t": "in a dark forest clearing", "tags": "nature exterior dark", "likes": "night tense", "clash": "bright"},
+   {"t": "on a moving train", "tags": "urban interior", "likes": "dusk calm"},
+   {"t": "in a vast empty warehouse", "tags": "interior urban dark", "likes": "tense still"},
+   {"t": "by a still lake", "tags": "nature exterior water calm", "likes": "dawn dusk fog quiet"}
+  ],
+  "time": [
+   {"t": "at dawn", "tags": "dawn soft", "likes": "calm nature fog", "clash": "night"},
+   {"t": "in the morning", "tags": "day soft", "likes": "calm", "clash": "night dark"},
+   {"t": "at midday", "tags": "day bright", "likes": "open", "clash": "night dark neon"},
+   {"t": "in the late afternoon", "tags": "day warm", "likes": "calm"},
+   {"t": "at dusk", "tags": "dusk warm", "likes": "open water urban"},
+   {"t": "at night", "tags": "night dark", "likes": "urban neon tense", "clash": "day bright"},
+   {"t": "just before sunrise", "tags": "dawn dark soft", "likes": "quiet", "clash": "bright"}
+  ],
+  "weather": [
+   {"t": "under clear skies", "tags": "bright dry", "likes": "day open", "clash": "wet fog interior"},
+   {"t": "in light rain", "tags": "wet grey", "likes": "urban night calm", "clash": "dry hot interior"},
+   {"t": "in heavy rain", "tags": "wet grey wild", "likes": "tense night", "clash": "dry hot interior"},
+   {"t": "in thick fog", "tags": "fog grey soft", "likes": "nature dawn quiet tense", "clash": "hot bright interior"},
+   {"t": "in falling snow", "tags": "cold white wet", "likes": "quiet night", "clash": "hot dry interior"},
+   {"t": "in strong wind", "tags": "wild", "likes": "open nature tense", "clash": "interior"},
+   {"t": "under heavy clouds", "tags": "grey", "likes": "tense open", "clash": "bright interior"}
+  ],
+  "light": [
+   {"t": "with warm golden-hour light", "tags": "warm soft", "likes": "dusk open", "clash": "night interior"},
+   {"t": "under soft overcast light", "tags": "soft grey", "likes": "grey fog wet", "clash": "night bright"},
+   {"t": "lit by neon signs", "tags": "neon night urban", "likes": "wet night urban", "clash": "day nature"},
+   {"t": "in dim candlelight", "tags": "warm dark intimate", "likes": "interior night quiet", "clash": "day exterior bright"},
+   {"t": "with hard backlight", "tags": "bright tense", "likes": "dusk day"},
+   {"t": "with cold moonlight", "tags": "cold night dark", "likes": "night nature water", "clash": "day interior"},
+   {"t": "under harsh fluorescent light", "tags": "interior bright cold", "likes": "interior tense", "clash": "exterior nature"},
+   {"t": "with soft window light", "tags": "soft warm", "likes": "interior day calm", "clash": "night exterior"},
+   {"t": "with flickering streetlights", "tags": "night urban tense", "likes": "night wet", "clash": "day nature interior"},
+   {"t": "with shafts of light through the haze", "tags": "soft dreamy", "likes": "fog dawn interior"}
+  ],
+  "mood": [
+   {"t": "with a tense, quiet mood", "tags": "tense quiet", "likes": "night dark", "clash": "joyful"},
+   {"t": "with a hazy, dreamlike feel", "tags": "dreamy soft", "likes": "fog dawn dusk", "clash": "kinetic tense"},
+   {"t": "with a warm, intimate feel", "tags": "warm intimate", "likes": "interior calm", "clash": "tense wild"},
+   {"t": "with a lonely, melancholy air", "tags": "sad quiet", "likes": "grey wet night", "clash": "joyful busy"},
+   {"t": "with a playful, joyful energy", "tags": "joyful kinetic", "likes": "day bright busy", "clash": "sad tense dark"},
+   {"t": "with drifting steam", "tags": "warm", "likes": "interior cold wet"},
+   {"t": "with floating dust motes", "tags": "soft still", "likes": "interior bright", "clash": "wet exterior"},
+   {"t": "with falling leaves", "tags": "nature soft", "likes": "nature wind", "clash": "interior urban"},
+   {"t": "with sparks in the air", "tags": "kinetic tense", "likes": "interior night", "clash": "wet"}
+  ],
+  "style": [
+   {"t": "cinematic live-action", "tags": "real filmic", "clash": "drawn"},
+   {"t": "35mm film look", "tags": "real filmic warm", "likes": "dusk night", "clash": "drawn"},
+   {"t": "documentary handheld look", "tags": "real handheld", "likes": "busy urban kinetic", "clash": "drawn dreamy"},
+   {"t": "film noir look", "tags": "filmic dark tense", "likes": "night urban wet", "clash": "bright joyful drawn"},
+   {"t": "3D animated", "tags": "drawn", "likes": "joyful bright", "clash": "real"},
+   {"t": "anime", "tags": "drawn", "likes": "dreamy kinetic", "clash": "real"},
+   {"t": "stop-motion", "tags": "drawn handmade", "likes": "interior warm", "clash": "real"}
+  ],
+  "framing": [
+   {"t": "wide establishing shot", "tags": "open", "likes": "exterior open nature"},
+   {"t": "medium shot", "likes": "interior"},
+   {"t": "close-up", "tags": "intimate", "likes": "intimate sad quiet", "clash": "open"},
+   {"t": "extreme close-up", "tags": "intimate tense", "likes": "tense", "clash": "open busy"},
+   {"t": "over-the-shoulder shot", "likes": "intimate"},
+   {"t": "low-angle shot", "tags": "tense", "likes": "tense urban"},
+   {"t": "high-angle shot", "likes": "open busy"},
+   {"t": "aerial shot", "tags": "open", "likes": "open nature exterior", "clash": "interior"}
+  ],
+  "lens": [
+   {"t": "on a wide lens", "tags": "open", "likes": "open exterior", "clash": "intimate"},
+   {"t": "on a long telephoto lens", "likes": "intimate open", "clash": "interior"},
+   {"t": "with a shallow depth of field", "tags": "soft intimate", "likes": "intimate dreamy"},
+   {"t": "with deep focus", "likes": "open busy"}
+  ],
+  "move": [
+   {"t": "static shot", "tags": "still", "likes": "still calm quiet", "clash": "kinetic"},
+   {"t": "push in", "tags": "intimate", "likes": "tense intimate"},
+   {"t": "pull out", "tags": "open", "likes": "open sad"},
+   {"t": "pan left", "likes": "open"},
+   {"t": "pan right", "likes": "open"},
+   {"t": "tracking shot", "tags": "kinetic", "likes": "kinetic busy"},
+   {"t": "arc shot", "likes": "intimate dreamy"},
+   {"t": "tilt up", "likes": "open"},
+   {"t": "pedestal down"},
+   {"t": "shake slightly", "tags": "handheld tense", "likes": "handheld tense kinetic", "clash": "still dreamy"}
+  ],
+  "subject": [
+   {"t": "woman", "tags": "person"},
+   {"t": "man", "tags": "person"},
+   {"t": "child", "tags": "person", "likes": "joyful"},
+   {"t": "elderly fisherman", "tags": "person", "likes": "water nature", "clash": "urban"},
+   {"t": "dancer", "tags": "person kinetic", "likes": "kinetic joyful"},
+   {"t": "courier", "tags": "person urban", "likes": "urban kinetic", "clash": "nature"},
+   {"t": "street musician", "tags": "person urban", "likes": "urban busy", "clash": "nature"},
+   {"t": "red fox", "tags": "animal nature", "likes": "nature fog", "clash": "interior urban"},
+   {"t": "stray cat", "tags": "animal urban", "likes": "urban night"},
+   {"t": "horse", "tags": "animal nature", "likes": "open nature", "clash": "interior urban"}
+  ],
+  "action": [
+   {"t": "walks slowly forward", "tags": "calm", "likes": "calm quiet", "clash": "tense"},
+   {"t": "runs through the frame", "tags": "kinetic", "likes": "kinetic tense", "clash": "still"},
+   {"t": "stands motionless", "tags": "still", "likes": "still tense"},
+   {"t": "sits and watches", "tags": "still calm", "likes": "interior calm", "clash": "kinetic"},
+   {"t": "looks over their shoulder", "tags": "tense", "likes": "tense night"},
+   {"t": "turns toward the camera", "tags": "intimate", "likes": "intimate"},
+   {"t": "dances freely", "tags": "kinetic joyful", "likes": "joyful", "clash": "sad tense"},
+   {"t": "waits patiently", "tags": "still calm", "likes": "quiet"},
+   {"t": "reads quietly", "tags": "still quiet", "likes": "interior quiet", "clash": "kinetic exterior"}
+  ],
+  "ambience": [
+   {"t": "steady rain", "tags": "wet", "likes": "wet", "clash": "dry"},
+   {"t": "light wind through trees", "tags": "nature", "likes": "nature exterior", "clash": "interior urban"},
+   {"t": "distant city traffic", "tags": "urban", "likes": "urban exterior", "clash": "nature"},
+   {"t": "quiet room tone", "tags": "interior quiet", "likes": "interior quiet", "clash": "exterior"},
+   {"t": "crowd murmur", "tags": "busy", "likes": "busy urban"},
+   {"t": "crashing waves", "tags": "water", "likes": "water open", "clash": "interior"},
+   {"t": "crackling fire", "tags": "warm interior", "likes": "home warm intimate", "clash": "exterior wet"},
+   {"t": "footsteps on wet pavement", "tags": "wet urban", "likes": "wet urban night", "clash": "dry"}
+  ],
+  "music": [
+   {"t": "solo piano", "tags": "quiet", "likes": "quiet sad calm intimate"},
+   {"t": "soft strings", "tags": "soft", "likes": "dreamy sad warm"},
+   {"t": "acoustic guitar", "tags": "warm", "likes": "warm calm day"},
+   {"t": "low synth pads", "tags": "dark", "likes": "night neon tense"},
+   {"t": "sparse percussion", "tags": "tense", "likes": "tense kinetic"},
+   {"t": "upbeat jazz trio", "tags": "joyful", "likes": "joyful urban night", "clash": "sad"}
+  ]
+ }
+}
