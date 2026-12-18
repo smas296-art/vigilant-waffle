@@ -29,7 +29,7 @@ Drag [examples/visual-word-magic_ref2va.json](examples/visual-word-magic_ref2va.
 once you pick a picture in **Load Image (Picture 1)** and have the MiniMax H3 models. The **Start here** note on the
 canvas walks through it:
 
-- **H3 Subject S1** keeps the person from Picture 1 and changes only her outfit.
+- **H3 Subject S1** keeps the person from Picture 1 and changes only her outfit; its card shows the line written.
 - **H3 Subject S2** is picked by the web.
 - **H3 Prompt** has place and time locked ("on a rainy city street", "at night"); everything else fills to fit them.
 - Beats run in order, including a `?` beat, a camera beat and a sound beat.
@@ -54,6 +54,19 @@ exactly what a run gives, with your Subject and Reference nodes included.
 
 The seed stays put after a run, so the preview is always the take that runs. The panel needs ComfyUI's frontend; in the
 API, or with the panel turned off, every field is still an ordinary input.
+
+## The card on the H3 Subject node
+
+The Subject node's 17 inputs fold into a card the same way:
+
+- **S1** (its number in the chain, as beats call it), **who** (click: the web's list, or type your own words and press
+  Enter; `who? the web picks` leaves it to the H3 Prompt node), a short name, and where they stand.
+- **Reference**: the picture or video that shows them, and how firmly it is kept. `in it` (where they are in the
+  reference) shows once a source is set; `on change` shows only when it matters: `fully_preserved` with a change.
+- **Look**: eight parts. With a reference leading, an empty part reads *kept* and a part you write is a change (framed
+  in amber); ✕ keeps it again. Without one, the parts describe them in words.
+- **Written as**: the line the prompt will write for them (ref2va and t2va), the retention line and its marker, and any
+  note, live as you type.
 
 ## The three nodes
 

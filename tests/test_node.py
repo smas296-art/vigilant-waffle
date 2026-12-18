@@ -112,3 +112,18 @@ def test_preview_is_the_run():
 def test_preview_survives_bad_values():
     pv = N.preview({"prompt": {"mode": "t2va", "megapixels": "lots", "seed": 1}, "subjects": [{"noun": 5, "position": "upside"}]})
     assert pv["prompt"].startswith("integrated_multimodal_description")
+
+
+def test_subject_card_line():
+    """POST /vwm/subject: what the Subject card shows is what ref2va writes for that subject."""
+    kept = N.subject_preview({"subject": {"noun_text": "woman", "source": "Picture 1", "outfit": "a yellow raincoat"}, "n": 2})
+    assert kept["leads"] and kept["changes"] == ["outfit"] and kept["marker"] == "partially_preserved"
+    assert kept["ref2va"] == "<Subject 2> is the woman in <Picture 1>, now in a yellow raincoat."
+    assert kept["retention"].startswith("<Subject 2>: partially_preserved - ")
+    dropped = N.subject_preview({"subject": {"noun_text": "woman", "source": "Picture 1", "outfit": "a yellow raincoat",
+                                             "on_change": "drop changes (full)"}})
+    assert dropped["marker"] == "fully_preserved" and "raincoat" not in dropped["ref2va"]
+    free = N.subject_preview({"subject": {"body": "tall"}})  # no noun: the web picks it on the Prompt node
+    assert not free["leads"] and free["marker"] == "" and free["t2va"] == "A tall person."
+    assert any("web picks" in x for x in free["notes"])
+    assert N.subject_preview({"subject": {"source": "lots", "retention": 3}})["leads"] is False  # bad values fall back

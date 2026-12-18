@@ -24,7 +24,7 @@
     "Node name for S&R": "Note"
    },
    "widgets_values": [
-    "visual-word-magic: an H3 ref2va example\n\n1. Load Image (Picture 1): pick a picture of the person to keep.\n2. H3 Subject S1 takes their look from Picture 1, fully_preserved. Only her outfit changes (\"a yellow raincoat\"): every look field left empty is kept. on_change decides what a change does to fully_preserved.\n3. H3 Subject S2 has no source: the web picks who it is.\n4. H3 Prompt shows the prompt live, on the node, as you edit. Its rows:\n   - click a value: search, best fits first, clashes greyed; type your own words and press Enter\n   - click the icon: auto (✦) → locked (🔒) → off (⦸)\n   - 🎲 New take: the next seed; 🔒 Keep this take: lock what you see; ✦ Free all\n   - Why and the ⚠ tab say where each pick came from and what the checker found\n5. megapixels sets the size (0.4 = quick draft 864x480, 0.98 = native 1344x768). Width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n7. Beats are the order of events, one per line (then / while / as / until / .), with camera: and sound: lines, and ? for a beat the web fills.\n\nFor t2va: set mode to t2va and send the prompt to your H3 text-to-video template; the references are left out."
+    "visual-word-magic: an H3 ref2va example\n\n1. Load Image (Picture 1): pick a picture of the person to keep.\n2. H3 Subject S1 takes their look from Picture 1, fully_preserved. Only her outfit changes (\"a yellow raincoat\"): every look part left empty reads \"kept\". on change decides what a change does to fully_preserved; ✕ keeps a part again. \"written as\" shows the line the prompt gets.\n3. H3 Subject S2 has no source: the web picks who it is, and its look is in words.\n4. H3 Prompt shows the prompt live, on the node, as you edit. Its rows:\n   - click a value: search, best fits first, clashes greyed; type your own words and press Enter\n   - click the icon: auto (✦) → locked (🔒) → off (⦸)\n   - 🎲 New take: the next seed; 🔒 Keep this take: lock what you see; ✦ Free all\n   - Why and the ⚠ tab say where each pick came from and what the checker found\n5. megapixels sets the size (0.4 = quick draft 864x480, 0.98 = native 1344x768). Width and height go straight to the H3 node.\n6. LoRA: the LoRA loader starts bypassed (purple). Pick your file, then select it and press Ctrl+B.\n7. Beats are the order of events, one per line (then / while / as / until / .), with camera: and sound: lines, and ? for a beat the web fills.\n\nFor t2va: set mode to t2va and send the prompt to your H3 text-to-video template; the references are left out."
    ],
    "title": "Start here",
    "color": "#432",
@@ -76,7 +76,7 @@
     0
    ],
    "size": [
-    320,
+    360,
     130
    ],
    "flags": {},
@@ -120,8 +120,8 @@
     170
    ],
    "size": [
-    320,
-    470
+    360,
+    680
    ],
    "flags": {},
    "order": 3,
@@ -173,11 +173,11 @@
    "type": "VWMSubject",
    "pos": [
     480,
-    680
+    890
    ],
    "size": [
-    320,
-    470
+    360,
+    680
    ],
    "flags": {},
    "order": 4,
@@ -228,7 +228,7 @@
    "id": 6,
    "type": "VWMPrompt",
    "pos": [
-    840,
+    880,
     0
    ],
    "size": [
@@ -344,7 +344,7 @@
    "id": 7,
    "type": "LoraLoaderModelOnly",
    "pos": [
-    1340,
+    1380,
     720
    ],
    "size": [
@@ -384,7 +384,7 @@
    "id": 10,
    "type": "UNETLoader",
    "pos": [
-    1340,
+    1380,
     560
    ],
    "size": [
@@ -425,7 +425,7 @@
    "id": 11,
    "type": "CLIPLoader",
    "pos": [
-    1340,
+    1380,
     0
    ],
    "size": [
@@ -467,7 +467,7 @@
    "id": 12,
    "type": "VAELoader",
    "pos": [
-    1340,
+    1380,
     180
    ],
    "size": [
@@ -508,7 +508,7 @@
    "id": 13,
    "type": "VAELoader",
    "pos": [
-    1340,
+    1380,
     330
    ],
    "size": [
@@ -549,7 +549,7 @@
    "id": 14,
    "type": "MiniMaxH3ReferenceToVideo",
    "pos": [
-    1980,
+    2020,
     0
    ],
    "size": [
@@ -665,7 +665,7 @@
    "id": 15,
    "type": "RandomNoise",
    "pos": [
-    2360,
+    2400,
     0
    ],
    "size": [
@@ -699,7 +699,7 @@
    "id": 16,
    "type": "BasicGuider",
    "pos": [
-    2360,
+    2400,
     150
    ],
    "size": [
@@ -741,7 +741,7 @@
    "id": 17,
    "type": "KSamplerSelect",
    "pos": [
-    2360,
+    2400,
     260
    ],
    "size": [
@@ -774,7 +774,7 @@
    "id": 18,
    "type": "BasicScheduler",
    "pos": [
-    2360,
+    2400,
     380
    ],
    "size": [
@@ -815,7 +815,7 @@
    "id": 19,
    "type": "SamplerCustomAdvanced",
    "pos": [
-    2720,
+    2760,
     0
    ],
    "size": [
@@ -878,7 +878,7 @@
    "id": 20,
    "type": "VAEDecode",
    "pos": [
-    3060,
+    3100,
     0
    ],
    "size": [
@@ -920,7 +920,7 @@
    "id": 21,
    "type": "VAEDecodeAudio",
    "pos": [
-    3060,
+    3100,
     100
    ],
    "size": [
@@ -962,7 +962,7 @@
    "id": 22,
    "type": "CreateVideo",
    "pos": [
-    3060,
+    3100,
     200
    ],
    "size": [
@@ -1010,7 +1010,7 @@
    "id": 23,
    "type": "SaveVideo",
    "pos": [
-    3060,
+    3100,
     400
    ],
    "size": [
@@ -1265,8 +1265,8 @@
    "bounding": [
     -20,
     -60,
-    1340,
-    1300
+    1380,
+    1660
    ],
    "color": "#3f789e",
    "font_size": 24,
@@ -1275,7 +1275,7 @@
   {
    "title": "MiniMax H3 (ComfyUI core)",
    "bounding": [
-    1320,
+    1360,
     -60,
     2200,
     900

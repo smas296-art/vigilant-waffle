@@ -10,6 +10,10 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (search, best fits first, clashes greyed with the reason, your own words on Enter), and the live prompt, why and
   warnings on the node itself, before you run. New take, Keep this take and Free all buttons. The rarely used inputs
   are under More. The hidden widgets still hold every value, so saved workflows and the API are unchanged.
+- **The H3 Subject node is a card instead of 17 widgets**: who (a picker with your own words), name and where; the
+  reference and how firmly it is kept; eight look parts that read *kept* while a reference leads and turn into changes
+  as you write them (✕ keeps one again); and the line the prompt will write for them, live. `on change` shows only when
+  it applies.
 - The seed stays fixed after a run, so the preview is the take that runs.
 - `on_change` values are shorter: `write changes (partial)`, `drop changes (full)`, `changes + full (experimental)`.
   A Subject node saved with an old value (only yesterday's example had one) stops the queue with "Value not in list":
@@ -21,7 +25,7 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   1344×768), out on `width` and `height`, using the maths of ComfyUI's Resolution Selector with Multiple 32.
 - The example workflow wires length, width and height into the H3 node and has a LoRA loader in the model path,
   bypassed until you pick a file. Its preview boxes are gone: the prompt is on the node.
-- `POST /vwm/preview`: the panel's live preview, the same build as a run.
+- `POST /vwm/preview`: the panel's live preview, the same build as a run. `POST /vwm/subject`: the Subject card's line.
 - `tests/browser/`: the panel in the real ComfyUI frontend 1.59.15 against a stand-in server (from `legacy-v1`).
 - An example workflow, `examples/visual-word-magic_ref2va.json`: a subject kept from a picture with one change, a
   subject the web picks, beats, and the prompt wired into ComfyUI's MiniMax H3 Reference to Video and on to Save Video.

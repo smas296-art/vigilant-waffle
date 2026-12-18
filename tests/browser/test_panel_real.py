@@ -1,7 +1,7 @@
 """The H3 Prompt node's panel inside the REAL ComfyUI frontend (1.59.15, as ComfyUI 0.47.0 ships it), served by a
 stand-in for ComfyUI's server (real_comfy.py: no models). Checks what a person sees and what a run sends:
 the field lists are folded into the panel, the preview is live and equals the run, the picker ranks and takes your own
-words, the state buttons and take buttons work, a chained Subject updates the preview, and a queued prompt carries every
+words, the state buttons and take buttons work, a chained Subject updates the preview, the Subject card keeps and changes a look, and a queued prompt carries every
 field. Needs:  pip install pytest playwright aiohttp comfyui-frontend-package==1.59.15  (skipped without them)."""
 import os
 import sys
@@ -120,10 +120,52 @@ def test_state_button_and_takes(page):
 
 def test_chained_subject_updates_the_preview(page):
     page.evaluate("""() => { const s = LiteGraph.createNode('VWMSubject'); s.pos = [520, 40]; window.app.graph.add(s);
-        s.widgets.find(w => w.name === 'noun_text').value = 'lighthouse keeper';
+        window.vwmSub = s; s.widgets.find(w => w.name === 'noun_text').value = 'lighthouse keeper';
         s.connect(0, window.vwmNode, window.vwmNode.inputs.findIndex(i => i.name === 'subjects')); }""")
     page.wait_for_function("() => document.querySelector('.vwm-out').textContent.toLowerCase().includes('lighthouse keeper')", timeout=10000)
     shot(page, "5-with-subject")
+
+
+def sub_out(page):
+    return page.evaluate("document.querySelector('.vwms-out').textContent")
+
+
+def test_subject_card(page):
+    """The Subject node folds its 17 inputs into a card: who, where, kept from, look; and says how it is written."""
+    page.wait_for_selector(".vwms .vwms-look", timeout=10000)
+    assert page.evaluate("() => window.vwmSub.widgets.filter(w => w.name && w.name !== 'vwm_subject').every(w => w.hidden)")
+    page.wait_for_function("() => document.querySelector('.vwms-who').textContent === 'lighthouse keeper'", timeout=10000)
+    assert page.evaluate("document.querySelector('.vwms-tag').textContent") == "S1"
+    assert "a lighthouse keeper" in sub_out(page).lower()
+    # a picture keeps their look: empty parts read "kept", words write a change
+    page.locator(".vwms-grid.three select").nth(0).select_option("Picture 1")
+    page.wait_for_function("() => document.querySelector('.vwms-look input').placeholder === 'kept'")
+    page.locator(".vwms-look input").nth(1).fill("a yellow raincoat")  # outfit
+    page.wait_for_function("() => document.querySelector('.vwms-out').textContent.includes('now in a yellow raincoat')", timeout=10000)
+    assert page.evaluate("document.querySelector('.vwms-badge').textContent") == "partially_preserved"
+    assert page.evaluate("() => window.vwmSub.widgets.find(w => w.name === 'outfit').value") == "a yellow raincoat"
+    page.wait_for_function("() => document.querySelector('.vwm-out').textContent.includes('yellow raincoat')", timeout=10000)
+    shot(page, "9-subject-card")
+    # the card fits on its node: the written line ends above the node's bottom edge
+    assert page.evaluate("""() => { const r = document.querySelector('.vwms-out').getBoundingClientRect(), n = window.vwmSub;
+        const s = window.app.canvas.ds.scale, o = window.app.canvas.ds.offset;
+        return r.bottom <= (n.pos[1] + n.size[1] + o[1]) * s + window.app.canvas.canvas.getBoundingClientRect().top + 2; }""")
+    # fully_preserved with a change: the on-change choice shows, and dropping the change keeps the marker
+    assert page.locator(".vwms-grid.three select").nth(3).is_visible()
+    page.locator(".vwms-grid.three select").nth(3).select_option("drop changes (full)")
+    page.wait_for_function("() => document.querySelector('.vwms-badge').textContent === 'fully_preserved'", timeout=10000)
+    assert "now in" not in sub_out(page)
+    # ✕ keeps the outfit as the picture shows it again
+    page.locator(".vwms-x").nth(1).click()
+    page.wait_for_function("() => window.vwmSub.widgets.find(w => w.name === 'outfit').value === ''")
+    page.wait_for_function("() => !document.querySelector('.vwms-out').textContent.includes('raincoat')", timeout=10000)
+    # who from the web's list
+    page.click(".vwms-who")
+    page.wait_for_selector(".vwm-pop input")
+    page.keyboard.type("fox")
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => window.vwmSub.widgets.find(w => w.name === 'noun').value === 'red fox'")
+    assert page.evaluate("() => window.vwmSub.widgets.find(w => w.name === 'noun_text').value") == ""
 
 
 def test_more_edits_reach_the_preview(page):
@@ -145,7 +187,7 @@ def test_warnings_tab_and_queue(page):
     page.evaluate("() => { const w = window.vwmNode.widgets.find(w => w.name === 'beats'); w.value = 'S1 does not move'; w.callback(w.value); }")
     page.wait_for_function("() => document.querySelector('.vwm-tab.warn')")
     page.click(".vwm-tab.warn")
-    assert "negative prompt" in text(page)
+    page.wait_for_function("() => document.querySelector('.vwm-out').textContent.includes('negative prompt')", timeout=10000)
     shot(page, "6-warnings")
     page.evaluate("() => window.app.queuePrompt(0)")
     for _ in range(100):
@@ -155,6 +197,8 @@ def test_warnings_tab_and_queue(page):
     sent = next(v for v in page.comfy.prompts[-1]["prompt"].values() if v["class_type"] == "VWMPrompt")["inputs"]
     assert "light" in sent and "light_text" in sent and "vwm_panel" not in sent
     assert sent["beats"] == "S1 does not move"
+    sub = next(v for v in page.comfy.prompts[-1]["prompt"].values() if v["class_type"] == "VWMSubject")["inputs"]
+    assert sub["noun"] == "red fox" and sub["source"] == "Picture 1" and "vwm_subject" not in sub
 
 
 def test_example_workflow_opens_with_a_live_preview(page):

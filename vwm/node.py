@@ -198,6 +198,22 @@ def preview(payload):
     return {k: r[k] for k in ("prompt", "why", "warnings", "notes", "frames", "width", "height", "values", "why_of", "states")}
 
 
+def subject_preview(payload):
+    """The Subject panel's line: {"subject": its widget values, "n": its place in the chain} -> how it is written."""
+    n = int(payload.get("n") or 1)
+    raw = VWMSubject().run(**_fill(VWMSubject, payload.get("subject") or {}))[0][0]
+    s = W.subject(**dict(raw, n=n))
+    notes = [] if raw["noun"] else ["Who it is: the web picks on the H3 Prompt node; 'person' stands in here."]
+    mk, ch = W.effective(s, notes)
+    lab = f"<Subject {n}>"
+    out = {"leads": W.leads(s), "marker": mk if s["source"] else "", "changes": ch, "notes": notes,
+           "t2va": W.cap(W.words_phrase(s)) + (f", {s['position']} of the frame" if s["position"] else "") + ".",
+           "ref2va": f"{lab} is {W.define(s, mk, ch)}."}
+    if s["source"]:
+        out["retention"] = f"{lab}: {mk} - " + W.explain(mk, lab, f"<{s['source']}>", ch)
+    return out
+
+
 def _fill(cls, vals):
     """A node's inputs from saved values, each missing or unknown one at its default."""
     out = {}
