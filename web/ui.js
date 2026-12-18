@@ -4,41 +4,125 @@ import { api } from "../../scripts/api.js";
 
 export const AUTO = "(auto)", OFF = "(off)";
 
+// The look, shared by the node cards, the pickers and the app. Two voices: what the web picked (amber) and what you
+// locked (blue). Words that end up in the prompt are set in the serif; controls in the system sans; times and the
+// prompt itself in the mono.
 const CSS = `
-.vwm-err{color:#f28b82}
-.vwm-pop{position:fixed;z-index:10000;width:320px;max-height:360px;display:flex;flex-direction:column;background:#1e1f22;color:#ddd;
-  border:1px solid #555;border-radius:10px;box-shadow:0 10px 30px #0008;font:12.5px/1.35 system-ui,sans-serif;overflow:hidden}
-.vwm-pop input{margin:8px;padding:6px 8px;border-radius:6px;border:1px solid #555;background:#111;color:#eee;font:inherit;outline:none}
-.vwm-pop ul{list-style:none;margin:0;padding:0 4px 6px;overflow:auto}
-.vwm-pop li{padding:4px 8px;border-radius:6px;cursor:pointer;display:flex;gap:8px;align-items:baseline}
-.vwm-pop li[aria-selected=true],.vwm-pop li:hover{background:#2c3e50}
-.vwm-pop li .d{margin-left:auto;opacity:.6;font-size:11px;white-space:nowrap}
-.vwm-pop li.x{opacity:.45}
-.vwm-pop .tip{padding:2px 12px 8px;opacity:.6;font-size:11px}
-.vwms{font:12px/1.35 system-ui,sans-serif;color:var(--input-text,#ddd);display:flex;flex-direction:column;gap:6px;height:100%;box-sizing:border-box;padding:2px 2px 4px;min-height:0}
-.vwms input,.vwms select{font:inherit;color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444);border-radius:6px;padding:3px 6px;min-width:0;box-sizing:border-box}
-.vwms button{font:inherit;color:inherit;background:var(--comfy-input-bg,#222);border:1px solid var(--border-color,#444);border-radius:6px;padding:2px 8px;cursor:pointer}
-.vwms-head{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 6px;align-items:center}
-.vwms-tag{font-weight:700;color:#8ab4f8;padding:0 2px}
-.vwms-who{cursor:pointer;padding:3px 6px;border-radius:6px;border:1px solid var(--border-color,#444);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vwms-who[data-auto=true]{font-style:italic;opacity:.8}
-.vwms-grid{display:grid;grid-template-columns:62px 1fr;gap:3px 6px;align-items:center}
-.vwms-grid label{opacity:.7}
-.vwms-grid.three{grid-template-columns:62px 1fr 1fr}
-.vwms-look{display:grid;grid-template-columns:62px 1fr 22px;gap:3px 6px;align-items:center}
-.vwms-look label{opacity:.7}
-.vwms-look input[data-k=kept]::placeholder{color:#7fb98a;opacity:.9}
-.vwms-look input[data-k=changed]{border-color:#e9b44c}
-.vwms-x{width:22px;height:22px;padding:0!important;opacity:.7}
+:root{--vw-bg:#14161a;--vw-panel:#1b1e24;--vw-raise:#252932;--vw-line:#323743;--vw-ink:#ebe7dd;--vw-mute:#969ca8;--vw-faint:#676e7b;
+  --vw-web:#f2b866;--vw-mine:#86cfde;--vw-warn:#f0926e;--vw-ok:#93cb9d;--vw-shadow:0 18px 50px rgba(0,0,0,.55);
+  --vw-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --vw-serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",Georgia,serif;
+  --vw-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace}
+:root[data-vwm-theme=light]{--vw-bg:#f1efe9;--vw-panel:#faf9f5;--vw-raise:#fff;--vw-line:#d9d5cb;--vw-ink:#1e2024;--vw-mute:#646a75;--vw-faint:#989da8;
+  --vw-web:#9c5d0b;--vw-mine:#0f6f85;--vw-warn:#b4472a;--vw-ok:#2f7d44;--vw-shadow:0 18px 50px rgba(40,35,20,.2)}
+.vw-ico{width:1em;height:1em;flex:none;vertical-align:-.14em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.vw-btn{font:500 12.5px/1 var(--vw-sans);color:var(--vw-ink);background:var(--vw-raise);border:1px solid var(--vw-line);border-radius:7px;
+  padding:7px 11px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap;transition:border-color .12s,background .12s}
+.vw-btn:hover{border-color:var(--vw-mute)}
+.vw-btn:focus-visible,.vw-tok:focus-visible{outline:2px solid var(--vw-mine);outline-offset:2px}
+.vw-btn.primary{background:var(--vw-ink);color:var(--vw-bg);border-color:var(--vw-ink);font-weight:600}
+.vw-btn.quiet{background:none;border-color:transparent;color:var(--vw-mute)}
+.vw-btn.quiet:hover{color:var(--vw-ink);border-color:var(--vw-line)}
+.vw-btn.icon{padding:6px}
+.vw-btn[disabled]{opacity:.4;cursor:default}
+.vwm-err{color:var(--vw-warn)}
+.vwm-pop{position:fixed;z-index:10000;width:340px;max-height:400px;display:flex;flex-direction:column;background:var(--vw-raise);color:var(--vw-ink);
+  border:1px solid var(--vw-line);border-radius:12px;box-shadow:var(--vw-shadow);font:13px/1.35 var(--vw-sans);overflow:hidden;
+  animation:vw-pop .12s ease-out}
+@keyframes vw-pop{from{opacity:0;transform:translateY(-4px)}}
+.vwm-pop .hd{padding:11px 14px 0;font:600 10.5px/1 var(--vw-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--vw-mute)}
+.vwm-pop .note{padding:6px 14px 0;color:var(--vw-mute);font-size:12px}
+.vwm-pop .acts{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px 0}
+.vwm-pop .acts .vw-btn{padding:5px 9px;font-size:12px;background:none}
+.vwm-pop input{margin:10px 12px 6px;padding:8px 10px;border-radius:8px;border:1px solid var(--vw-line);background:var(--vw-bg);color:var(--vw-ink);font:inherit;outline:none}
+.vwm-pop input:focus{border-color:var(--vw-mine)}
+.vwm-pop ul{list-style:none;margin:0;padding:4px 6px 8px;overflow:auto;outline:none}
+.vwm-pop li{padding:6px 9px;border-radius:7px;cursor:pointer;display:flex;gap:10px;align-items:baseline}
+.vwm-pop li .t{font:15px/1.3 var(--vw-serif)}
+.vwm-pop li[aria-selected=true]{background:color-mix(in srgb,var(--vw-mine) 16%,transparent)}
+.vwm-pop li:hover{background:color-mix(in srgb,var(--vw-ink) 8%,transparent)}
+.vwm-pop li .d{margin-left:auto;color:var(--vw-mute);font-size:11.5px;text-align:right;max-width:55%}
+.vwm-pop li .d b{color:var(--vw-ok);font-weight:400;letter-spacing:1px}
+.vwm-pop li.x{opacity:.5}
+.vwm-pop li.on .t{color:var(--vw-mine)}
+.vwm-pop .tip{padding:7px 14px 9px;color:var(--vw-faint);font-size:11px;border-top:1px solid var(--vw-line)}
+.vwms{font:12.5px/1.35 var(--vw-sans);color:var(--vw-ink);background:var(--vw-panel);border-radius:9px;display:flex;flex-direction:column;gap:7px;
+  height:100%;box-sizing:border-box;padding:11px 12px 12px;min-height:0}
+.vwms input,.vwms select{font:inherit;color:inherit;background:var(--vw-bg);border:1px solid var(--vw-line);border-radius:6px;padding:5px 7px;min-width:0;box-sizing:border-box;outline:none}
+.vwms input:focus,.vwms select:focus{border-color:var(--vw-mine)}
+.vwms-head{display:grid;grid-template-columns:auto 1fr 1fr;gap:6px 8px;align-items:center}
+.vwms-tag{font:600 11px/1 var(--vw-mono);color:var(--vw-bg);background:var(--vw-ink);border-radius:4px;padding:4px 5px}
+.vwms-who{cursor:pointer;font:16px/1.25 var(--vw-serif);padding:3px 2px;border-bottom:1.5px solid var(--vw-mine);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vwms-who[data-auto=true]{border-bottom:1.5px dotted var(--vw-web);color:var(--vw-web)}
+.vwms-grid{display:grid;grid-template-columns:66px 1fr;gap:5px 8px;align-items:center}
+.vwms-grid label,.vwms-look label{color:var(--vw-mute)}
+.vwms-grid.three{grid-template-columns:66px 1fr 1fr}
+.vwms-look{display:grid;grid-template-columns:66px 1fr 24px;gap:4px 8px;align-items:center}
+.vwms-look input[data-k=kept]::placeholder{color:var(--vw-ok);opacity:.9}
+.vwms-look input[data-k=changed]{border-color:var(--vw-web)}
+.vwms-x{width:24px;height:24px;padding:0;border:0;background:none;color:var(--vw-mute);cursor:pointer;border-radius:5px}
+.vwms-x:hover{color:var(--vw-ink);background:var(--vw-raise)}
 .vwms-x[hidden]{display:block!important;visibility:hidden}
-.vwms-sec{opacity:.6;font-size:11px;margin-top:2px;display:flex;gap:6px;align-items:baseline}
-.vwms-badge{font-size:10.5px;padding:1px 6px;border-radius:9px;background:#2d4a33;border:1px solid #4a7}
-.vwms-badge.partial{background:#4a3d22;border-color:#e9b44c}
+.vwms-sec{font:600 10.5px/1 var(--vw-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--vw-mute);margin-top:5px;display:flex;gap:8px;align-items:center}
+.vwms-sec small{font:400 11.5px/1.2 var(--vw-sans);letter-spacing:0;text-transform:none;color:var(--vw-faint)}
+.vwms-badge{font:500 10.5px/1 var(--vw-mono);letter-spacing:0;text-transform:none;padding:3px 6px;border-radius:4px;color:var(--vw-ok);border:1px solid color-mix(in srgb,var(--vw-ok) 45%,transparent)}
+.vwms-badge.partial{color:var(--vw-web);border-color:color-mix(in srgb,var(--vw-web) 45%,transparent)}
 .vwms-badge:empty{display:none}
-.vwms-out{flex:1 1 auto;min-height:70px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0;padding:6px 8px;border-radius:6px;
-  background:var(--comfy-input-bg,#1b1b1b);font:11.5px/1.45 ui-monospace,Menlo,Consolas,monospace;user-select:text}
-.vwms-out .n{color:#e9b44c}
+.vwms-out{flex:1 1 auto;min-height:70px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:0;padding:8px 10px;border-radius:6px;
+  background:var(--vw-bg);font:11.5px/1.5 var(--vw-mono);color:var(--vw-mute);user-select:text}
+.vwms-out .n{color:var(--vw-web)}
 `;
+
+const ICONS = {
+  edit: "M4 20h4L19 9l-4-4L4 16v4z M14 6l4 4",
+  take: "M4 7h3c4 0 6 10 10 10h3 M17 14l3 3-3 3 M4 17h3c1.4 0 2.6-1 3.6-2.5 M13.4 9.5C14.4 8 15.6 7 17 7h3 M17 4l3 3-3 3",
+  lock: "M7 11V8a5 5 0 0110 0v3 M5 11h14v9H5z",
+  free: "M7 11V8a5 5 0 019.6-2 M5 11h14v9H5z",
+  copy: "M9 9h10v11H9z M5 15V4h10",
+  x: "M6 6l12 12 M18 6L6 18",
+  plus: "M12 5v14 M5 12h14",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
+  up: "M12 19V5 M6 11l6-6 6 6",
+  down: "M12 5v14 M6 13l6 6 6-6",
+  trash: "M5 7h14 M10 7V4h4v3 M7 7l1 13h8l1-13",
+  warn: "M12 4l9 16H3z M12 10v4 M12 17v.4",
+  check: "M5 12l5 5 9-10",
+  web: "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z",
+  again: "M5 12a7 7 0 107-7H8 M8 2L5 5l3 3",
+  text: "M5 6h14 M5 12h14 M5 18h9",
+  more: "M9 6l6 6-6 6",
+};
+
+export function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("class", "vw-ico");
+  s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", ICONS[name] || "");
+  s.append(p);
+  return s;
+}
+
+export function button(label, ico, title, onclick, cls = "") {
+  const b = el("button", ("vw-btn " + cls).trim());
+  b.type = "button";
+  if (ico) b.append(icon(ico));
+  if (label) b.append(el("span", "", label));
+  if (title) b.title = title;
+  if (!label && title) b.setAttribute("aria-label", title);
+  b.onclick = onclick;
+  return b;
+}
+
+export function theme() {
+  // ComfyUI's light palettes get the light tokens; everything else the dark ones
+  css("vwm-ui-css", CSS);
+  const c = getComputedStyle(document.body).backgroundColor.match(/[\d.]+/g) || [0, 0, 0];
+  const light = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 > 0.6 && (c[3] === undefined || Number(c[3]) > 0.5);
+  document.documentElement.dataset.vwmTheme = light ? "light" : "dark";
+}
 
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -108,22 +192,34 @@ export async function post(path, body) {
 // ---------- the picker ----------
 let openPop = null;
 export function closePop() {
+  openPop?.cleanup?.();
   openPop?.remove();
   openPop = null;
 }
 export const popOpen = () => !!openPop;
 
-export function listPicker({ anchor, placeholder, items, own = true, onPick }) {
-  // items: [{t, d, x}] (x: greyed); onPick(item) or onPick(null, words) for your own words
-  css("vwm-ui-css", CSS);
+export function listPicker({ anchor, placeholder = "Search", items, own = true, search = true, title, note, actions, onPick }) {
+  // items: [{t, label, d, dots, x (greyed), on (the current one)}]; onPick(item) or onPick(null, words) for your own
+  // words. title and note head the list; actions are buttons above it: [{label, icon, title, run}].
+  theme();
   closePop();
   const pop = el("div", "vwm-pop");
+  pop.setAttribute("role", "dialog");
   const input = el("input");
   input.placeholder = placeholder;
   const list = el("ul");
-  const tip = el("div", "tip", own ? "Enter picks · your own words lock it · Esc closes" : "Enter picks · Esc closes");
-  pop.append(input, list, tip);
-  let sel = 0, shown = items;
+  list.tabIndex = -1;
+  const tip = el("div", "tip", own ? "Enter picks · type your own words to use them · Esc closes" : "Enter picks · Esc closes");
+  if (title) pop.append(el("div", "hd", title));
+  if (note) pop.append(el("div", "note", note));
+  if (actions?.length) {
+    const row = el("div", "acts");
+    for (const a of actions) row.append(button(a.label, a.icon, a.title, () => (closePop(), a.run())));
+    pop.append(row);
+  }
+  if (search) pop.append(input);
+  pop.append(list, tip);
+  let sel = Math.max(0, items.findIndex((it) => it.on)), shown = items, ownRow = false;
   const choose = (it) => {
     const words = input.value.trim();
     closePop();
@@ -132,40 +228,48 @@ export function listPicker({ anchor, placeholder, items, own = true, onPick }) {
   };
   const paint = () => {
     const q = input.value.trim().toLowerCase();
-    shown = q ? items.filter((it) => it.t.toLowerCase().includes(q)) : items;
-    sel = Math.min(sel, Math.max(0, shown.length - 1));
+    shown = q ? items.filter((it) => (it.label || it.t).toLowerCase().includes(q)) : items;
     list.replaceChildren(...shown.map((it, i) => {
-      const li = el("li", it.x ? "x" : "");
+      const li = el("li", (it.x ? "x " : "") + (it.on ? "on" : ""));
       li.setAttribute("aria-selected", i === sel);
-      li.append(el("span", "", it.t), el("span", "d", it.d || ""));
+      li.dataset.t = it.t;
+      const d = el("span", "d");
+      if (it.dots) d.append(el("b", "", "●".repeat(it.dots)), " ");
+      d.append(it.d || "");
+      li.append(el("span", "t", it.label || it.t), d);
       li.title = it.d || "";
       li.addEventListener("mousedown", (e) => (e.preventDefault(), choose(it)));
       return li;
     }));
-    if (own && q && !shown.some((it) => it.t.toLowerCase() === q)) {
+    ownRow = own && !!q && !shown.some((it) => (it.label || it.t).toLowerCase() === q);
+    sel = Math.min(sel, Math.max(0, shown.length - 1 + (ownRow ? 1 : 0)));
+    if (ownRow) {
       const li = el("li");
-      li.setAttribute("aria-selected", shown.length === 0);
-      li.append(el("span", "", `Use “${input.value.trim()}”`), el("span", "d", "your own words"));
+      li.setAttribute("aria-selected", sel === shown.length);
+      li.append(el("span", "t", `Use “${input.value.trim()}”`), el("span", "d", "your own words"));
       li.addEventListener("mousedown", (e) => (e.preventDefault(), choose(null)));
       list.append(li);
     }
+    list.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   };
   input.addEventListener("input", () => ((sel = 0), paint()));
-  input.addEventListener("keydown", (e) => {
-    e.stopPropagation(); // keep ComfyUI's shortcuts out of the search box
-    if (e.key === "Escape") closePop();
-    else if (e.key === "ArrowDown") (sel = Math.min(sel + 1, shown.length - 1)), paint();
-    else if (e.key === "ArrowUp") (sel = Math.max(sel - 1, 0)), paint();
-    else if (e.key === "Enter") choose(shown.length ? shown[sel] : null);
+  pop.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // keep ComfyUI's shortcuts out of the list
+    if (e.key === "Escape") closePop(), anchor.focus?.();
+    else if (e.key === "ArrowDown") e.preventDefault(), (sel = Math.min(sel + 1, shown.length - (ownRow ? 0 : 1))), paint();
+    else if (e.key === "ArrowUp") e.preventDefault(), (sel = Math.max(sel - 1, 0)), paint();
+    else if (e.key === "Enter" && !e.target.closest(".acts")) e.preventDefault(), choose(sel < shown.length ? shown[sel] : null);
   });
-  input.addEventListener("blur", () => setTimeout(closePop, 120));
-  const r = anchor.getBoundingClientRect();
-  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 330)) + "px";
-  pop.style.top = (r.bottom + 370 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - 364)) + "px";
+  const away = (e) => !pop.contains(e.target) && e.target !== anchor && closePop();
+  document.addEventListener("pointerdown", away, true);
+  pop.cleanup = () => document.removeEventListener("pointerdown", away, true);
   document.body.append(pop);
+  const r = anchor.getBoundingClientRect(), h = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 350)) + "px";
+  pop.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + "px";
   openPop = pop;
   paint();
-  input.focus();
+  (search ? input : list).focus();
 }
 
 // ---------- the Subject card ----------
@@ -184,13 +288,15 @@ const SUB_TIP = {
   on_change: "fully_preserved with a change: write it as partially_preserved, drop the change, or write both (untested on H3)",
   position: "Where they stand in this clip's frame",
   name: "A short name used after the first mention (optional)",
+  hold: "Say in the definition that the build, the posture or both stay exactly as the reference shows them. For unusual bodies and poses, which H3 otherwise pulls toward ordinary ones",
+  hold_words: "What the reference shows, in your words, added to the definition. It is written as it stays, and changes nothing",
 };
 
 
 export function subjectCard(node, graph) {
   // -> {root, sync(), destroy()}: a card bound to this Subject node's widgets. sync() repaints it and asks for its line
   // again when anything it shows has changed (here, on the node's other card, or up the chain).
-  css("vwm-ui-css", CSS);
+  theme();
   const root = el("div", "vwms");
   root.addEventListener("pointerdown", (e) => e.stopPropagation());
   const st = { res: null, sig: "", error: "", t: 0 };
@@ -232,7 +338,8 @@ export function subjectCard(node, graph) {
   ui.who.onclick = () =>
     listPicker({
       anchor: ui.who,
-      placeholder: "Who? Search, or type your own words",
+      title: "Who",
+      placeholder: "Search, or type your own words",
       items: [{ t: AUTO, d: "the web picks; kept from a picture: whoever it shows" }, ...(graph.lists.subject || []).map((o) => ({ t: o.t }))],
       onPick: (it, words) => {
         if (it) setW(node, "noun_text", ""), setW(node, "noun", it.t);
@@ -244,12 +351,13 @@ export function subjectCard(node, graph) {
   const pos = el("div", "vwms-grid");
   pos.append(el("label", "", "stands"), select("position"));
   const ref = el("div", "vwms-grid three");
-  ref.append(el("label", "", "kept from"), select("source"), select("retention"));
+  ref.append(el("label", "", "source"), select("source"), select("retention"));
   ui.whereRow = [el("label", "", "in it"), select("where_in_ref")];
   ui.whereRow[1].style.gridColumn = "span 2";
   ui.changeRow = [el("label", "", "on change"), select("on_change")];
   ui.changeRow[1].style.gridColumn = "span 2";
-  ref.append(...ui.whereRow, ...ui.changeRow);
+  ui.holdRow = [el("label", "", "hold"), select("hold"), text("hold_words", "what it shows: a long neck, bent low")];
+  ref.append(...ui.whereRow, ...ui.changeRow, ...ui.holdRow);
   ui.lookHead = el("div", "vwms-sec");
   ui.lookTitle = el("span", "", "look");
   ui.badge = el("span", "vwms-badge");
@@ -258,14 +366,16 @@ export function subjectCard(node, graph) {
   ui.x = {};
   for (const a of ATTRS) {
     const input = text(a, LOOK[a]);
-    const x = el("button", "vwms-x", "✕");
+    const x = el("button", "vwms-x");
+    x.type = "button";
+    x.append(icon("x"));
     x.title = "Clear it (with a reference leading: keep it as the reference shows it)";
     x.onclick = () => ((input.value = ""), setW(node, a, ""), schedule(0));
     ui.x[a] = x;
     look.append(el("label", "", a), input, x);
   }
   ui.out = el("pre", "vwms-out");
-  root.append(head, pos, el("div", "vwms-sec", "reference"), ref, ui.lookHead, look, el("div", "vwms-sec", "written as"), ui.out);
+  root.append(head, pos, el("div", "vwms-sec", "kept from"), ref, ui.lookHead, look, el("div", "vwms-sec", "written as"), ui.out);
 
   function paint() {
     // update the card in place, so typing keeps its caret
@@ -275,8 +385,8 @@ export function subjectCard(node, graph) {
     const own = String(v("noun_text")).trim();
     const auto = !own && v("noun") === AUTO;
     ui.who.dataset.auto = auto;
-    for (const name of ["name", ...ATTRS]) if (document.activeElement !== ui[name]) ui[name].value = v(name);
-    for (const name of ["position", "source", "retention", "where_in_ref", "on_change"]) ui[name].value = v(name);
+    for (const name of ["name", "hold_words", ...ATTRS]) if (document.activeElement !== ui[name]) ui[name].value = v(name);
+    for (const name of ["position", "source", "retention", "where_in_ref", "on_change", "hold"]) ui[name].value = v(name);
     const src = v("source"), hasSrc = src && src !== "(none)";
     const leads = res ? res.leads : hasSrc && /^(Picture|Video)/.test(src) && /^(fully|partially)_preserved$/.test(v("retention"));
     ui.who.textContent = own || (auto ? (leads ? `whoever ${src} shows` : "who? the web picks") : v("noun"));
@@ -285,7 +395,8 @@ export function subjectCard(node, graph) {
     const changed = ATTRS.filter((a) => String(v(a)).trim());
     const showChange = leads && v("retention") === "fully_preserved" && changed.length > 0;
     for (const e of ui.changeRow) e.style.display = showChange ? "" : "none";
-    ui.lookTitle.textContent = leads ? `look · empty parts are kept from ${src}; words write a change` : "look · in words";
+    for (const e of ui.holdRow) e.style.display = leads ? "" : "none";
+    ui.lookTitle.replaceChildren("look ", el("small", "", leads ? `empty parts are kept from ${src}; words write a change` : "in words"));
     for (const a of ATTRS) {
       const input = ui[a], has = String(v(a)).trim() !== "";
       input.dataset.k = leads ? (has ? "changed" : "kept") : "";
