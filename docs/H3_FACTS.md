@@ -64,11 +64,13 @@ made here that H3 has not been proven to need.
   names a subject by their label in ref2va; `?` on a cut line lets the web pick a framing and a move, never the same as
   the shot before.
 
-## The default: a showcase of Subject 1 (mine)
-- A new H3 Prompt node is in ref2va with a planned showcase reel of S1. With no Subject node chained, Subject 1 is
+## The default: a trailer for Subject 1 (mine)
+- A new H3 Prompt node is in ref2va with a planned trailer for S1. With no Subject node chained, Subject 1 is
   "the main subject in <Picture 1>", `fully_preserved`, and a picture reference is taken as given. The reel's words say
-  where to look (a full view, a close-up, the finest details, a low angle, a walk), never what is there, so they cannot
-  contradict the picture; the retention line tells H3 to follow the picture where the two differ.
+  where to look and what moves, not what the subject wears or looks like. The five-shot arc (opening, signal,
+  launch, pivot, hero) and seeded sound cues are editorial choices, not H3 requirements. Short cuts retain the
+  ending. Auto style and ambience are omitted for reference trailers; manual picks win. The planner reads text,
+  not image pixels. The retention line asks H3 to prefer the picture, not a guarantee of identity.
 - A subject kept from a picture or video and not named is written the same way ("the main subject in <Picture 2>").
 - The owner reported good clips on H3 from version 2.0's default (December 2026: "the clips are perfect"). That
   default was the five-shot showcase; the planned showcase for a person at ten seconds and a steady pace, with each

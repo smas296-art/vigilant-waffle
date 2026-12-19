@@ -20,6 +20,8 @@ MIN_SHOT = 1.2  # seconds: a planned shot is never shorter
 # reel -> (seconds a shot at a steady pace, the traits it brings to the scene, [(role, rank)] in running order).
 # With fewer shots than roles, the lowest ranks stay.
 REELS = {
+    "trailer": (2.0, "", [("opening", 2), ("detail", 7), ("signal", 4), ("launch", 3),
+                          ("act_close", 6), ("pivot", 5), ("hero", 1)]),
     "showcase": (2.0, "", [("full", 1), ("close", 2), ("detail", 3), ("low", 4), ("side", 6), ("wide", 7), ("approach", 5)]),
     "reveal": (2.0, "", [("detail", 1), ("close", 3), ("low", 4), ("side", 5), ("unveil", 2)]),
     "in action": (1.7, "kinetic", [("enter", 1), ("act", 2), ("act_close", 4), ("pivot", 5), ("stop", 3)]),
@@ -27,6 +29,7 @@ REELS = {
     "one take": (99.0, "", [("orbit", 1)]),
 }
 REEL_TIPS = {
+    "trailer": "Subject 1 hears a cue, moves into action and takes the final frame; the camera and light lead for still subjects",
     "showcase": "Subject 1 from every side: the full view, a close-up, the details, a low angle, and a last walk in",
     "reveal": "the details first, the whole of Subject 1 last",
     "in action": "Subject 1 moving: in, at full pace, close, a turn, and a stop",
@@ -216,8 +219,54 @@ HELD = {
 }
 
 
+# Each trailer has one sound motif, introduced in the opening and resolved on the final cut.
+# Keep it in beats so the user can change or remove it without rebuilding the reel.
+MOTIFS = (
+    ("a low pulse breaks the silence", "the pulse quickens", "one deep impact rings out and fades"),
+    ("a single clear note hangs in the air", "a second note rises underneath it", "the two notes resolve together"),
+    ("a quiet ticking begins", "the ticking races", "the ticking cuts to silence"),
+)
+ROLES.update({
+    "opening": {
+        "framing": ROLES["full"]["framing"],
+        "who": {**ROLES["full"]["who"], "person": "S1 stands at ease in profile, just inside the frame",
+                "animal": "S1 pauses in profile, alert"},
+        "cams": [("push in", "slow", "small", "the outline of S1 separates from the background", "", _ALL),
+                 ("arc shot", "slow", "small", "a sliver of light catches the edge of S1", "", _ALL)],
+    },
+    "signal": {
+        "framing": ROLES["close"]["framing"],
+        "who": {"person": "S1 glances sharply to the right, attention caught by something out of frame",
+                "animal": "S1 turns toward a movement off screen to the right",
+                "vehicle": "S1 starts forward, heading to the right",
+                "object": "S1 catches a shifting reflection", "place": "S1 falls briefly into shadow"},
+        "cams": [("arc shot", "slow", "small", "the background softens behind S1", "", _ALL),
+                 ("push in", "", "small", "the edges of the frame fall out of focus", "", _ALL)],
+    },
+    "launch": {
+        "framing": {"*": "wide shot of S1"},
+        "who": {"person": "S1 strides to the right and breaks into a run",
+                "animal": "S1 bounds to the right", "vehicle": "S1 accelerates across the frame to the right",
+                "object": "S1 begins to turn in place", "place": "S1 comes into full view as the light returns"},
+        "cams": ROLES["act"]["cams"],
+    },
+    "hero": {
+        "framing": {"*": "medium shot of S1", "place": "wide shot of S1"},
+        "who": {"person": "S1 faces the lens and holds the gaze until the cut",
+                "animal": "S1 holds still, looking straight into the lens",
+                "vehicle": "S1 rests at an angle to the camera", "object": "S1 rests in full view",
+                "place": "S1 fills the horizon"},
+        "cams": [("push in", "slow", "small", "the final frame settles with S1 at its centre", "", _ALL),
+                 ("static shot", "", "", "the final frame holds on S1", "", _ALL)],
+    },
+})
+HELD.update({"opening": "S1 keeps its own posture, in full view", "signal": "S1 remains poised, its posture unchanged",
+             "launch": "S1 moves to the right in its own way", "hero": "S1 keeps its own posture at the centre of the frame"})
+
+
 def _lines():
-    out = set(HELD.values())
+    out = set(HELD.values()) | {"sound: a single low note fades away"}
+    out.update("sound: " + cue for motif in MOTIFS for cue in motif)
     for r in ROLES.values():
         out.update(r["who"].values())
         for _, _, _, view, tail, _ in r["cams"]:
@@ -301,5 +350,9 @@ def plan(reel, kind="person", pace="steady", seconds=10.1, seed=0, scene=None, g
         if who:
             lines.append(who + tail)
         lines += [". " + x for x in _by(view, kind).split(" | ")]  # " | " parts a view into sentences
+        if reel == "trailer" and role in ("opening", "launch", "hero"):
+            cue = {"opening": 0, "launch": 1, "hero": 2}[role]
+            motif = MOTIFS[seed % len(MOTIFS)]
+            lines.append("sound: " + (motif[cue] if i or role == "opening" else "a single low note fades away"))
         why.append(f"Shot {i + 1}: {role.replace('_', ' ')}, {move}" + (f" (fits {scene.because(traits)})" if traits else ""))
     return "\n".join(lines), why

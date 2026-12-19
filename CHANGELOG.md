@@ -7,6 +7,8 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- New H3 Prompt nodes and both reference examples start on Trailer: a timed character introduction with sound
+  cues. Choose Showcase for the previous reel. Saved Showcase settings and custom beats still work.
 - Sequence adds visual and sound cues across existing shots in one edit.
 - Searchable Action, Sound and Scene tools and a single button to fill empty shots. Expanded the scene and cast
   library while keeping the default showcase. Other automatic picks may differ for the same seed.

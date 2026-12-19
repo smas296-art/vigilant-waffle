@@ -69,7 +69,7 @@ def test_kept_look_and_framing():
     assert any("keeps their hair" in n for n in bad["notes"])
 
 
-def test_the_default_is_a_showcase_of_subject_1():
+def test_the_default_is_a_trailer_of_subject_1():
     """A new H3 Prompt node, nothing set: a reel of Subject 1 as Picture 1 shows them, in five shots."""
     r = N.preview({"prompt": {}})
     p = r["prompt"]
@@ -78,6 +78,13 @@ def test_the_default_is_a_showcase_of_subject_1():
     assert r["shots"] == 5 and "across 5 shots." in p and r["seconds"] == 10.1 and r["frames"] == 243
     assert (r["width"], r["height"]) == (864, 480)
     assert r["values"]["subject"] == "main subject" and not any("keeps their" in n for n in r["notes"])
+    assert r["reel"] == "trailer" and r["planned"]
+    assert N.VWMPrompt.INPUT_TYPES()["required"]["reel"][1]["default"] == "trailer"
+    assert not r["values"]["style"] and not r["values"]["ambience"]
+    assert N.preview({"prompt": {"style": "anime"}})["values"]["style"] == "anime"
+    assert "sound:" in r["plan"] and "holds the gaze" in p
+    assert "sound:" not in N.preview({"prompt": {"reel": "showcase"}})["plan"]
+    assert "holds the gaze" not in N.preview({"prompt": {"beats": "S1 smiles"}})["prompt"]
     # your own noun for who the picture shows
     assert "<Subject 1> is the robot in <Picture 1>." in N.preview({"prompt": {"subject_text": "robot"}})["prompt"]
     # in t2va the same reel is of whoever the web picks
@@ -96,4 +103,4 @@ def test_seconds_ratio_and_megapixels():
     assert spec["aspect_ratio"][0][0] == "16:9 (Widescreen)" and len(spec["aspect_ratio"][0]) == 8
     r = N.preview({"prompt": {"seconds": 99, "megapixels": 3}})  # a linked value out of range
     assert r["frames"] == 362 and any("seconds is 99" in n for n in r["notes"]) and any("megapixels is 3" in n for n in r["notes"])
-    assert [s["cut"] and s["cut"]["framing"] for s in r["shot_texts"]][:2] == ["full shot of S1", "close-up of S1"]
+    assert [s["cut"] and s["cut"]["framing"] for s in r["shot_texts"]][:2] == ["full shot of S1", "extreme close-up of S1's finest details"]
