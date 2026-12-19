@@ -152,7 +152,7 @@ const MOVES = ["static shot", "push in", "pull out", "zoom in", "zoom out", "pan
   "tilt down", "pedestal up", "pedestal down", "arc shot", "tracking shot", "pov", "shake slightly", "shake strongly", "roll clockwise",
   "roll counterclockwise"];
 const SCENE = [["style"], ["place", "time", "weather", "light", "mood"], ["lens"], ["framing", "move"], ["action"], ["ambience", "music"]];
-const LEAD = { lens: "Filmed ", framing: "Camera: ", action: "Action: ", ambience: "Sound: ", music: "Music: " };
+
 const KEPT = { fully_preserved: "whole", partially_preserved: "in part", attribute_transfer: "as selected attributes", weak_reference: "loosely" };
 const PACE_TIP = { calm: "fewer, longer shots", steady: "about two seconds a shot", brisk: "more, shorter shots" };
 const TRANS = [["", "cuts"], ["fade", "fades"], ["cross-dissolve", "cross-dissolves"], ["wipe", "wipes"]];
@@ -234,7 +234,8 @@ export function openApp(node, graph, host) {
   // ----- top bar -----
   const top = el("div", "vwma-top");
   const brand = el("span", "vwma-brand");
-  brand.append("visual ", el("i", "", "word"), " magic");
+  brand.title = "Visual Word Magic";
+  brand.innerHTML = `<svg viewBox="0 0 32 28" aria-hidden="true"><path fill="currentColor" d="M0 3h8l5 18-4 6H7zm11 0h8l4 13-5 11h-1zm11 0h10l-7 10z"/></svg>H3 Megastudio`;
   const modeSeg = el("span", "vwma-seg");
   for (const [val, label] of [["t2va", "Text to video"], ["ref2va", "Reference to video"]]) {
     const b = el("button", "", label);
@@ -360,7 +361,7 @@ export function openApp(node, graph, host) {
     const leads = !!source && ref() && (!n || /^(fully|partially)_preserved$/.test(nv("retention")));
     const kind = i === 1 ? res?.kind || "person" : "person";
     const thumb = el("div", "vwma-thumb"), url = ref() ? pictureOf(source) : "";
-    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1 }));
+    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1, scenic: true }));
     if (url) {
       const img = el("img");
       img.alt = source;
@@ -499,7 +500,7 @@ export function openApp(node, graph, host) {
     const note = el("p", "vwma-note");
     note.textContent = !ref() ? (refs.length ? "References are written in reference to video only." : "")
       : refs.length ? "Connect the same pictures, videos and audio, in this order, to ComfyUI's MiniMax H3 Reference to Video node."
-        : "Picture 1 is ref_image_0 on ComfyUI's MiniMax H3 Reference to Video node, Picture 2 is ref_image_1, and so on.";
+        : "Picture 1 connects to H3’s ref_image_0.";
     cast.body.replaceChildren(...rows, tools, ...(refs.length ? [list] : []), ...(note.textContent ? [note] : []));
     for (const c of me.cards.values()) c.sync();
   }
@@ -533,29 +534,20 @@ export function openApp(node, graph, host) {
   }
   function paintScene() {
     const res = host.res(), unused = res?.unused || {}, lines = [];
-    for (const fields of SCENE) {
-      const parts = [], ghosts = [];
-      for (const f of fields.filter((x) => graph.order.includes(x) && !unused[x])) {
-        const [s, val] = stateOf(node, f), label = graph.labels[f] || f;
-        const shown = s === "locked" ? val : s === "auto" ? res?.values?.[f] || "" : "";
-        if (shown) parts.push([f, shown, s]);
-        else ghosts.push(tok(s === "off" ? `+ ${label}` : `${label}: ${res?.why_of?.[f] || "nothing fits"}`, "ghost", s === "off" ? "Left out. Click to add it." : "The web found nothing that fits. Click to choose.", (a) => pick(f, a), f));
-      }
-      if (!parts.length && !ghosts.length) continue;
-      const line = [];
-      parts.forEach(([f, text, s], i) => {
-        const lead = LEAD[f] || "";
-        if (i) line.push(lead ? ". " + lead : ", ");
-        else if (lead) line.push(lead);
-        line.push(tok(i || lead ? text : cap(text), s, `${graph.labels[f] || f}: ${s === "auto" ? "the web's pick, " + (res?.why_of?.[f] || "") : "yours"}`, (a) => pick(f, a), f));
-      });
-      if (parts.length) line.push(".");
-      lines.push(say(...line, ...ghosts));
+    for (const f of SCENE.flat()) {
+      if (!graph.order.includes(f) || unused[f]) continue;
+      const [s, val] = stateOf(node, f), label = graph.labels[f] || f;
+      const value = s === "locked" ? val : s === "auto" ? res?.values?.[f] : "";
+      const row = el("div", "vwma-setting");
+      const field = tok(value || (s === "off" ? "None" : res?.why_of?.[f] || "Choose"), value ? s : "ghost",
+        `${label}: ${res?.why_of?.[f] || s}`, (a) => pick(f, a), f);
+      field.setAttribute("aria-label", `${label}: ${field.textContent}`);
+      row.append(el("span", "", cap(label)), field);
+      lines.push(row);
     }
     const hint = el("p", "vwma-hint");
     const names = Object.keys(unused).map((f) => graph.labels[f] || f);
-    hint.append(el("b", "a", "dotted"), " is the web's pick, ", el("b", "m", "solid"), " is yours. Click any phrase to change it.",
-      names.length ? ` The ${res?.planned ? "reel" : "beats"} set the ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "");
+    hint.textContent = names.length ? `The ${res?.planned ? "reel" : "beats"} set the ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
     scene.body.replaceChildren(...lines, hint);
   }
 
@@ -590,7 +582,12 @@ export function openApp(node, graph, host) {
           choose(a, "Pace", "pace", [{ t: AUTO, label: "take it from the scene" }, ...values("pace").filter((p) => p !== AUTO).map((p) => ({ t: p, d: PACE_TIP[p] }))],
             `${cap(res.pace)}: ${res.pace_why}.`), "pace"),
         ` pace: ${n} shot${n === 1 ? "" : "s"}, planned by the web.`);
-      line.firstChild.textContent = /^[aeiou]/.test(res.reel) ? "An" : "A";
+      if (root.classList.contains("director")) {
+        const [preset, pace] = line.querySelectorAll(".vw-tok");
+        preset.textContent = cap(res.reel);
+        pace.textContent = cap(res.pace) + " pace";
+        line.replaceChildren(preset, "   /   ", pace, `   /   ${n} shot${n === 1 ? "" : "s"}`);
+      } else line.firstChild.textContent = /^[aeiou]/.test(res.reel) ? "An" : "A";
     } else if (!beats) {
       line = say("No reel. ", tok("Plan one", "ghost", "Choose a reel for the web to plan", (a) =>
         choose(a, "Reel", "reel", values("reel").map((t) => ({ t, label: t === OFF ? "no reel" : t, d: res?.reel_tips?.[t] || "" }))), "reel"));
@@ -604,6 +601,9 @@ export function openApp(node, graph, host) {
       }, "replan"));
     }
     const strip = el("div", "vwma-strip"), q = ratioOf(v("aspect_ratio"));
+    const referenceUrl = ref() ? pictureOf(res?.subjects?.[0]?.source || "Picture 1") : "";
+    monitor.reference(referenceUrl);
+    strip.style.setProperty("--frames", Math.max(4, n + 1));
     let source = null;
     strip.style.setProperty("--ar", String(q));
     strip.style.setProperty("--fw", q >= 1 ? "148px" : Math.round(132 * q) + 18 + "px");
@@ -615,7 +615,7 @@ export function openApp(node, graph, host) {
       if (i === me.sel) monitor.show(i, framing, move, res?.kind, q, times[i + 1] - times[i], s.cut);
       f.setAttribute("aria-pressed", i === me.sel);
       f.title = `Shot ${i + 1}: ${framing || "the scene's framing"}${move ? ", " + move : ""}`;
-      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q }) + arrowSVG(move);
+      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q, scenic: true }) + arrowSVG(move);
       pic.append(el("span", "no", String(i + 1)));
       f.append(pic, el("div", "cap", [framing ? SHORT[framingOf(framing)] : "", move.replace(/ shot$/, "")].filter(Boolean).join(" · ") || "—"));
       f.onclick = () => ((me.sel = i), paint(true));
@@ -692,6 +692,8 @@ export function openApp(node, graph, host) {
       ruler.append(h, label);
     });
     reel.body.replaceChildren(line, strip, ruler);
+    monitor.player.update({ source: referenceUrl, times, index: me.sel, shots: me.shots, res,
+      select: (index) => { me.sel = index; paint(true); } });
     const selected = strip.children[me.sel];
     if (selected) strip.scrollLeft = selected.offsetLeft - strip.firstChild.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }
@@ -743,6 +745,20 @@ export function openApp(node, graph, host) {
         line = say("At ", at, " s the camera ", tok(trans, c.trans ? mine("trans") : "locked", "How this shot begins", (a) => small(a, "How it begins", "trans", TRANS)), ` to `, framingTok,
           ". Camera: ", moveTok, " ", speedTok, " ", amountTok, ".");
       }
+      if (root.classList.contains("director")) {
+        const camera = el("div", "vd-camera");
+        const controls = [...line.querySelectorAll("input,.vw-tok")];
+        const labels = [...(i ? ["Start (s)", "Transition"] : []), "Framing", "Movement", "Speed", "Travel"];
+        framingTok.textContent = framing || "Scene";
+        speedTok.textContent = c.speed || "Default";
+        amountTok.textContent = c.amount || "Default";
+        controls.forEach((control, k) => {
+          const item = el("div");
+          item.append(el("span", "", labels[k]), control);
+          camera.append(item);
+        });
+        line = camera;
+      }
       const ta = el("textarea", "vwma-beats");
       ta.rows = Math.max(2, s.lines.length + 1);
       ta.value = s.lines.join("\n");
@@ -775,7 +791,7 @@ export function openApp(node, graph, host) {
         button(me.help ? "Hide help" : "How beats work", "", "The beats grammar", () => ((me.help = !me.help), paint(true)), "quiet"));
     tools.append(button(me.raw ? "Back to shots" : "All shots as text", "text", "Every shot's lines as one text, as the node keeps them", () => ((me.raw = !me.raw), (me.shots = null), paint(true)), "quiet"));
     body.push(tools);
-    if (res?.planned && !me.raw) body.push(el("p", "vwma-note", "The web planned this reel. Change a shot and the reel becomes yours: a new take then leaves the shots as they are."));
+    if (res?.planned && !me.raw) body.push(el("p", "vwma-note", "The web planned this reel. Editing a shot keeps the sequence for future takes."));
     shotSec.body.replaceChildren(...body);
   }
 
@@ -876,7 +892,8 @@ export function openApp(node, graph, host) {
 
   const sheet = el("div", "vwma-sheet");
   sheet.append(clip, cast, scene, more);
-  const monitor = studioLayout({ root, top, sheet, reel, shotSec, out });
+  const monitor = studioLayout({ root, top, sheet, reel, shotSec, out, redraw: () => paint(true) });
+  me.inspect = monitor.player.panel;
 
   function paint(force) {
     // typing in a section leaves that section as it is, so the caret stays; everything else follows the preview
@@ -902,6 +919,7 @@ export function openApp(node, graph, host) {
   me.paint = paint;
 
   function close() {
+    monitor.player.stop();
     me.lab?.close();
     closePop();
     for (const c of me.cards.values()) c.destroy();

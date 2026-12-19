@@ -54,14 +54,21 @@ The node keeps five ordinary widgets: `mode`, `seconds`, `aspect_ratio`, `megapi
 - who is in it and where, the size and the length (`864 × 480 · 10.1 s · 243 frames`);
 - the prompt as it will run, updated as you edit, before you run, with your Subject and Reference nodes included.
 
-**Edit** opens Studio over ComfyUI. The Prompt / Why / notes pane updates live. Esc or **Done** goes back to the graph.
+**Edit** opens H3 Megastudio in **Director**. Select a frame and adjust **Shot** controls. Open **Setup** for
+clip, cast and scene settings or **Script** for the live prompt, Why and notes. **Play reel** and the scrubber
+preview cut timing without queuing a render. With a connected reference, Director animates approximate crops of
+that single still, anchored near the upper centre. It does not infer poses, new angles, sound or subject movement.
+**View reference** shows the uncropped source. Without a picture the monitor shows a framing illustration. Esc or **Done** goes back to the graph.
 **Undo** and **Redo** step through the last 50 prompt edits while Studio is open. They do not change connected nodes
 or wires. Applied settings are ordinary node values: saved workflows and API runs need no new inputs.
 
 **Advanced** shows the full workspace; **Simple** pares it back. Drag panel dividers to resize them, or focus one and use the arrow keys. Double-click to reset. Select a shot to see a moving schematic, not a generated video. Pause or expand it for a closer look. Drag a frame onto another to reorder shots; like Earlier/Later, this resets cut times.
 
-Words that end up in the prompt are set as sentences. A phrase with a **dotted** line under it is the web's pick; a
-**solid** line is yours. Click any phrase to change it: its list opens with the best fits first (●●●) and why they
+The illustrated storyboard shows framing and camera movement, not the generated scenery. With a connected image,
+**View reference** switches the monitor to the source. **View storyboard** returns to the camera guide.
+
+In the Scene inspector each setting has its own row. Locked choices are teal. Click a value to change it:
+the list opens with the best fits first (●●●) and why they
 fit, the clashes greyed with the reason, and a search box that also takes your own words (type, Enter). The field opens with the current wording selected and the full list below it. Press End to append,
 click **Edit wording** to continue typing or type over the selection to replace. Esc cancels. Drag over a prompt passage to copy it; a click still selects its shot.
 

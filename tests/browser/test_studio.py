@@ -9,6 +9,16 @@ def test_studio_layout(page):
     assert not page.locator(".vwma-more").is_visible()
     page.get_by_role("button", name="Advanced", exact=True).click()
     assert page.locator(".vwma-more").is_visible()
+    assert page.locator(".vwma-setting [data-k=place]").count() == 1
+    assert page.locator(".vwma-screen .landscape").count() == 1
+    assert page.locator(".vwma-strip .landscape").count() == 5
+    page.evaluate("document.documentElement.dataset.vwmTheme = 'light'")
+    page.wait_for_function("""() => {
+        const b = document.querySelector('.vwma-beat-tools button');
+        return getComputedStyle(b).backgroundColor === 'rgb(250, 249, 247)';
+    }""", timeout=3000)
+    shot(page, "studio-light")
+    page.evaluate("document.documentElement.dataset.vwmTheme = 'dark'")
     output = page.locator(".vwma-out")
     width = output.bounding_box()["width"]
     page.get_by_role("separator", name="Prompt width").press("ArrowLeft")
@@ -65,3 +75,7 @@ def test_reference_thumbnail(page):
     page.wait_for_selector(".vwma-refs select")
     assert page.locator(".vwma-refs img").is_visible()
     page.wait_for_function("document.querySelector('.vwma-refs img')?.naturalWidth === 12")
+    page.get_by_role("button", name="View reference", exact=True).click(timeout=3000)
+    assert page.locator(".vwma-stage img").is_visible()
+    page.get_by_role("button", name="View storyboard", exact=True).click()
+    assert page.locator(".vwma-screen").is_visible()

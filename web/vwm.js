@@ -135,7 +135,7 @@ function setup(node, graph) {
   const take = button("New take", "take", "The next take: everything the web picked is picked again; what you locked stays",
     () => (setW(node, "seed", (Number(W(node, "seed")?.value) || 0) + 1), schedule(node, 0)), "vwm-take");
   const copy = button("", "copy", "Copy the prompt", () => navigator.clipboard?.writeText(st.res?.prompt || ""), "icon quiet vwm-copy");
-  ui.warn.onclick = () => st.res?.notes?.length && ((st.open().tab = "warn"), st.app.paint(true));
+  ui.warn.onclick = () => st.res?.notes?.length && ((st.open().tab = "warn"), st.app.inspect("Script"), st.app.paint(true));
   ui.strip.onclick = st.open;
   const bar = el("div", "vwm-bar");
   bar.append(edit, take, copy, el("span", "grow"), ui.warn);
