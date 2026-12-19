@@ -5,6 +5,12 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Reference to video: beats you wrote yourself keep their style and ambience when `reel` is left on Trailer. Before,
+  they lost both and the soundscape read `N/A`. A trailer the app wrote into `beats` stays quiet, as planned.
+- A held posture: the close moving shot of In action no longer says an animal "keeps running".
+
 ### Changed
 
 - H3 Megastudio opens in Director with a reference-based timing preview, shot controls and a full-width timeline.
@@ -13,7 +19,7 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cues. Choose Showcase for the previous reel. Saved Showcase settings and custom beats still work.
 - Sequence adds visual and sound cues across existing shots in one edit.
 - Searchable Action, Sound and Scene tools and a single button to fill empty shots. Expanded the scene and cast
-  library while keeping the default showcase. Other automatic picks may differ for the same seed.
+  library while keeping the default showcase. A saved seed now picks a different place, style or sound in most scenes, because the lists are longer: lock a pick to keep it.
 - More room for editing shots, less for the schematic. Drag to select prompt text without jumping shots.
 - Scene, subject and framing pickers start with the current wording instead of a blank field.
 

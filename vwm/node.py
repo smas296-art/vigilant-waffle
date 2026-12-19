@@ -150,9 +150,11 @@ def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed=
         if picks[f][0] == G.AUTO:
             picks[f] = (G.OFF, "")
     # Do not restyle an unknown character or layer random effects over the trailer's own cues.
-    # Apply the same policy to a plan materialised as beats by Studio or Take Lab.
+    # Apply the same policy to a plan materialised as beats by Studio or Take Lab: it still holds planner lines.
+    # Beats a person wrote carry no cues of the trailer's, so they keep their style and ambience.
     quiet = {}
-    if mode == "ref2va" and reel == "trailer":
+    written = bool(own) and any(R.is_planned(ln) for ln in own.splitlines())
+    if mode == "ref2va" and reel == "trailer" and (planned or written):
         for field, reason in (("style", "follow Picture 1"), ("ambience", "use shot sounds")):
             if picks[field][0] == G.AUTO:
                 picks[field] = (G.OFF, "")
