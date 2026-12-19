@@ -211,6 +211,7 @@ HELD = {
     "unveil": "S1 comes back into full view, its posture unchanged",
     "enter": "S1 moves into view from one side, in its own way of moving",
     "act": "S1 picks up speed, moving in its own way",
+    "act_close": "S1 keeps moving in its own way, focused on what lies ahead",
     "pivot": "S1 turns sharply and changes direction, its posture unchanged",
     "stop": "S1 slows to a stop and holds still in its own posture",
     "hold": "S1 stays quietly in its own posture, almost still",

@@ -69,7 +69,7 @@ made here that H3 has not been proven to need.
   "the main subject in <Picture 1>", `fully_preserved`, and a picture reference is taken as given. The reel's words say
   where to look and what moves, not what the subject wears or looks like. The five-shot arc (opening, signal,
   launch, pivot, hero) and seeded sound cues are editorial choices, not H3 requirements. Short cuts retain the
-  ending. Auto style and ambience are omitted for reference trailers; manual picks win. The planner reads text,
+  ending. Auto style and ambience are omitted for reference trailers, planned or written into beats by the app; manual picks win, and beats a person wrote keep both. The planner reads text,
   not image pixels. The retention line asks H3 to prefer the picture, not a guarantee of identity.
 - A subject kept from a picture or video and not named is written the same way ("the main subject in <Picture 2>").
 - The owner reported good clips on H3 from version 2.0's default (December 2026: "the clips are perfect"). That

@@ -229,3 +229,27 @@ def test_a_picture_a_subject_names_needs_no_reference_node():
     ref = N.VWMReference().run(**N._fill(N.VWMReference, {}))[0]
     r = N.prompt_result(N._fill(N.VWMPrompt, {}), sub("Picture 2", sub("Picture 1")), ref)
     assert any("no reference is <Picture 2>" in n for n in r["notes"])
+
+
+def test_a_held_posture_is_kept_by_every_reel():
+    """No reel names a posture or a gait for a person or an animal whose posture is held from the reference."""
+    gait = re.compile(r"\bS1 [^.]*\b(stands?|sits?|runs?|running|walks?|strides?|bounds?|crouch\w*|kneels?)\b")
+    for reel in R.REELS:
+        for kind in ("person", "animal"):
+            text, _ = R.plan(reel, kind, "steady", 15.1, 3, held=True)
+            said = [ln for ln in text.splitlines() if ln.startswith("S1 ") and gait.search(ln)]
+            assert not said, (reel, kind, said)
+
+
+def test_your_own_beats_keep_their_style_and_ambience():
+    """The trailer goes quiet (no style, no ambience) because it carries its own cues. Beats you wrote carry none, so
+    with the reel left at its default they keep both; a trailer written into beats by the app stays quiet."""
+    P = lambda **k: N.prompt_result(N._fill(N.VWMPrompt, dict({"mode": "ref2va", "seed": 2}, **k)), None, None)
+    mine = P(beats="S1 waves at the camera\ncut: close-up of S1, push in\nS1 smiles")
+    assert mine["values"]["ambience"] and "overall_soundscape:\nN/A" not in mine["prompt"]
+    assert "use shot sounds" not in str(mine["why"])
+    plan = P()
+    assert not plan["values"]["ambience"] and not plan["values"]["style"]
+    kept = P(beats=plan["plan"])
+    assert not kept["values"]["ambience"] and not kept["values"]["style"]
+    assert kept["prompt"] == plan["prompt"]

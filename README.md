@@ -260,7 +260,7 @@ cut: ?
 
 While `beats` is empty the web plans the clip. A new H3 Prompt node is set to reference to video, 10 seconds, reel
 `trailer`. In reference mode, automatic style and ambience are left out for Trailer so the picture and shot cues
-lead. You can still choose either explicitly. Saved Showcase reels keep their old direction. To try Trailer in an
+lead. You can still choose either explicitly, and beats you write yourself keep both. Saved Showcase reels keep their old direction. To try Trailer in an
 existing workflow, choose **Trailer** with empty beats; save a copy before clearing manual shots.
 
 What it plans from:

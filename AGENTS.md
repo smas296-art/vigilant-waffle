@@ -20,6 +20,10 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 | `web/vwm.js` | the cards on the H3 Prompt and H3 Subject nodes, and the live preview |
 | `web/app.js` | the app: the full-window screen that Edit opens (clip, cast, the scene as a sentence, the storyboard and the selected shot, the prompt beside them) |
 | `web/ui.js` | the shared look (`--vw-*` colours and type, light and dark), drawn icons, the list picker, widget and chain helpers, and the Subject card |
+| `web/studio.js` | the Studio layout of the app: resizable panes, the moving monitor, the Simple and Advanced views |
+| `web/director.js` | the Director view the app opens in: the reference crop per framing, Play reel, the Shot, Setup and Script panels |
+| `web/lab.js`, `web/variations.js` | undo and redo, and Take Lab: four variants side by side, kept shots and scene fields, favourites, mixing single shots |
+| `web/beatTools.js` | the Action, Sound, Scene and Sequence pickers on a shot, and Fill empty |
 | `web/board.js`, `web/shots.js` | pure helpers: `board.js` draws a storyboard frame from a framing, a kind and a ratio; `shots.js` writes the app's shots as beats text |
 | `examples/` | the example workflow and the same as a ComfyUI app; widget values follow the nodes' input order (`tests/test_example_workflow.py`) |
 | `vwm/size.py` | width and height from aspect ratio and megapixels (ComfyUI's Resolution Selector maths) |
@@ -40,6 +44,13 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 - A node input added, removed or moved -> `examples/*.json` widget values in the same order (both files).
 - Anything a person sees on a card or in the app (`web/vwm.js`, `web/app.js`, `web/ui.js`) -> `tests/browser/test_panel_real.py` and the README's card and app sections.
 - The beats grammar (`vwm/beats.py`) -> its docstring (the node's tooltip), the README's Beats section, and the shot editor in `web/app.js`, which writes the same lines through `web/shots.js` (`tests/test_js_parity.py`).
+- A reel the planner can write (`REELS` in `vwm/reels.py`) -> a held line (`HELD`) for every role that names a posture or
+  a gait (`tests/test_reels.py`), the node's `reel` tooltip, the README, and `CHANGELOG.md` if a new node starts on it.
+- The quiet rule (no style, no ambience in reference to video) belongs to the trailer's own lines, planned or written
+  into `beats` by the app; beats a person wrote keep both (`vwm/node.py`, `tests/test_reels.py`).
+- A view of the app (`web/studio.js`, `web/director.js`, `web/lab.js`, `web/beatTools.js`) -> its test in `tests/browser/`
+  and the README; its colours come from the `--vw-*` tokens in `web/ui.js`, not from new hex values.
+- An option added to `web/graph.json` changes what a saved seed picks -> say so in `CHANGELOG.md`.
 - A version -> `pyproject.toml`, `__init__.py` and the top of `CHANGELOG.md` together (`tests/test_version.py`).
 
 ## Before you push
