@@ -2,8 +2,18 @@
 import { button, css, el } from "./ui.js";
 import { arrowOf, framingOf, SHORT } from "./board.js";
 
-const crop = { full: 1.08, medium: 1.55, close: 2.6, detail: 3.6, low: 1.28, high: 1.25, shoulder: 1.7, side: 1.4 };
+export const crop = { full: 1.08, medium: 1.55, close: 2.6, detail: 3.6, low: 1.28, high: 1.25, shoulder: 1.7, side: 1.4 };
 const clock = (s) => `00:${s.toFixed(1).padStart(4, "0")}`;
+
+export function cameraPose(plate, move, t) {
+  const direction = arrowOf(move || "");
+  const travel = (t - .5) * 7;
+  const side = { right: -travel, left: travel, track: -travel, arc: travel }[direction];
+  const vertical = { up: travel, down: -travel }[direction];
+  const zoom = direction === "in" ? 1 + .1 * t : direction === "out" ? 1.1 - .1 * t : 1;
+  plate.style.translate = `${side || 0}% ${vertical || 0}%`;
+  plate.style.scale = side !== undefined || vertical !== undefined ? 1.09 : zoom;
+}
 
 export function director({ root, main, reel, shotSec, desk }) {
   css("vwm-director", CSS);
@@ -42,13 +52,7 @@ export function director({ root, main, reel, shotSec, desk }) {
     if (plate.isConnected && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const { times, index, res } = plan;
       const t = Math.min(1, Math.max(0, (sec - times[index]) / (times[index + 1] - times[index] || 1)));
-      const direction = arrowOf(res?.shot_cuts?.[index]?.move || "");
-      const travel = (t - .5) * 7;
-      const side = { right: -travel, left: travel, track: -travel, arc: travel }[direction];
-      const vertical = { up: travel, down: -travel }[direction];
-      const zoom = direction === "in" ? 1 + .1 * t : direction === "out" ? 1.1 - .1 * t : 1;
-      plate.style.translate = `${side || 0}% ${vertical || 0}%`;
-      plate.style.scale = side !== undefined || vertical !== undefined ? 1.09 : zoom;
+      cameraPose(plate, res?.shot_cuts?.[index]?.move, t);
     }
     seek.value = sec;
     timer.textContent = `${clock(sec)} / ${clock(+seek.max)}`;

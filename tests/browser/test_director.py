@@ -56,6 +56,20 @@ def test_source(page):
     page.click('.vwma-frame[data-i="1"]')
     assert page.locator(".vd-plate").evaluate("e => +e.style.getPropertyValue('--crop') > 1")
     shot(page, "director-close")
+    page.get_by_role("button", name="Presets", exact=True).click(timeout=2000)
+    page.wait_for_selector(".vp-card:nth-child(4) .vp-apply", timeout=4000)
+    assert page.locator(".vp-card").count() == 4
+    assert widget(page, "reel") == "trailer" and not widget(page, "beats")
+    page.get_by_role("button", name="Play all").click()
+    page.wait_for_function("document.querySelector('.vp-label').innerText.startsWith('2 /')", timeout=5000)
+    page.get_by_role("button", name="Stop", exact=True).click()
+    shot(page, "cinema-presets")
+    page.locator(".vp-card", has_text="Pursuit").locator(".vp-apply").click()
+    page.wait_for_function("document.querySelector('.vd-reel .vwma-say').innerText.includes('Pursuit')", timeout=3000)
+    assert widget(page, "reel") == "pursuit"
+    page.click(".vwl-undo")
+    page.wait_for_function("document.querySelector('.vd-reel .vwma-say').innerText.includes('Trailer')", timeout=3000)
+    page.click('.vwma-frame[data-i="1"]')
     before = page.locator(".vd-plate").evaluate("e => e.style.translate")
     page.locator(".vd-seek").fill("3.5")
     assert page.locator(".vd-plate").evaluate("e => e.style.translate") != before

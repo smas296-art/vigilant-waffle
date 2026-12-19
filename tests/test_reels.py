@@ -23,6 +23,23 @@ def test_trailer_cues_and_short_cuts():
     assert N.preview({"prompt": {"beats": N.SHOWCASE}})["reel"] == "showcase"
 
 
+@pytest.mark.parametrize("name", ["suspense", "pursuit", "luxury reveal"])
+def test_directed_cuts(name):
+    for seconds in range(1, 16):
+        for pace in R.PACES:
+            body = dict(reel=name, seconds=seconds, pace=pace)
+            result = N.preview({"prompt": body})
+            assert result["reel"] == name
+            times = result["shot_times"] + [result["seconds"]]
+            lengths = [round(b-a, 1) for a, b in zip(times, times[1:])]
+            assert len(lengths) == 1 or min(lengths) >= 1.2
+            assert "sound:" in result["plan"]
+            assert N.preview({"prompt": dict(body, beats=result["plan"])})["prompt"] == result["prompt"]
+            if seconds == 10 and pace == "steady":
+                assert max(lengths) - min(lengths) > 0.5
+                assert lengths[-1 if name != "suspense" else 0] == max(lengths)
+
+
 def test_the_kind_is_read_from_the_noun():
     for noun, kind in (("red sports car", "vehicle"), ("a woman on a horse", "person"), ("street musician", "person"),
                        ("lighthouse keeper", "person"), ("two cats", "animal"), ("old stone tower", "place"),

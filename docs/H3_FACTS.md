@@ -80,6 +80,11 @@ made here that H3 has not been proven to need.
   where they are in the picture, when it shows more than one.
 
 ## Planned reels, kinds and pace (mine)
+
+Suspense, Pursuit and Luxury Reveal use weighted cuts rounded to tenths. Each reserves 1.2 seconds per shot
+before distributing spare time. The framing choices, timed sounds and choreography are editorial suggestions,
+not H3 requirements or guarantees. Applying one does not analyse the picture or generate video.
+
 - The other reels (`reveal`, `in action`, `portrait`, `one take`), the lines for an animal, a vehicle, an object and a
   place, the shot counts for other lengths and paces (about two seconds a shot; calm ×1.3, brisk ×0.75; never under
   1.2 seconds), and the choice among two or three camera moves a shot: all my choices, none run on H3 yet. They are
