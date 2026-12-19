@@ -101,6 +101,8 @@ def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed=
         named = [int(m.group(1)) for m in (re.match(r"Picture (\d+)$", s.get("source") or "") for s in subs) if m]
         refs[0:0] = [{"kind": "picture", "role": W.PIC_ROLES[0]} for _ in range(min(max(named, default=0), 4))]
     own = beats_text if (beats_text or "").strip() and beats_text.strip() != SHOWCASE.strip() else ""
+    if not own and (beats_text or "").strip() and reel == "trailer":
+        reel = "showcase"  # a pre-planner workflow with the literal legacy reel
     planned = not own and reel in R.REELS
 
     def kind_from(noun):
@@ -147,7 +149,16 @@ def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed=
     for f in unused:
         if picks[f][0] == G.AUTO:
             picks[f] = (G.OFF, "")
+    # Do not restyle an unknown character or layer random effects over the trailer's own cues.
+    # Apply the same policy to a plan materialised as beats by Studio or Take Lab.
+    quiet = {}
+    if mode == "ref2va" and reel == "trailer":
+        for field, reason in (("style", "follow Picture 1"), ("ambience", "use shot sounds")):
+            if picks[field][0] == G.AUTO:
+                picks[field] = (G.OFF, "")
+                quiet[field] = reason
     res = G.resolve(graph, picks, fill, seed, weights, ban, extra, first, ("subject",) if kind else ())
+    res.why.update(quiet)
     v = dict(res.values)
     for f, reason in unused.items():
         if v.get(f):
@@ -297,7 +308,7 @@ class VWMPrompt:
                     "weights": ("STRING", {"default": "", "tooltip": "neon=3, fog=0.5 : how often the seed picks options with these words"}),
                     "ban": ("STRING", {"default": "", "tooltip": "words, comma separated: options with them are never picked"}),
                     # new inputs go last, so a workflow saved before them keeps every value in its place
-                    "reel": (REELS, {"default": "showcase", "tooltip": "The clip planned for you when beats is empty: "
+                    "reel": (REELS, {"default": "trailer", "tooltip": "The clip planned for you when beats is empty: "
                                      + "; ".join(f"{k}: {t}" for k, t in R.REEL_TIPS.items()) + "."}),
                     "subject_kind": (KIND_LIST, {"tooltip": "What Subject 1 is, so a planned reel has it do what it can do. "
                                                             "(auto) reads it from the subject's words."}),
@@ -311,7 +322,7 @@ class VWMPrompt:
     CATEGORY = CAT
 
     def run(self, mode, seed, fill, move_speed, move_amount, beats, sections, weights, ban, subjects=None, refs=None,
-            seconds=SEC_DEFAULT, aspect_ratio=Z.RATIOS[0], megapixels=Z.MP_DEFAULT, reel="showcase", subject_kind=AUTO_,
+            seconds=SEC_DEFAULT, aspect_ratio=Z.RATIOS[0], megapixels=Z.MP_DEFAULT, reel="trailer", subject_kind=AUTO_,
             pace=AUTO_, **kw):
         r = prompt_result(dict(kw, mode=mode, seconds=seconds, seed=seed, fill=fill, move_speed=move_speed,
                                move_amount=move_amount, beats=beats, sections=sections, weights=weights, ban=ban,
@@ -337,7 +348,7 @@ def prompt_result(w, subjects=None, refs=None):
         extra.append(f"megapixels is {mp:g}; it is kept between {Z.MP_MIN:g} and {Z.MP_MAX:g}.")
     r = build_full(w.get("mode", "ref2va"), W.frames_of(secs), int(w.get("seed", 0)), w.get("fill", "full"), fields,
                    _opt(w.get("move_speed")), _opt(w.get("move_amount")), w.get("beats", ""), w.get("sections", ""),
-                   w.get("weights", ""), w.get("ban", ""), subjects, refs, g, w.get("reel", "showcase"),
+                   w.get("weights", ""), w.get("ban", ""), subjects, refs, g, w.get("reel", "trailer"),
                    _opt(w.get("subject_kind")), _opt(w.get("pace")))
     r["width"], r["height"] = Z.mp_size(w.get("aspect_ratio", Z.RATIOS[0]), mp)
     r["seconds"] = float(W.seconds(r["frames"]))

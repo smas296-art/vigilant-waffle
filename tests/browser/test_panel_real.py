@@ -107,13 +107,13 @@ def test_the_card_on_the_node(page):
     # the reel, one frame a shot, drawn (no pictures, no emoji)
     assert page.locator(".vwm-strip .f").count() == 5
     assert page.locator(".vwm-strip .f svg .figure").count() == 5
-    assert "showcase, steady pace: 5 shots" in page.locator(".vwm-strip").get_attribute("title")
-    # the default is a showcase of Subject 1 as Picture 1 shows them
+    assert "trailer, steady pace: 5 shots" in page.locator(".vwm-strip").get_attribute("title")
+    # the default is a trailer of Subject 1 as Picture 1 shows them
     assert text(page).startswith("subject_definitions:\n<Subject 1> is the main subject in <Picture 1>.")
     opts = page.evaluate("() => Object.fromEntries(['seconds', 'megapixels'].map(n => { const o = window.vwmNode.widgets.find(w => w.name === n).options; return [n, [o.min, o.max]]; }))")
     assert opts == {"seconds": [1, 15], "megapixels": [0.1, 1]}
     assert widget(page, "aspect_ratio") == "16:9 (Widescreen)"
-    assert widget(page, "beats") == "" and widget(page, "reel") == "showcase"  # the web plans the reel
+    assert widget(page, "beats") == "" and widget(page, "reel") == "trailer"  # the web plans the reel
     # the seed stays put after a run, so the preview is the take that runs
     assert page.evaluate("() => window.vwmNode.widgets.find(w => w.name === 'control_after_generate')?.value") == "fixed"
 
@@ -129,7 +129,7 @@ def test_new_take_on_the_card(page):
     page.click(".vwm .vwm-take")
     page.wait_for_function("s => window.vwmNode.widgets.find(w => w.name === 'seed').value === s + 1", arg=seed)
     page.wait_for_function("t => document.querySelector('.vwm-out').textContent !== t", arg=before)
-    # a new take plans the shots again too: only the camera of a shot can differ, never its place in the reel
+    # a new take plans the shots again too: the camera and sound motif can differ, not the shot order
     page.evaluate("s => { const w = window.vwmNode.widgets.find(w => w.name === 'seed'); w.value = s; w.callback?.(s); }", seed)
     page.wait_for_function("t => document.querySelector('.vwm-out').textContent === t", arg=before)
 
@@ -146,7 +146,8 @@ def test_the_app_opens_on_one_screen_with_the_scene_as_a_sentence(page):
     assert box["strip"] < box["view"] and box["page"] < 1300 and box["controls"] < 70, box
     # every phrase of the scene is the web's pick, said in sentences; what the reel settles is not asked
     states = page.evaluate("() => Object.fromEntries([...document.querySelectorAll('.vwma .vw-tok[data-k]')].map(t => [t.dataset.k, t.dataset.s]))")
-    assert all(states[f] == "auto" for f in ("style", "place", "time", "light", "lens", "ambience", "music")), states
+    assert all(states[f] == "auto" for f in ("place", "time", "light", "lens", "music")), states
+    assert states["style"] == states["ambience"] == "ghost"
     assert not any(f in states for f in ("framing", "move", "action"))
     assert "The reel set the framing, camera move and action." in page.locator(".vwma-hint").inner_text()
     # a phrase opens its list, best fit first, with why; choosing locks the field
@@ -195,7 +196,7 @@ def test_takes_keep_and_free(page):
     # keep the take: the scene is locked and the reel is written down, so the next take changes nothing
     page.wait_for_timeout(500)
     page.locator(".vwma-top .vw-btn", has_text="Keep take").click()
-    page.wait_for_function("""() => ['place', 'time', 'light', 'style', 'ambience'].every(f => document.querySelector(`.vwma .vw-tok[data-k='${f}']`)?.dataset.s === 'locked')""")
+    page.wait_for_function("""() => ['place', 'time', 'light'].every(f => document.querySelector(`.vwma .vw-tok[data-k='${f}']`)?.dataset.s === 'locked')""")
     page.wait_for_function("() => window.vwmNode.widgets.find(w => w.name === 'beats').value.startsWith('shot: ')")
     shown(page, "Your own beats", ".vwma-page")
     page.wait_for_timeout(500)
@@ -209,7 +210,7 @@ def test_takes_keep_and_free(page):
     page.wait_for_function("() => window.vwmNode.widgets.find(w => w.name === 'beats').value === ''")
     shown(page, "planned by the web", ".vwma-page")
     page.locator(".vwma-top .vw-btn", has_text="Free all").click()
-    page.wait_for_function("""() => ['place', 'time', 'light', 'style', 'ambience', 'mood'].every(f => document.querySelector(`.vwma .vw-tok[data-k='${f}']`)?.dataset.s === 'auto')""")
+    page.wait_for_function("""() => ['place', 'time', 'light', 'mood'].every(f => document.querySelector(`.vwma .vw-tok[data-k='${f}']`)?.dataset.s === 'auto')""")
     assert widget(page, "place_text") == "" and widget(page, "place") == "(auto)"
 
 
@@ -290,7 +291,7 @@ def test_cast_kind_hold_and_look(page):
     shown(page, "<Subject 1> is the red fox in <Picture 1>.")
     page.wait_for_function("() => [...document.querySelectorAll('.vwms-who')].every(w => w.textContent === 'red fox')", timeout=10000)
     assert tok(page, "kind").inner_text() == "an animal"
-    shown(page, "from head to tail")
+    shown(page, "pauses in profile, alert")
     # how firmly the reference is kept, and where it is shown
     pick(page, "ret1", item="in part")
     page.wait_for_function(f"() => ({sub})().widgets.find(w => w.name === 'retention').value === 'partially_preserved'")
@@ -436,7 +437,7 @@ def example(name):
 
 
 def test_example_workflow_opens_with_a_live_preview(page):
-    """The example as you would drag it in: the card shows the showcase of its chain without a run.
+    """The example as you would drag it in: the card shows the trailer of its chain without a run.
     (The stand-in has no models, so ComfyUI's own H3 and loader nodes show as missing here; ours must not.)"""
     pg = fresh(page, example("visual-word-magic_ref2va.json"))
     try:

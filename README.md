@@ -9,7 +9,7 @@ part of the prompt can be added to or replaced.
 > is my own choice is listed in [docs/H3_FACTS.md](docs/H3_FACTS.md).
 
 Modes: **t2va** (text to video with audio) and **ref2va** (full reference), in one shot or several. A new H3 Prompt node
-starts as a **showcase of Subject 1**: a reel of whoever or whatever Picture 1 shows, kept as the picture shows it,
+starts as a **trailer for Subject 1**: a reel of whoever or whatever Picture 1 shows, kept as the picture shows it,
 planned for the clip's length and for what the subject is (a person, an animal, a vehicle, an object, a place).
 
 ## Install
@@ -33,9 +33,9 @@ canvas walks through it:
 
 - **H3 Subject S1** is kept whole from Picture 1 (`fully_preserved`): every look part reads *kept*, so the clip shows
   the details the picture shows. If the picture shows an unusual build or posture, set **hold** (below).
-- **H3 Prompt** plans the showcase: at ten seconds, five shots of S1 (the full view, a close-up, the finest details, a
-  low angle, a walk toward the camera) in a scene the web picks around them. **New take** picks another scene and
-  another cut of the reel.
+- **H3 Prompt** plans a ten-second trailer. A character starts in profile, reacts to a cue, breaks into a run,
+  changes direction and holds the camera's gaze. **New take** changes the scene, camera choices and sound motif.
+  The prompt builder does not inspect pixels: it assumes a person unless the name or kind says otherwise.
 - The reel and the prompt show live on the H3 Prompt node's card. The prompt, length, width and height feed ComfyUI's
   **MiniMax H3 Reference to Video** node, wired to sampling, decode and **Save Video** like the H3 template. Nothing to
   set by hand.
@@ -78,7 +78,7 @@ click **Edit wording** to continue typing or type over the selection to replace.
 - **Scene**: the style; the place, time, weather, light and mood; the lens; the sound and the music. Each list has
   **Let the web pick**, **Leave out** and **Another** (lock the next best fit). A field the reel or your beats already
   settle (framing, camera move, action) is not asked.
-- **Reel**: *A showcase at a steady pace: 5 shots, planned by the web.* The reel and the pace are phrases you click.
+- **Reel**: *A trailer at a steady pace: 5 shots, planned by the web.* The reel and the pace are phrases you click.
   Under it is the storyboard, one frame a shot in the clip's shape, and a ruler with each shot's share of the clip:
   click a frame to select the shot, drag a cut along the ruler to move it, **+** adds a shot.
 - **Shot n**: the selected shot as a sentence (how it begins and when, its framing, its camera move, pace and amount)
@@ -145,7 +145,7 @@ The Subject node's inputs fold into a card (**Change the look** in the app shows
 | `<field>_text` | your own words: lock the field to them. They still join the web: "a flooded tunnel" counts as wet, dark, inside |
 | `move_speed`, `move_amount` | slow / fast, small / large for the first shot's camera move |
 | `beats` | what happens, in order, and the shots (below). Empty on a new node: the reel is planned |
-| `reel` | the clip planned for you while `beats` is empty: `showcase`, `reveal`, `in action`, `portrait`, `one take`, or `(off)` (below) |
+| `reel` | the clip planned for you while `beats` is empty: `trailer`, `showcase`, `reveal`, `in action`, `portrait`, `one take`, or `(off)` (below) |
 | `subject_kind` | what Subject 1 is: person, animal, vehicle, object or place. `(auto)` reads it from the subject's words |
 | `pace` | how fast a planned reel cuts: `calm`, `steady`, `brisk`. `(auto)` takes it from the scene |
 | `sections` | `+soundscape: A door creaks.` adds to a section; `=music: A lone cello.` replaces it. Names: description, soundscape, music, and in ref2va definitions, summary, retention |
@@ -252,7 +252,11 @@ cut: ?
 ### Planned reels (the default)
 
 While `beats` is empty the web plans the clip. A new H3 Prompt node is set to reference to video, 10 seconds, reel
-`showcase`. What it plans from:
+`trailer`. In reference mode, automatic style and ambience are left out for Trailer so the picture and shot cues
+lead. You can still choose either explicitly. Saved Showcase reels keep their old direction. To try Trailer in an
+existing workflow, choose **Trailer** with empty beats; save a copy before clearing manual shots.
+
+What it plans from:
 
 - **The reel.** `showcase`: Subject 1 from every side (the full view, a close-up, the details, a low angle, a last
   walk in). `reveal`: the details first, the whole last. `in action`: Subject 1 moving (in, at full pace, close, a

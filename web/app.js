@@ -598,7 +598,7 @@ export function openApp(node, graph, host) {
       line = say(`Your own beats: ${n} shot${n === 1 ? "" : "s"}. `, tok("Let the web plan again", "ghost", "Clear your beats, so the reel is planned again", () => {
         if (!confirm("Clear your beats and let the web plan the reel again?")) return;
         me.shots = null;
-        if (v("reel") === OFF) setW(node, "reel", "showcase");
+        if (v("reel") === OFF) setW(node, "reel", "trailer");
         set("beats", "");
         paint(true);
       }, "replan"));

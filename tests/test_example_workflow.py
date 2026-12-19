@@ -65,7 +65,8 @@ def test_example_runs():
         prompt_node = next(n for n in ours if n["type"] == "VWMPrompt")
         prompt, why, warn, length, width, height = run(w, prompt_node["id"], {})
         assert prompt.strip() and "?" not in prompt and length in (124, 243, 362, 481)
-        if kwargs(prompt_node)["mode"] == "ref2va":  # the showcase: Subject 1 kept whole from Picture 1, in five shots
+        if kwargs(prompt_node)["mode"] == "ref2va":  # the trailer: Subject 1 kept whole from Picture 1, in five shots
+            assert kwargs(prompt_node)["reel"] == "trailer" and "holds the gaze" in prompt
             assert prompt.startswith("subject_definitions:\n<Subject 1> is the main subject in <Picture 1>.")
             assert "across 5 shots." in prompt and "[Shot 5] At 00:08.100, the camera cuts to a medium shot of <Subject 1>." in prompt
             assert "fully_preserved - <Subject 1> keeps the look defined by <Picture 1> exactly as it appears." in prompt

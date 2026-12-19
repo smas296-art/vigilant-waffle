@@ -14,6 +14,15 @@ def test_the_classic_showcase_is_the_reel_that_was_tried_on_h3():
     assert text == N.SHOWCASE and len(why) == 5
 
 
+def test_trailer_cues_and_short_cuts():
+    assert R.roles_of("trailer", 5) == ["opening", "signal", "launch", "pivot", "hero"]
+    for n in range(1, 8):
+        assert R.roles_of("trailer", n)[-1] == "hero"
+    assert len({tuple(line for line in R.plan("trailer", seed=s)[0].splitlines()
+                      if line.startswith("sound:")) for s in range(3)}) == 3
+    assert N.preview({"prompt": {"beats": N.SHOWCASE}})["reel"] == "showcase"
+
+
 def test_the_kind_is_read_from_the_noun():
     for noun, kind in (("red sports car", "vehicle"), ("a woman on a horse", "person"), ("street musician", "person"),
                        ("lighthouse keeper", "person"), ("two cats", "animal"), ("old stone tower", "place"),
