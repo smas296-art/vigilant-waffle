@@ -6,6 +6,12 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+
+- Studio: a resizable workspace with a moving storyboard preview, draggable shots and prompt undo/redo.
+- Take Lab: compare four prompt variants, keep shots and scene fields, save favourites for this session and mix
+  individual shots without queuing a video. No change to workflow inputs or the default showcase.
+
+### Added
 - **Planned reels.** With `beats` empty the web plans the clip: `reel` (`showcase`, `reveal`, `in action`, `portrait`,
   `one take`, or `(off)`), cut for the clip's `seconds` and a `pace` (`calm`, `steady`, `brisk`, or `(auto)` from the
   scene): a showcase is 3 shots at 5 seconds, 5 at 10, 7 at 15. A new take is another scene and another cut of the reel.

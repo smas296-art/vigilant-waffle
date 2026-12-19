@@ -5,6 +5,7 @@
 import { app as comfy } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { SHORT, arrowSVG, frameSVG, framingOf, ratioOf } from "./board.js";
+import { studioLayout } from "./studio.js";
 import { shotsToText } from "./shots.js";
 import { AUTO, OFF, W, button, chainNodes, closePop, css, el, icon, listPicker, popOpen, setW, subjectCard, theme } from "./ui.js";
 
@@ -475,7 +476,16 @@ export function openApp(node, graph, host) {
         s.onchange = () => (setW(n, name, s.value), change(), paint(true));
         return s;
       };
-      list.append(el("b", "", kind === "audio" ? "Audio" : `${cap(kind)} ${count[kind]}`), sel("role", true),
+      const label = el("b", "", kind === "audio" ? "Audio" : `${cap(kind)} ${count[kind]}`);
+      const url = kind === "picture" && pictureOf(label.textContent);
+      if (url) {
+        const img = el("img");
+        img.alt = "";
+        img.onerror = () => img.remove();
+        img.src = url;
+        label.prepend(img);
+      }
+      list.append(label, sel("role", true),
         sel(kind === "video" ? "soundtrack" : "voice_of", kind !== "picture"), sel("layer", kind === "audio"),
         button("", "x", "Remove this reference (its node is deleted)", () => removeFromChain(n, "refs"), "icon quiet"));
     }
@@ -549,6 +559,15 @@ export function openApp(node, graph, host) {
   const writeShots = (ms = 300) => set("beats", shotsToText(me.shots), ms);
   const cutOf = (i) => me.shots[i].cut || (me.shots[i].cut = blank(i));
   const pinTimes = (res) => me.shots.forEach((s, i) => i && (cutOf(i).at = res?.shot_times?.[i] ?? null));
+  function reorder(from, to) {
+    if (me.raw || from === to || to < 0 || to >= me.shots.length) return;
+    const [shot] = me.shots.splice(from, 1);
+    me.shots.splice(to, 0, shot);
+    for (const x of me.shots) if (x.cut) x.cut.at = null;
+    me.sel = to;
+    writeShots(0);
+    paint(true);
+  }
   function paintReel() {
     const res = host.res();
     const n = me.shots.length, dur = res?.seconds || Number(v("seconds")) || 10;
@@ -578,6 +597,7 @@ export function openApp(node, graph, host) {
       }, "replan"));
     }
     const strip = el("div", "vwma-strip"), q = ratioOf(v("aspect_ratio"));
+    let source = null;
     strip.style.setProperty("--ar", String(q));
     strip.style.setProperty("--fw", q >= 1 ? "148px" : Math.round(132 * q) + 18 + "px");
     me.shots.forEach((s, i) => {
@@ -585,12 +605,32 @@ export function openApp(node, graph, host) {
       const framing = s.cut?.framing || c.framing || "", move = s.cut?.move || c.move || "";
       f.type = "button";
       f.dataset.i = i;
+      if (i === me.sel) monitor.show(i, framing, move, res?.kind, q, times[i + 1] - times[i], s.cut);
       f.setAttribute("aria-pressed", i === me.sel);
       f.title = `Shot ${i + 1}: ${framing || "the scene's framing"}${move ? ", " + move : ""}`;
       pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q }) + arrowSVG(move);
       pic.append(el("span", "no", String(i + 1)));
       f.append(pic, el("div", "cap", [framing ? SHORT[framingOf(framing)] : "", move.replace(/ shot$/, "")].filter(Boolean).join(" · ") || "—"));
       f.onclick = () => ((me.sel = i), paint(true));
+      f.draggable = !me.raw;
+      f.ondragstart = (e) => {
+        source = i;
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", `Shot ${i + 1}`);
+      };
+      f.ondragover = (e) => {
+        if (source === null) return;
+        e.preventDefault();
+        f.classList.add("drop");
+      };
+      f.ondragleave = () => f.classList.remove("drop");
+      f.ondragend = () => (source = null);
+      f.ondrop = (e) => {
+        if (source === null) return;
+        e.preventDefault();
+        f.classList.remove("drop");
+        reorder(source, i);
+      };
       strip.append(f);
     });
     const add = el("button", "vwma-frame add"), plus = el("div", "pic");
@@ -645,6 +685,8 @@ export function openApp(node, graph, host) {
       ruler.append(h, label);
     });
     reel.body.replaceChildren(line, strip, ruler);
+    const selected = strip.children[me.sel];
+    if (selected) strip.scrollLeft = selected.offsetLeft - strip.firstChild.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }
   function paintShot() {
     const res = host.res(), n = me.shots.length, i = me.sel, s = me.shots[i], dur = res?.seconds || 10;
@@ -703,15 +745,7 @@ export function openApp(node, graph, host) {
       body.push(line, ta);
       if (me.help) body.push(el("p", "vwma-help", BEATS_HELP));
     }
-    const swap = (d) => () => {
-      const j = i + d;
-      if (j < 0 || j >= n) return;
-      [me.shots[i], me.shots[j]] = [me.shots[j], me.shots[i]];
-      for (const x of me.shots) if (x.cut) x.cut.at = null; // the times were of the old order
-      me.sel = j;
-      writeShots(0);
-      paint(true);
-    };
+    const swap = (d) => () => reorder(i, i + d);
     const tools = el("div", "vwma-tools");
     if (!me.raw)
       tools.append(button("Earlier", "left", "Move this shot earlier", swap(-1), "quiet"), button("Later", "right", "Move this shot later", swap(1), "quiet"),
@@ -832,12 +866,8 @@ export function openApp(node, graph, host) {
   }
 
   const sheet = el("div", "vwma-sheet");
-  sheet.append(clip, cast, scene, reel, shotSec, more);
-  const page = el("div", "vwma-page");
-  page.append(sheet);
-  const main = el("div", "vwma-main");
-  main.append(page, out);
-  root.append(top, main);
+  sheet.append(clip, cast, scene, more);
+  const monitor = studioLayout({ root, top, sheet, reel, shotSec, out });
 
   function paint(force) {
     // typing in a section leaves that section as it is, so the caret stays; everything else follows the preview
@@ -858,10 +888,12 @@ export function openApp(node, graph, host) {
     }
     for (const [name, input] of Object.entries(moreInputs)) if (document.activeElement !== input) input.value = v(name) ?? "";
     paintOut();
+    me.lab?.paint();
   }
   me.paint = paint;
 
   function close() {
+    me.lab?.close();
     closePop();
     for (const c of me.cards.values()) c.destroy();
     root.remove();
@@ -873,9 +905,10 @@ export function openApp(node, graph, host) {
   function onKey(e) {
     if (!root.isConnected) return;
     if (e.key !== "Escape" || popOpen()) return;
+    if (me.lab?.active()) return;
     e.stopPropagation();
     e.preventDefault();
-    close();
+    if (!monitor.escape()) close();
   }
   document.addEventListener("keydown", onKey, true);
   root.addEventListener("keydown", (e) => e.stopPropagation()); // ComfyUI's shortcuts stay out of the app
