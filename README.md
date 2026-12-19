@@ -54,9 +54,11 @@ The node keeps five ordinary widgets: `mode`, `seconds`, `aspect_ratio`, `megapi
 - who is in it and where, the size and the length (`864 × 480 · 10.1 s · 243 frames`);
 - the prompt as it will run, updated as you edit, before you run, with your Subject and Reference nodes included.
 
-**Edit** opens the app over ComfyUI, full-window: one screen that reads like the clip, top to bottom, with the result
-beside it (Prompt / Why / notes, Copy), live. Esc or **Done** goes back to the graph. Everything it shows is a value of
-the node, so a saved workflow, the API and a run see the same thing.
+**Edit** opens Studio over ComfyUI. The Prompt / Why / notes pane updates live. Esc or **Done** goes back to the graph.
+**Undo** and **Redo** step through the last 50 prompt edits while Studio is open. They do not change connected nodes
+or wires. Applied settings are ordinary node values: saved workflows and API runs need no new inputs.
+
+**Advanced** shows the full workspace; **Simple** pares it back. Drag panel dividers to resize them, or focus one and use the arrow keys. Double-click to reset. Select a shot to see a moving schematic, not a generated video. Pause or expand it for a closer look. Drag a frame onto another to reorder shots; like Earlier/Later, this resets cut times.
 
 Words that end up in the prompt are set as sentences. A phrase with a **dotted** line under it is the web's pick; a
 **solid** line is yours. Click any phrase to change it: its list opens with the best fits first (●●●) and why they
@@ -86,6 +88,22 @@ fit, the clashes greyed with the reason, and a search box that also takes your o
 
 The seed stays put after a run, so the preview is always the take that runs. The card and the app need ComfyUI's
 frontend; in the API every field is still an ordinary input. They follow ComfyUI's light or dark theme.
+
+### Take Lab
+
+Select a storyboard frame, then open **Take Lab**. Try **Shuffle shot 2** with the second frame selected, for example.
+It keeps the other shots and previews alternatives. Click **Mix** on the version you like, then **Apply mix** to
+change that shot without taking a new scene. For a larger edit:
+
+1. Select the shots and automatic scene fields to keep. Your own scene selections and connected nodes stay put.
+2. **Subtle** varies moves. **Balanced** adds stock framing and automatic lighting or mood. **Experimental** adds
+   speed, travel and a wider range of scene fields. **Compare four** numbers the alternatives within the session,
+   keeping the seed. Limited choices can repeat. Amber marks new text. These are prompts, not renders; the
+   comparison sends only preview requests and leaves the workflow untouched. Compare again for the next batch.
+3. **Use take** applies the whole alternative, including its scene settings. Or click **Mix** on shots from different
+   columns and **Apply mix**. A mix writes editable beats with the current timing. The last pick for each slot wins.
+4. **Save** puts a candidate in **Favourites** for this Studio session. **Back** or Esc discards an unapplied mix.
+   Comparison locks are local to this visit to Take Lab, not the card's **New take** button.
 
 ## The card on the H3 Subject node
 

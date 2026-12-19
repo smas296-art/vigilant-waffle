@@ -5,6 +5,7 @@
 // The H3 Subject node shows its inputs as one card (web/ui.js).
 // The hidden widgets still hold every value, so workflows, the API and other nodes see the same inputs as before.
 import { app } from "../../scripts/app.js";
+import { attachLab } from "./lab.js";
 import { openApp } from "./app.js";
 import { arrowSVG, frameSVG, ratioOf } from "./board.js";
 import { W, button, chainNodes, closePop, css, el, hide, icon, noSerialize, post, setW, subjectCard, theme, valuesOf } from "./ui.js";
@@ -125,7 +126,11 @@ function setup(node, graph) {
     get app() { return st.app; },
     set app(a) { st.app = a; },
   };
-  st.open = () => openApp(node, graph, host);
+  st.open = () => {
+    const editor = openApp(node, graph, host);
+    editor.lab ??= attachLab(editor, node, host, () => payload(node));
+    return editor;
+  };
   const edit = button("Edit", "edit", "Open the app: the cast, the scene, the reel and its shots, with the prompt beside them", st.open, "primary vwm-edit");
   const take = button("New take", "take", "The next take: everything the web picked is picked again; what you locked stays",
     () => (setW(node, "seed", (Number(W(node, "seed")?.value) || 0) + 1), schedule(node, 0)), "vwm-take");
@@ -144,6 +149,7 @@ function setup(node, graph) {
     w.callback = function (...a) {
       const r = cb?.apply(this, a);
       schedule(node);
+      st.app?.lab?.changed();
       return r;
     };
   }
