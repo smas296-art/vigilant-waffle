@@ -28,7 +28,7 @@ const CSS = `
 .vwma-page{overflow:auto;padding:30px 36px 90px}
 .vwma-sheet{max-width:880px;margin:0 auto;display:flex;flex-direction:column;gap:30px}
 .vwma-sec{display:grid;grid-template-columns:76px minmax(0,1fr);column-gap:22px;align-items:start}
-.vwma-sec>h3{margin:9px 0 0;font:600 10.5px/1.2 var(--vw-sans);letter-spacing:.11em;text-transform:uppercase;color:var(--vw-mute)}
+.vwma-sec>h3{margin:9px 0 0;font:600 12px/1.2 var(--vw-sans);color:var(--vw-mute)}
 .vwma-sec>h3 small{display:block;margin-top:6px;font:400 11px/1.3 var(--vw-mono);letter-spacing:0;text-transform:none;color:var(--vw-faint)}
 .vwma-say{margin:0;font:19px/1.72 var(--vw-serif);text-wrap:pretty}
 .vwma-say+.vwma-say{margin-top:2px}
@@ -122,7 +122,7 @@ const CSS = `
 .vwma-at::placeholder{color:var(--vw-web)}
 .vwma-help{margin:8px 0 0;font:12px/1.7 var(--vw-mono);color:var(--vw-faint);white-space:pre-wrap}
 .vwma-more{border-top:1px solid var(--vw-line);padding-top:16px}
-.vwma-more summary{cursor:pointer;color:var(--vw-mute);font:600 10.5px/1 var(--vw-sans);letter-spacing:.11em;text-transform:uppercase;list-style:none;display:flex;gap:6px;align-items:center}
+.vwma-more summary{cursor:pointer;color:var(--vw-mute);font:600 12px/1 var(--vw-sans);list-style:none;display:flex;gap:6px;align-items:center}
 .vwma-more summary::-webkit-details-marker{display:none}
 .vwma-more[open] summary .vw-ico{transform:rotate(90deg)}
 .vwma-more .grid{display:grid;grid-template-columns:150px minmax(0,1fr);gap:9px 16px;align-items:center;margin-top:14px}
@@ -361,7 +361,7 @@ export function openApp(node, graph, host) {
     const leads = !!source && ref() && (!n || /^(fully|partially)_preserved$/.test(nv("retention")));
     const kind = i === 1 ? res?.kind || "person" : "person";
     const thumb = el("div", "vwma-thumb"), url = ref() ? pictureOf(source) : "";
-    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1, scenic: true }));
+    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1, scenic: true, scene: res?.backdrop }));
     if (url) {
       const img = el("img");
       img.alt = source;
@@ -612,10 +612,10 @@ export function openApp(node, graph, host) {
       const framing = s.cut?.framing || c.framing || "", move = s.cut?.move || c.move || "";
       f.type = "button";
       f.dataset.i = i;
-      if (i === me.sel) monitor.show(i, framing, move, res?.kind, q, times[i + 1] - times[i], s.cut);
+      if (i === me.sel) monitor.show(i, framing, move, res?.kind, q, times[i + 1] - times[i], s.cut, res?.backdrop);
       f.setAttribute("aria-pressed", i === me.sel);
       f.title = `Shot ${i + 1}: ${framing || "the scene's framing"}${move ? ", " + move : ""}`;
-      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q, scenic: true }) + arrowSVG(move);
+      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q, scenic: true, scene: res?.backdrop }) + arrowSVG(move);
       pic.append(el("span", "no", String(i + 1)));
       f.append(pic, el("div", "cap", [framing ? SHORT[framingOf(framing)] : "", move.replace(/ shot$/, "")].filter(Boolean).join(" · ") || "—"));
       f.onclick = () => ((me.sel = i), paint(true));

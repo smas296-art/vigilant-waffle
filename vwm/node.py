@@ -279,7 +279,7 @@ def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed=
             "shot_cuts": [{"framing": (c.text if c else "") or (v.get("framing", "") if not i else ""),
                            "move": (c.verb if c else "") or (v.get("move", "") if not i and not unused.get("move") else "")}
                           for i, (c, _) in enumerate(shots)],
-            "ranks": G.ranks(graph, res, weights, ban)}
+            "backdrop": backdrop(res.scene), "ranks": G.ranks(graph, res, weights, ban)}
 
 
 def _opt(d):
@@ -333,6 +333,16 @@ class VWMPrompt:
         return r["prompt"], r["why"], r["warnings"], r["frames"], r["width"], r["height"]
 
 
+def backdrop(scene):
+    """What the storyboard draws behind Subject 1, read from the scene's traits: the sky (day, dawn, dusk, night), the
+    land (open, water, urban, interior) and the air (clear, rain, snow, fog). A sketch of the setting, not of the render."""
+    has = lambda t, who=None: t in scene.src and (who is None or who in scene.src[t])
+    sky = next((t for t in ("night", "dusk", "dawn") if has(t)), "day")
+    land = next((t for t in ("interior", "water", "urban") if has(t, "place")), "open")
+    air = "snow" if has("white", "weather") else "rain" if has("wet", "weather") else "fog" if has("fog", "weather") else "clear"
+    return {"sky": sky, "land": land, "air": air}
+
+
 def prompt_result(w, subjects=None, refs=None):
     """The Prompt node's whole result from its widget values w (the node's run, and the editor's live preview)."""
     g = G.load()
@@ -373,7 +383,7 @@ def preview(payload):
     r = prompt_result(_fill(VWMPrompt, payload.get("prompt") or {}), subs, refs)
     out = {k: r[k] for k in ("prompt", "why", "warnings", "notes", "frames", "seconds", "width", "height", "values", "why_of",
                              "states", "shots", "shot_texts", "subjects", "unused", "kind", "kind_why", "pace", "pace_why",
-                             "reel", "planned", "plan", "shot_why", "shot_times", "shot_cuts", "ranks")}
+                             "reel", "planned", "plan", "shot_why", "shot_times", "shot_cuts", "backdrop", "ranks")}
     out["reel_tips"] = R.REEL_TIPS
     return out
 

@@ -5,6 +5,14 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- One look for every view. Director, Simple, Advanced and Take Lab share the palette in `web/ui.js` (warm amber for
+  the web's picks, cool blue for yours) in place of three palettes. Small labels are no longer set in capitals.
+- The storyboard frames follow the scene. A night market in rain is drawn as a city at night with rain; a kitchen as a
+  room with a window; a beach as water. Before, every frame showed the same desert at sunset. It is still a sketch of
+  the setting, not of the render.
+
 ### Fixed
 
 - Reference to video: beats you wrote yourself keep their style and ambience when `reel` is left on Trailer. Before,

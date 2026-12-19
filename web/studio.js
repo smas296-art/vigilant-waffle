@@ -89,8 +89,6 @@ const CSS = `
 }
 
 /* Editing desk: a dark viewing surround and a quiet, ruled inspector. */
-.vwma{--vw-bg:#101113;--vw-panel:#191a1d;--vw-raise:#28292e;--vw-line:#35363b;--vw-mute:#b0b1b8;--vw-faint:#9c9da6;--vw-ink:#f1f0ed;--vw-web:#ffad76;--vw-mine:#a7d8d7}
-:root[data-vwm-theme=light] .vwma{--vw-bg:#ebeae6;--vw-panel:#faf9f7;--vw-raise:#fff;--vw-line:#d7d6d2;--vw-ink:#19191a;--vw-mute:#51535a;--vw-faint:#63656c;--vw-web:#973908;--vw-mine:#036868}
 .vwma [hidden]{display:none!important}
 .vwma-brand{display:flex;align-items:center;gap:8px;font:650 17px/1 var(--vw-sans);letter-spacing:-.6px}
 .vwma-brand svg{width:26px;color:var(--vw-web)}
@@ -113,9 +111,8 @@ const CSS = `
 .vwma-setting .vw-tok:after{content:"";position:absolute;right:4px;top:5px;width:5px;height:5px;border:solid var(--vw-faint);border-width:0 1px 1px 0;transform:rotate(45deg)}
 .vwma .vwma-setting [data-s=locked]{color:var(--vw-mine)}
 .vwma .vwma-setting [data-s=ghost]{color:var(--vw-mute)}
-.vwma .vwma-stage{background:#090a0c;border-radius:4px;height:clamp(156px,calc(51dvh - 179px),460px)}
+.vwma .vwma-stage{background:var(--vw-stage);border-radius:4px;height:clamp(156px,calc(51dvh - 179px),460px)}
 .vwma-stage img{display:block;width:100%;height:100%;object-fit:contain;min-height:0;max-height:100cqh}
-.vwma .vwma-screen .figure,.vwma .vwma-frame .figure,.vwma .vwma-thumb .figure{fill:#171820}
 .vwma .vwma-thumb{border-radius:4px}
 .vwma .vwma-ratio{height:32px;justify-content:center;border-radius:4px}
 .vwma .vwma-ratio i{display:none}
@@ -130,12 +127,11 @@ const CSS = `
  .vwma .vwma-monitor-bar span{flex-basis:100%;order:2}
  .vwma .vwma-monitor-bar b{margin-right:auto;border:0}
 }
-.vwma .vwma-stage .cut,.vwma .vwma-frame .cut{fill:#d89469}
 .vwma .vwma-screen:after,.vwma-frame .pic:after{display:none}
-.vwma .vwma-frame:not(.add) .pic{border-radius:3px;background:#101113}
+.vwma .vwma-frame:not(.add) .pic{border-radius:3px;background:var(--vw-stage)}
 .vwma .vwma-frame[aria-pressed=true] .pic{box-shadow:0 0 0 2px var(--vw-web)}
 .vwma .vwma-frame[aria-pressed=true] .cap{color:var(--vw-web)}
-.vwma .vwma-frame .no,.vwma .vwma-frame:not(.add) .pic .vw-ico{color:#fff;background:#131318cc;top:4px;left:4px;bottom:auto;padding:3px 4px;border-radius:3px;font:11px var(--vw-mono)}
+.vwma .vwma-frame .no,.vwma .vwma-frame:not(.add) .pic .vw-ico{color:var(--vw-ink);background:var(--vw-scrim);top:4px;left:4px;bottom:auto;padding:3px 4px;border-radius:3px;font:11px var(--vw-mono)}
 .vwma .vwma-frame:not(.add) .pic .vw-ico{left:auto;right:4px;height:20px;width:20px}
 .vwma .vwma-strip{grid-auto-columns:minmax(84px,calc((100% + 8px)/var(--frames) - 8px));gap:8px}
 .vwma .vwma-frame .pic{max-height:116px}
@@ -278,14 +274,14 @@ function monitor(desk) {
       full.click();
       return true;
     },
-    show(i, framing, move, kind, ratio, duration, cut) {
-      const key = JSON.stringify([i, framing, move, kind, ratio, duration, cut?.speed, cut?.amount]);
+    show(i, framing, move, kind, ratio, duration, cut, scene) {
+      const key = JSON.stringify([i, framing, move, kind, ratio, duration, cut?.speed, cut?.amount, scene]);
       if (previous === key) return;
       previous = key;
       label.textContent = `Shot ${i + 1}`;
       caption.textContent = `Schematic · ${framing || "Scene"} · ${move || "still"}`;
       screen.style.setProperty("--ratio", ratio);
-      screen.innerHTML = frameSVG({ framing, kind, ratio, scenic: true });
+      screen.innerHTML = frameSVG({ framing, kind, ratio, scenic: true, scene });
       animation?.cancel();
       const transform = motion(move, cut?.amount);
       play.disabled = !transform.length;

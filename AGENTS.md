@@ -24,7 +24,7 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 | `web/director.js` | the Director view the app opens in: the reference crop per framing, Play reel, the Shot, Setup and Script panels |
 | `web/lab.js`, `web/variations.js` | undo and redo, and Take Lab: four variants side by side, kept shots and scene fields, favourites, mixing single shots |
 | `web/beatTools.js` | the Action, Sound, Scene and Sequence pickers on a shot, and Fill empty |
-| `web/board.js`, `web/shots.js` | pure helpers: `board.js` draws a storyboard frame from a framing, a kind and a ratio; `shots.js` writes the app's shots as beats text |
+| `web/board.js`, `web/shots.js` | pure helpers: `board.js` draws a storyboard frame from a framing, a kind, a ratio and the scene's backdrop (sky, land, air; colours per sky in `ui.js`); `shots.js` writes the app's shots as beats text |
 | `examples/` | the example workflow and the same as a ComfyUI app; widget values follow the nodes' input order (`tests/test_example_workflow.py`) |
 | `vwm/size.py` | width and height from aspect ratio and megapixels (ComfyUI's Resolution Selector maths) |
 | `tests/` | pytest; `test_write.py` pins text equal to `legacy-v1`; `tests/browser/` runs the card and the app in the real frontend |
@@ -51,6 +51,8 @@ builder is kept whole at the `legacy-v1` tag: read from it, do not bring it back
 - A view of the app (`web/studio.js`, `web/director.js`, `web/lab.js`, `web/beatTools.js`) -> its test in `tests/browser/`
   and the README; its colours come from the `--vw-*` tokens in `web/ui.js`, not from new hex values.
 - An option added to `web/graph.json` changes what a saved seed picks -> say so in `CHANGELOG.md`.
+- A sky, a land or an air the node can send (`backdrop` in `vwm/node.py`) -> `web/board.js` draws it and `web/ui.js` colours it
+  (`tests/test_js_parity.py`, `tests/test_reels.py`).
 - A version -> `pyproject.toml`, `__init__.py` and the top of `CHANGELOG.md` together (`tests/test_version.py`).
 
 ## Before you push

@@ -1,6 +1,7 @@
 """web/shots.js (the app's shots) writes beats text that vwm/beats.py reads back the same, and web/board.js (the
 storyboard frames) reads every framing and camera move the reels and the option web can produce."""
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -71,3 +72,23 @@ def test_web_files_parse_as_modules(tmp_path):
         copy.write_text(open(os.path.join(web, name), encoding="utf-8").read(), encoding="utf-8")
         out = subprocess.run([NODE, "--check", str(copy)], capture_output=True, text=True)
         assert out.returncode == 0, f"{name}: {out.stderr[:400]}"
+
+
+def test_the_plate_draws_each_land_sky_and_air():
+    """board.js draws a different setting for each land, marks the sky for the tokens to colour, and adds the weather;
+    it holds no colours of its own (they live in ui.js)."""
+    script = ("import {frameSVG,SKIES} from " + json.dumps("file://" + os.path.join(ROOT, "web", "board.js")) + ";"
+              "const f=(scene)=>frameSVG({framing:'wide shot',scenic:true,scene});"
+              "console.log(JSON.stringify({lands:['open','water','urban','interior'].map(land=>f({sky:'day',land,air:'clear'})),"
+              "skies:SKIES.map(sky=>f({sky,land:'open',air:'clear'})),airs:['clear','rain','snow','fog'].map(air=>f({sky:'day',land:'open',air})),"
+              "none:f(null),odd:f({sky:'purple',land:'moon',air:'frogs'})}));")
+    out = json.loads(subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert len(set(out["lands"])) == 4 and len(set(out["airs"])) == 4
+    for sky, svg in zip(("day", "dawn", "dusk", "night"), out["skies"]):
+        assert f'data-sky="{sky}"' in svg
+    assert 'class="air rain"' in out["airs"][1] and 'class="air snow"' in out["airs"][2] and 'class="air fog"' in out["airs"][3]
+    assert out["none"] == out["odd"] and 'data-sky="dusk"' in out["none"]  # unknown words fall back to an open dusk
+    src = open(os.path.join(ROOT, "web", "board.js")).read()
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b", src)
+    for name in ("studio.js", "director.js", "lab.js", "beatTools.js", "variations.js"):
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|--vw-[a-z]+:", open(os.path.join(ROOT, "web", name)).read()), name
