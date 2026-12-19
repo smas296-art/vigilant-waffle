@@ -5,6 +5,11 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Compare Trailer, Suspense, Pursuit and Luxury Reveal in the Presets browser. The three new reels use
+  weighted cut times, coordinated motion and sound cues.
+
 ### Changed
 
 - H3 Megastudio opens in Director with a reference-based timing preview, shot controls and a full-width timeline.

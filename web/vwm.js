@@ -120,6 +120,7 @@ function setup(node, graph) {
   const st = { graph, root, ui, res: null, error: "", sig: "", app: null };
   NOTES.set(node, st);
   const host = {
+    payload: () => payload(node),
     res: () => st.res,
     error: () => st.error,
     schedule: (ms) => schedule(node, ms),

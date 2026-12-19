@@ -152,7 +152,7 @@ def build_full(mode="t2va", length=243, seed=0, fill="full", fields=None, speed=
     # Do not restyle an unknown character or layer random effects over the trailer's own cues.
     # Apply the same policy to a plan materialised as beats by Studio or Take Lab.
     quiet = {}
-    if mode == "ref2va" and reel == "trailer":
+    if mode == "ref2va" and (reel == "trailer" or reel in R.RHYTHMS):
         for field, reason in (("style", "follow Picture 1"), ("ambience", "use shot sounds")):
             if picks[field][0] == G.AUTO:
                 picks[field] = (G.OFF, "")

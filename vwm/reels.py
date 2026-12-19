@@ -22,6 +22,9 @@ MIN_SHOT = 1.2  # seconds: a planned shot is never shorter
 REELS = {
     "trailer": (2.0, "", [("opening", 2), ("detail", 7), ("signal", 4), ("launch", 3),
                           ("act_close", 6), ("pivot", 5), ("hero", 1)]),
+    "suspense": (2.1, "", [("watch", 2), ("detail", 4), ("signal", 3), ("low", 5), ("hero", 1)]),
+    "pursuit": (1.8, "", [("launch", 2), ("act", 5), ("act_close", 4), ("pivot", 3), ("rush", 6), ("stop", 1)]),
+    "luxury reveal": (2.4, "", [("detail", 2), ("side", 4), ("low", 3), ("unveil", 1)]),
     "showcase": (2.0, "", [("full", 1), ("close", 2), ("detail", 3), ("low", 4), ("side", 6), ("wide", 7), ("approach", 5)]),
     "reveal": (2.0, "", [("detail", 1), ("close", 3), ("low", 4), ("side", 5), ("unveil", 2)]),
     "in action": (1.7, "kinetic", [("enter", 1), ("act", 2), ("act_close", 4), ("pivot", 5), ("stop", 3)]),
@@ -30,6 +33,9 @@ REELS = {
 }
 REEL_TIPS = {
     "trailer": "Subject 1 hears a cue, moves into action and takes the final frame; the camera and light lead for still subjects",
+    "suspense": "Hold the opening, tighten the cuts and end on a silent look.",
+    "pursuit": "Build speed across the frame, change direction and hold the stop.",
+    "luxury reveal": "Start with texture and profile, then linger on the full reveal.",
     "showcase": "Subject 1 from every side: the full view, a close-up, the details, a low angle, and a last walk in",
     "reveal": "the details first, the whole of Subject 1 last",
     "in action": "Subject 1 moving: in, at full pace, close, a turn, and a stop",
@@ -264,8 +270,43 @@ HELD.update({"opening": "S1 keeps its own posture, in full view", "signal": "S1 
              "launch": "S1 moves to the right in its own way", "hero": "S1 keeps its own posture at the centre of the frame"})
 
 
+ROLES["watch"] = {
+    "framing": ROLES["wide"]["framing"], "who": ROLES["wide"]["who"],
+    "cams": [("static shot", "", "", "a shadow edges into the frame behind S1", "", _ALL)],
+}
+ROLES["rush"] = {
+    "framing": {"*": "wide shot of S1"},
+    "who": {"person": "S1 races back across the frame", "animal": "S1 darts past the camera",
+            "vehicle": "S1 speeds past the camera", "object": "S1 completes its turn",
+            "place": "S1 emerges as the shadow passes"},
+    "cams": [("tracking shot", "fast", "", "the background streaks past", "", _MOVERS),
+             ("pull out", "fast", "", "the view opens out around S1", "", _STILL)],
+}
+HELD.update(watch=HELD["wide"], rush="S1 moves past the camera in its own way")
+
+# Relative weights divide only the time left after reserving MIN_SHOT for every cut.
+RHYTHMS = {
+    "suspense": ({"watch": 6, "detail": 4, "signal": 3, "low": 1, "hero": 2},
+                 {"watch": "a distant knock echoes", "signal": "two knocks sound much closer", "hero": "absolute silence"}),
+    "pursuit": ({"launch": 3, "act": 2, "act_close": 1, "pivot": 1, "rush": 1, "stop": 6},
+                {"launch": "a dry drumbeat begins", "pivot": "the beat doubles", "stop": "a final beat drops into silence"}),
+    "luxury reveal": ({"detail": 2, "side": 2, "low": 1, "unveil": 6},
+                      {"detail": "a soft glassy chime", "unveil": "a warm sustained chord blooms and fades"}),
+}
+
+
+def _cuts(reel, roles, seconds):
+    if reel not in RHYTHMS:
+        return [None] * len(roles)
+    weights = [RHYTHMS[reel][0][role] for role in roles]
+    minimum = round(MIN_SHOT * 10)
+    spare = max(0, int(seconds * 10) - minimum * len(roles))
+    return [(minimum * i + round(spare * sum(weights[:i]) / sum(weights))) / 10 for i in range(len(roles))]
+
+
 def _lines():
     out = set(HELD.values()) | {"sound: a single low note fades away"}
+    out.update("sound: " + cue for _, cues in RHYTHMS.values() for cue in cues.values())
     out.update("sound: " + cue for motif in MOTIFS for cue in motif)
     for r in ROLES.values():
         out.update(r["who"].values())
@@ -321,7 +362,9 @@ def plan(reel, kind="person", pace="steady", seconds=10.1, seed=0, scene=None, g
     kind = kind if kind in KINDS else "person"
     lines, why, last = [], [], None
     moves = {o.t: o for o in (graph.lists.get("move", []) if graph else [])}
-    for i, role in enumerate(roles_of(reel, count(reel, pace, seconds))):
+    roles = roles_of(reel, count(reel, pace, seconds))
+    starts = _cuts(reel, roles, seconds)
+    for i, role in enumerate(roles):
         r = ROLES[role]
         cams = [c for c in r["cams"] if c[5] is None or kind in c[5]] or r["cams"]
         scored = []
@@ -345,11 +388,14 @@ def plan(reel, kind="person", pace="steady", seconds=10.1, seed=0, scene=None, g
         if pace == "brisk" and speed == "slow":
             speed = ""
         head = ", ".join(x for x in (_by(r["framing"], kind), move, speed, amount) if x)
-        lines.append(("cut: " if i else "shot: ") + head)
+        cut = "cut: " if starts[i] is None else f"cut {starts[i]:.1f}: "
+        lines.append((cut if i else "shot: ") + head)
         who = HELD[role] if held and role in HELD and kind in ("person", "animal") else _by(r["who"], kind)
         if who:
             lines.append(who + tail)
         lines += [". " + x for x in _by(view, kind).split(" | ")]  # " | " parts a view into sentences
+        if reel in RHYTHMS and role in RHYTHMS[reel][1]:
+            lines.append("sound: " + RHYTHMS[reel][1][role])
         if reel == "trailer" and role in ("opening", "launch", "hero"):
             cue = {"opening": 0, "launch": 1, "hero": 2}[role]
             motif = MOTIFS[seed % len(MOTIFS)]

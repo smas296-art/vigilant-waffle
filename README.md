@@ -102,6 +102,14 @@ click **Edit wording** to continue typing or type over the selection to replace.
 The seed stays put after a run, so the preview is always the take that runs. The card and the app need ComfyUI's
 frontend; in the API every field is still an ordinary input. They follow ComfyUI's light or dark theme.
 
+### Direction presets
+
+Click **Presets** beside Reel and **Play all** to compare four silent timing studies side by side.
+The bars show relative shot lengths. Trailer keeps its even cuts. Suspense holds the opening before tightening;
+Pursuit accelerates through a turn and holds the stop; Luxury Reveal moves from texture to a longer full view.
+Each uses the current reference crop or a framing guide, not generated video. Applying a plan asks before
+replacing manual beats. Undo restores the previous sequence. You can also choose these reels in the regular list.
+
 ### Take Lab
 
 Select a storyboard frame, then open **Take Lab**. Try **Shuffle shot 2** with the second frame selected, for example.
@@ -152,7 +160,7 @@ The Subject node's inputs fold into a card (**Change the look** in the app shows
 | `<field>_text` | your own words: lock the field to them. They still join the web: "a flooded tunnel" counts as wet, dark, inside |
 | `move_speed`, `move_amount` | slow / fast, small / large for the first shot's camera move |
 | `beats` | what happens, in order, and the shots (below). Empty on a new node: the reel is planned |
-| `reel` | the clip planned for you while `beats` is empty: `trailer`, `showcase`, `reveal`, `in action`, `portrait`, `one take`, or `(off)` (below) |
+| `reel` | the clip planned for you while `beats` is empty: `trailer`, `suspense`, `pursuit`, `luxury reveal`, `showcase`, `reveal`, `in action`, `portrait`, `one take`, or `(off)` (below) |
 | `subject_kind` | what Subject 1 is: person, animal, vehicle, object or place. `(auto)` reads it from the subject's words |
 | `pace` | how fast a planned reel cuts: `calm`, `steady`, `brisk`. `(auto)` takes it from the scene |
 | `sections` | `+soundscape: A door creaks.` adds to a section; `=music: A lone cello.` replaces it. Names: description, soundscape, music, and in ref2va definitions, summary, retention |

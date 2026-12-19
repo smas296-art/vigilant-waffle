@@ -6,6 +6,7 @@ import { app as comfy } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { SHORT, arrowSVG, frameSVG, framingOf, ratioOf } from "./board.js";
 import { beatTools } from "./beatTools.js";
+import { presetBrowser } from "./presets.js";
 import { studioLayout } from "./studio.js";
 import { shotsToText } from "./shots.js";
 import { AUTO, OFF, W, button, chainNodes, closePop, css, el, icon, listPicker, popOpen, setW, subjectCard, theme } from "./ui.js";
@@ -894,6 +895,14 @@ export function openApp(node, graph, host) {
   sheet.append(clip, cast, scene, more);
   const monitor = studioLayout({ root, top, sheet, reel, shotSec, out, redraw: () => paint(true) });
   me.inspect = monitor.player.panel;
+  const presets = presetBrowser(root, host.payload, name => {
+    me.raw = false;
+    me.sel = 0;
+    setW(node, "beats", "");
+    set("reel", name);
+    me.inspect("Shot");
+  });
+  reel.head.append(presets.open);
 
   function paint(force) {
     // typing in a section leaves that section as it is, so the caret stays; everything else follows the preview
@@ -920,6 +929,7 @@ export function openApp(node, graph, host) {
 
   function close() {
     monitor.player.stop();
+    presets.dialog.close();
     me.lab?.close();
     closePop();
     for (const c of me.cards.values()) c.destroy();
@@ -932,7 +942,7 @@ export function openApp(node, graph, host) {
   function onKey(e) {
     if (!root.isConnected) return;
     if (e.key !== "Escape" || popOpen()) return;
-    if (me.lab?.active()) return;
+    if (me.lab?.active() || presets.dialog.open) return;
     e.stopPropagation();
     e.preventDefault();
     if (!monitor.escape()) close();
