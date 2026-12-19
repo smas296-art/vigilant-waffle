@@ -62,7 +62,8 @@ or wires. Applied settings are ordinary node values: saved workflows and API run
 
 Words that end up in the prompt are set as sentences. A phrase with a **dotted** line under it is the web's pick; a
 **solid** line is yours. Click any phrase to change it: its list opens with the best fits first (●●●) and why they
-fit, the clashes greyed with the reason, and a search box that also takes your own words (type, Enter).
+fit, the clashes greyed with the reason, and a search box that also takes your own words (type, Enter). The field opens with the current wording selected and the full list below it. Press End to append,
+click **Edit wording** to continue typing or type over the selection to replace. Esc cancels. Drag over a prompt passage to copy it; a click still selects its shot.
 
 - **Top bar**: text to video or reference to video; the take (its number, the one before, **New take**); **Keep take**
   locks the scene and writes the reel down, so the next take changes nothing; **Free all** hands the scene back.
@@ -84,6 +85,11 @@ fit, the clashes greyed with the reason, and a search box that also takes your o
   and what happens in it, one beat a line. Earlier, Later, Duplicate, Delete; **All shots as text** shows the beats as
   the node keeps them. Changing a shot of a planned reel makes the reel yours (it is written into `beats`), and a new
   take then leaves the shots alone; **Let the web plan again** clears them.
+- **Sequence** layers cues across the reel, even when the shots already have text. Try *Storm approaching* for
+  changing light, rain and thunder. It keeps your lines and timing. Undo removes the whole sequence in one step.
+- **Action**, **Sound** and **Scene** add a line to the selected shot. With several subjects, choose S1, S2, etc.
+  before adding an action. **Fill empty** adds an S1 action to every shot without beats, preserving comments and
+  existing lines. These edits use the same beats as typing. Undo reverses the whole fill in one step.
 - **More controls**: the fill dial, the camera pace and amount of a single shot, `+section:` lines, weights and ban.
 
 The seed stays put after a run, so the preview is always the take that runs. The card and the app need ComfyUI's

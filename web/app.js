@@ -5,6 +5,7 @@
 import { app as comfy } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { SHORT, arrowSVG, frameSVG, framingOf, ratioOf } from "./board.js";
+import { beatTools } from "./beatTools.js";
 import { studioLayout } from "./studio.js";
 import { shotsToText } from "./shots.js";
 import { AUTO, OFF, W, button, chainNodes, closePop, css, el, icon, listPicker, popOpen, setW, subjectCard, theme } from "./ui.js";
@@ -192,6 +193,12 @@ export function openApp(node, graph, host) {
   const values = (name) => W(node, name)?.options?.values || [];
   const ref = () => v("mode") === "ref2va";
 
+  // A drag ends with a click too. Repainting the shot would discard the selection.
+  function selecting(element) {
+    const sel = window.getSelection();
+    return sel && !sel.isCollapsed && sel.containsNode(element, true);
+  }
+
   function tok(text, s, title, open, key) {
     // a phrase you can change: s is auto (the web's pick), locked (yours) or ghost (nothing there yet)
     const t = el("span", "vw-tok", text);
@@ -204,7 +211,7 @@ export function openApp(node, graph, host) {
       if (me.seen.has(key) && me.seen.get(key) !== text) t.classList.add("chg");
       me.seen.set(key, text);
     }
-    t.onclick = () => open(t);
+    t.onclick = () => { if (!selecting(t)) open(t); };
     t.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open(t));
     return t;
   }
@@ -374,7 +381,7 @@ export function openApp(node, graph, host) {
           paint(true);
         };
         const fit = !n && res?.ranks?.subject;
-        listPicker({ anchor: a, title: `Subject ${i}`, placeholder: "Search, or type your own words",
+        listPicker({ anchor: a, current: noun, title: `Subject ${i}`, placeholder: "Search, or type your own words",
           note: leads ? "Its look comes from the picture. A name only says what to call it." : "",
           items: [{ t: AUTO, label: leads ? "whoever the picture shows" : "let the web pick", on: auto },
             ...(fit ? fit.fit.map(([t, s, why]) => ({ t, dots: Math.min(3, Math.ceil(s)), d: why ? "fits " + why : "" })) : (graph.lists.subject || []).map((o) => ({ t: o.t }))),
@@ -506,7 +513,7 @@ export function openApp(node, graph, host) {
     const fits = r.fit.map(([t]) => t);
     const fitWhy = r.fit.find(([t]) => t === shown)?.[2] || "";
     listPicker({
-      anchor, title: graph.labels[f] || f, placeholder: "Search, or type your own words",
+      anchor, current: shown, title: graph.labels[f] || f, placeholder: "Search, or type your own words",
       note: s === "auto" ? (shown ? "The web's pick" + (fitWhy ? ": it fits " + fitWhy + "." : ", by the take's number: nothing else in the scene points to it.")
         : cap(res?.why_of?.[f] || "nothing fits") + ".") : s === "off" ? "Left out: nothing is written." : "Yours: a new take leaves it alone.",
       actions: [
@@ -709,7 +716,7 @@ export function openApp(node, graph, host) {
       const small = (anchor, title, key, items) =>
         listPicker({ anchor, title, own: false, search: false, items: items.map(([t, label]) => ({ t, label, on: (c[key] || "") === t })), onPick: (it) => edit(key, it.t) });
       const framingTok = tok(framing ? an(framing) : "the scene's framing", framing ? mine("framing") : "ghost", "What the frame holds", (a) =>
-        listPicker({ anchor: a, title: "Framing", placeholder: "Search, or type your own: close-up of S1's hands",
+        listPicker({ anchor: a, current: framing, title: "Framing", placeholder: "Search, or type your own: close-up of S1's hands",
           actions: i && !res?.planned ? [{ label: "Let the web pick", icon: "web", run: () => ((cutOf(i).framing = ""), (cutOf(i).auto = true), writeShots(0), paint(true)) }] : [],
           items: (graph.lists.framing || []).flatMap((o) => [{ t: o.t + " of S1", on: framing === o.t + " of S1" }, { t: o.t, on: framing === o.t }]),
           onPick: (it, words) => edit("framing", (it ? it.t : words).replace(/,/g, " ").trim()) }), `framing${i}`);
@@ -742,7 +749,9 @@ export function openApp(node, graph, host) {
       ta.placeholder = "What happens in this shot, one beat a line:  S1 turns toward the camera";
       ta.setAttribute("aria-label", `Beats of shot ${i + 1}`);
       ta.oninput = () => ((s.lines = ta.value.split("\n")), writeShots());
-      body.push(line, ta);
+      const insert = beatTools({ shots: me.shots, index: i, res, graph,
+        commit: () => { writeShots(0); paint(true); } });
+      body.push(line, insert, ta);
       if (me.help) body.push(el("p", "vwma-help", BEATS_HELP));
     }
     const swap = (d) => () => reorder(i, i + d);
@@ -857,7 +866,7 @@ export function openApp(node, graph, host) {
           block.setAttribute("aria-current", i === me.sel);
           block.append(el("b", "", `[Shot ${k[1]}] `));
           sentences(part.slice(k[0].length), block);
-          block.onclick = () => ((me.sel = i), paint(true));
+          block.onclick = () => { if (!selecting(block)) { me.sel = i; paint(true); } };
           text.append(block);
         }
       }

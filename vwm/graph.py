@@ -37,6 +37,7 @@ class Option:
 class Graph:
     def __init__(self, data):
         self.order = list(data["order"])
+        self.showcase_counts = data.get("showcase_counts", {})
         self.labels = dict(data.get("labels", {}))
         self.lists = {k: [Option(o) for o in v] for k, v in data["lists"].items()}
         self.by_text = {k: {o.t: o for o in v} for k, v in self.lists.items()}
@@ -212,6 +213,10 @@ def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=(), fir
             out.values[f], out.why[f] = text, "locked"
         elif state == OFF or (state == LOCKED and not text):
             out.values[f], out.why[f] = "", "off"
+    # Keep the opening take on the original pools. Any scene direction uses the full library.
+    classic = (seed == 0 and fill == "full" and not weights and not ban and not lead
+               and not scene.src and LOCKED not in out.state.values()
+               and all(out.state.get(k) == OFF for k in ("framing", "move", "action")))
     for f in [f for f in lead if f in graph.order] + [f for f in graph.order if f not in lead]:
         if f in out.values:
             continue
@@ -219,6 +224,9 @@ def resolve(graph, picks, fill="full", seed=0, weights="", ban="", extra=(), fir
             out.values[f], out.why[f] = "", "not filled (fill: none)"
             continue
         fitting, hidden = rank(graph, f, scene, weights, ban)
+        if classic and f in graph.showcase_counts:
+            original = graph.lists[f][:graph.showcase_counts[f]]
+            fitting = [c for c in fitting if c[0] in original] or fitting
         cands = [c for c in fitting if c[1] > 0] if fill == "light" else fitting
         for o, why in hidden[:4]:
             if why != "banned":
