@@ -253,3 +253,12 @@ def test_your_own_beats_keep_their_style_and_ambience():
     kept = P(beats=plan["plan"])
     assert not kept["values"]["ambience"] and not kept["values"]["style"]
     assert kept["prompt"] == plan["prompt"]
+
+
+def test_the_storyboard_backdrop_follows_the_scene():
+    """The frames sketch the setting the scene names: its sky, its land and its air, never one fixed landscape."""
+    P = lambda **k: N.prompt_result(N._fill(N.VWMPrompt, k), None, None)["backdrop"]
+    assert P(place="in a crowded night market", time="at night", weather="in light rain") == {"sky": "night", "land": "urban", "air": "rain"}
+    assert P(place="in a dim kitchen at home", time="in the morning", weather="under clear skies") == {"sky": "day", "land": "interior", "air": "clear"}
+    assert P(place="on a quiet beach", time="at dawn", weather="in thick fog") == {"sky": "dawn", "land": "water", "air": "fog"}
+    assert P(place="in an empty desert", time="at dusk", weather="in falling snow") == {"sky": "dusk", "land": "open", "air": "snow"}

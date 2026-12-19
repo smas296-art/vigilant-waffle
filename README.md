@@ -58,7 +58,7 @@ The node keeps five ordinary widgets: `mode`, `seconds`, `aspect_ratio`, `megapi
 clip, cast and scene settings or **Script** for the live prompt, Why and notes. **Play reel** and the scrubber
 preview cut timing without queuing a render. With a connected reference, Director animates approximate crops of
 that single still, anchored near the upper centre. It does not infer poses, new angles, sound or subject movement.
-**View reference** shows the uncropped source. Without a picture the monitor shows a framing illustration. Esc or **Done** goes back to the graph.
+**View reference** shows the uncropped source. Without a picture the monitor shows a framing illustration that follows the scene: its sky (day, dawn, dusk, night), its land (open country, water, a city, a room) and its weather (rain, snow, fog). Esc or **Done** goes back to the graph.
 **Undo** and **Redo** step through the last 50 prompt edits while Studio is open. They do not change connected nodes
 or wires. Applied settings are ordinary node values: saved workflows and API runs need no new inputs.
 

@@ -15,8 +15,12 @@ def test_studio_layout(page):
     page.evaluate("document.documentElement.dataset.vwmTheme = 'light'")
     page.wait_for_function("""() => {
         const b = document.querySelector('.vwma-beat-tools button');
-        return getComputedStyle(b).backgroundColor === 'rgb(250, 249, 247)';
+        return getComputedStyle(b).backgroundColor === 'rgb(250, 249, 245)';
     }""", timeout=3000)
+    # one palette for every view: nothing under the app redefines the shared tokens, and the frames follow the scene
+    assert page.evaluate("""() => [...document.querySelectorAll('.vwma, .vwma *')].every((e) =>
+        getComputedStyle(e).getPropertyValue('--vw-web') === getComputedStyle(document.documentElement).getPropertyValue('--vw-web'))""")
+    assert page.locator(".vwma-strip svg.vw-plate[data-sky]").count() == 5
     shot(page, "studio-light")
     page.evaluate("document.documentElement.dataset.vwmTheme = 'dark'")
     output = page.locator(".vwma-out")

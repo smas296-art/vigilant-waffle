@@ -46,7 +46,7 @@ const CSS = `
 .vwl .row label{display:flex;align-items:center;gap:10px}
 .vwl input[type=range]{accent-color:var(--vw-mine);width:110px}
 .vwl .vwl-settings{padding:16px 18px;display:grid;gap:12px;background:var(--vw-panel)}
-.vwl small{font:600 11px/1.3 var(--vw-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--vw-mute);min-width:96px}
+.vwl small{font:600 12px/1.3 var(--vw-sans);color:var(--vw-mute);min-width:96px}
 .vwl .vw-btn[aria-pressed=true]{color:var(--vw-mine);border-color:currentColor}
 .vwl-status{color:var(--vw-mute);padding:14px 18px}
 .vwl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;padding:0 18px 18px}

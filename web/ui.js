@@ -8,13 +8,24 @@ export const AUTO = "(auto)", OFF = "(off)";
 // locked (blue). Words that end up in the prompt are set in the serif; controls in the system sans; times and the
 // prompt itself in the mono.
 const CSS = `
-:root{--vw-bg:#14161a;--vw-panel:#1b1e24;--vw-raise:#252932;--vw-line:#323743;--vw-ink:#ebe7dd;--vw-mute:#969ca8;--vw-faint:#676e7b;
-  --vw-web:#f2b866;--vw-mine:#86cfde;--vw-warn:#f0926e;--vw-ok:#93cb9d;--vw-shadow:0 18px 50px rgba(0,0,0,.55);
+:root{--vw-bg:#14161a;--vw-panel:#1b1e24;--vw-raise:#252932;--vw-line:#323743;--vw-ink:#ebe7dd;--vw-mute:#a6abb6;--vw-faint:#838a96;
+  --vw-web:#f2b866;--vw-mine:#86cfde;--vw-warn:#f0926e;--vw-ok:#93cb9d;--vw-on:#1d1606;--vw-stage:#0b0c0f;--vw-scrim:rgba(11,12,15,.74);--vw-shadow:0 18px 50px rgba(0,0,0,.55);
   --vw-sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   --vw-serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua","URW Palladio L",Georgia,serif;
   --vw-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,"Liberation Mono",monospace}
-:root[data-vwm-theme=light]{--vw-bg:#f1efe9;--vw-panel:#faf9f5;--vw-raise:#fff;--vw-line:#d9d5cb;--vw-ink:#1e2024;--vw-mute:#646a75;--vw-faint:#989da8;
-  --vw-web:#9c5d0b;--vw-mine:#0f6f85;--vw-warn:#b4472a;--vw-ok:#2f7d44;--vw-shadow:0 18px 50px rgba(40,35,20,.2)}
+:root[data-vwm-theme=light]{--vw-bg:#f1efe9;--vw-panel:#faf9f5;--vw-raise:#fff;--vw-line:#d9d5cb;--vw-ink:#1e2024;--vw-mute:#585e69;--vw-faint:#757b86;
+  --vw-web:#9c5d0b;--vw-mine:#0f6f85;--vw-warn:#b4472a;--vw-ok:#2f7d44;--vw-on:#fff;--vw-stage:#23262d;--vw-scrim:rgba(250,249,245,.84);--vw-shadow:0 18px 50px rgba(40,35,20,.2)}
+/* the storyboard plate (board.js): one set of layer colours for each sky, the same in both themes because it is a picture */
+.vw-plate{--p-sky:#efd3a6;--p-sun:#fff2cb;--p1:#db9a70;--p2:#b5654e;--p3:#77424a;--p4:#382d3b;--p5:#191a23;--p-fig:#171820;--p-shade:#48323a;--p-rim:#ed9c61;--p-lit:#f6d08a;--p-air:#fff6e6}
+.vw-plate[data-sky=day]{--p-sky:#cfe2ea;--p-sun:#fffbe8;--p1:#a8c4c6;--p2:#84a79f;--p3:#5f8479;--p4:#41625a;--p5:#2a423e;--p-fig:#182226;--p-shade:#34494b;--p-rim:#f1e3b4;--p-lit:#33504c;--p-air:#f4fafc}
+.vw-plate[data-sky=dawn]{--p-sky:#f2d8d4;--p-sun:#fff3e4;--p1:#d8adb6;--p2:#b189a0;--p3:#85688a;--p4:#56486a;--p5:#2f2a44;--p-fig:#1e1a2b;--p-shade:#463b56;--p-rim:#f6c3a6;--p-lit:#f3c98f;--p-air:#fff4f0}
+.vw-plate[data-sky=night]{--p-sky:#1b2440;--p-sun:#e6ebf6;--p1:#2b3659;--p2:#242d4b;--p3:#1c233c;--p4:#151b2f;--p5:#0d1120;--p-fig:#06080f;--p-shade:#1a2138;--p-rim:#8ea2d5;--p-lit:#f3c66c;--p-air:#c9d4ee}
+.vw-plate .sky{fill:var(--p-sky)}.vw-plate .sun{fill:var(--p-sun)}.vw-plate .glint{opacity:.55}.vw-plate .lit{fill:var(--p-lit)}
+.vw-plate .p1{fill:var(--p1)}.vw-plate .p2{fill:var(--p2)}.vw-plate .p3{fill:var(--p3)}.vw-plate .p4{fill:var(--p4)}.vw-plate .p5{fill:var(--p5)}
+svg.vw-plate .figure{fill:var(--p-fig)}svg.vw-plate .figure .shade{fill:var(--p-shade)}svg.vw-plate .figure .rim,svg.vw-plate .figure .cut{fill:var(--p-rim)}
+svg.vw-plate .ground{fill:none}svg.vw-plate .near{fill:var(--p-fig)}.vw-plate[data-sky=night] .sun{r:7px}.vw-plate[data-sky=night] .glint{opacity:.25}
+.vw-plate .rain path{stroke:var(--p-air);stroke-width:.45;stroke-linecap:round;opacity:.5;fill:none}.vw-plate .snow circle{fill:var(--p-air);opacity:.85}
+.vw-plate .fog path{fill:var(--p-air);opacity:.24}
 .vw-ico{width:1em;height:1em;flex:none;vertical-align:-.14em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .vw-btn{font:500 12.5px/1 var(--vw-sans);color:var(--vw-ink);background:var(--vw-raise);border:1px solid var(--vw-line);border-radius:7px;
   padding:7px 11px;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap;transition:border-color .12s,background .12s}
@@ -30,7 +41,7 @@ const CSS = `
   border:1px solid var(--vw-line);border-radius:12px;box-shadow:var(--vw-shadow);font:13px/1.35 var(--vw-sans);overflow:hidden;
   animation:vw-pop .12s ease-out}
 @keyframes vw-pop{from{opacity:0;transform:translateY(-4px)}}
-.vwm-pop .hd{padding:11px 14px 0;font:600 10.5px/1 var(--vw-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--vw-mute)}
+.vwm-pop .hd{padding:11px 14px 0;font:600 12px/1 var(--vw-sans);color:var(--vw-mute)}
 .vwm-pop .note{padding:6px 14px 0;color:var(--vw-mute);font-size:12px}
 .vwm-pop .acts{display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px 0}
 .vwm-pop .acts .vw-btn{padding:5px 9px;font-size:12px;background:none}
@@ -63,7 +74,7 @@ const CSS = `
 .vwms-x{width:24px;height:24px;padding:0;border:0;background:none;color:var(--vw-mute);cursor:pointer;border-radius:5px}
 .vwms-x:hover{color:var(--vw-ink);background:var(--vw-raise)}
 .vwms-x[hidden]{display:block!important;visibility:hidden}
-.vwms-sec{font:600 10.5px/1 var(--vw-sans);letter-spacing:.09em;text-transform:uppercase;color:var(--vw-mute);margin-top:5px;display:flex;gap:8px;align-items:center}
+.vwms-sec{font:600 12px/1 var(--vw-sans);color:var(--vw-mute);margin-top:5px;display:flex;gap:8px;align-items:center}
 .vwms-sec small{font:400 11.5px/1.2 var(--vw-sans);letter-spacing:0;text-transform:none;color:var(--vw-faint)}
 .vwms-badge{font:500 10.5px/1 var(--vw-mono);letter-spacing:0;text-transform:none;padding:3px 6px;border-radius:4px;color:var(--vw-ok);border:1px solid color-mix(in srgb,var(--vw-ok) 45%,transparent)}
 .vwms-badge.partial{color:var(--vw-web);border-color:color-mix(in srgb,var(--vw-web) 45%,transparent)}

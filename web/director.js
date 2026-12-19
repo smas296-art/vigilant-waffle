@@ -123,25 +123,23 @@ export function director({ root, main, reel, shotSec, desk }) {
 
 const CSS = `
 .vd-label,.vd-photo,.vd-plate,.vd-nav,.vd-cap,.vd-time,.vwma .vd-seek,.vwma .vd-play{display:none}
-.director{--vw-bg:#0c0d0e;--vw-panel:#151617;--vw-raise:#232526;--vw-line:#2c2e30;--vw-web:#cbfa6b;--vw-mine:#c1eafa;--vd-on:#151a11}
-:root[data-vwm-theme=light] .director{--vw-web:#426008;--vd-on:white}
 .director .vwma-main{display:grid;grid-template-columns:minmax(0,1fr) clamp(348px,27vw,465px);grid-template-rows:54px minmax(0,1fr) auto;grid-template-areas:"stage nav" "stage inspect" "sequence sequence";overflow:hidden}
 .director .vwma-page,.director .vwma-desk{display:contents}
 .director .vwma-split,.director .vwma-sheet,.director .vwma-out,.director .vd-shot,.director .vwma-frame .cap,.director .vwma-top .quiet:not(.vwl-undo,.vwl-redo){display:none}
 .director .vwma-brand{display:flex;letter-spacing:-.6px}
 .director .vwma-top{padding:12px 22px;background:var(--vw-bg)}
-.director .vwma-top .primary,.director .vd-play{color:var(--vd-on);background:var(--vw-web);border:0;font-weight:650}
+.director .vwma-top .primary,.director .vd-play{color:var(--vw-on);background:var(--vw-web);border:0;font-weight:650}
 .director .vwma-top .vw-btn,.director .vd-play{border-radius:8px;min-height:32px}
 .director .vwma-monitor{grid-area:stage;min-width:0;min-height:0;padding:18px 24px 12px;gap:12px}
-.director .vwma-stage{height:auto;flex:1;min-height:0;position:relative;border-radius:10px;background:#050606}
+.director .vwma-stage{height:auto;flex:1;min-height:0;position:relative;border-radius:10px;background:var(--vw-stage)}
 .director .vwma-screen{border-radius:3px}
 .director .vd-photo,.director .vwma-screen .vd-plate{display:block;position:absolute;inset:0;max-height:none;width:100%;height:100%;object-fit:cover;object-position:50% 33%;transform:scale(var(--crop));transform-origin:50% 33%;pointer-events:none}
 .director .vwma-screen:has(.vd-plate) svg,.director .pic:has(.vd-photo)>svg:first-child{visibility:hidden}
-.director .vd-label{display:block;position:absolute;top:14px;left:14px;font:500 11px var(--vw-sans);color:white;background:#101112bb;padding:5px 9px;border-radius:5px;pointer-events:none}
+.director .vd-label{display:block;position:absolute;top:14px;left:14px;font:500 11px var(--vw-sans);color:var(--vw-ink);background:var(--vw-scrim);padding:5px 9px;border-radius:5px;pointer-events:none}
 .director .vwma-stage:has(.vwma-screen[hidden]) .vd-label{display:none}
 .director .vwma-monitor-bar{gap:12px}
 .director .vwma-monitor-bar>b,.director .vwma-monitor-bar>span:not(.vd-time),.director .vwma-monitor-bar button[title="Preview camera movement"]{display:none}
-.director .vwma-monitor-bar .vd-play{display:flex;background:var(--vw-web);color:var(--vd-on);min-width:90px;justify-content:center}
+.director .vwma-monitor-bar .vd-play{display:flex;background:var(--vw-web);color:var(--vw-on);min-width:90px;justify-content:center}
 .director .vd-time{display:block;flex:none;font:12px var(--vw-mono);font-variant-numeric:tabular-nums;color:var(--vw-ink)}
 .director .vwma-monitor-bar .vd-seek{display:block;flex:1;min-width:64px;width:auto;margin:0}
 .vwma.director input.vd-seek[type=range]::-webkit-slider-runnable-track{background:linear-gradient(to right,var(--vw-web) var(--progress),var(--vw-line) var(--progress))}
