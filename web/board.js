@@ -70,16 +70,33 @@ export function viewBox(framing, kind, ratio) {
   return [ax - w / 2, ay - h / 2, w, h].map((x) => Math.round(x * 100) / 100);
 }
 
-export function frameSVG({ framing = "", kind = "person", ratio = 16 / 9 } = {}) {
+// A blocking study, not a prediction of the render. The same plate is cropped by the
+// shot's actual viewBox in the strip and monitor. No generated IDs or external assets.
+const landscape = `<g class="landscape">
+  <path fill="#efd3a6" d="M-500-500H600V600H-500z"/>
+  <circle cx="78" cy="34" r="18" fill="#fff2cb"/>
+  <path fill="#db9a70" d="M-500 41L-90 8-57 17-33 31-19 29 5 47 15 44 46 60 85 42 94 44 105 38 120 40 149 24 201 44 600 12V300H-500Z"/>
+  <path fill="#b5654e" d="M-500 44L-74 50-37 39-32 45-4 50 17 63 37 68 55 63 99 55 116 46 129 47 175 20 600 55V300H-500Z"/>
+  <path fill="#77424a" d="M-500 38L-49 34-22 54 11 70 50 76 89 70 112 65 142 50 169 55 600 20V300H-500Z"/>
+  <path fill="#382d3b" d="M-500 51L-52 49-26 65 9 78 44 85 90 84 113 76 131 72 159 51 600 63V300H-500Z"/>
+  <path fill="#191a23" d="M-500 39L-64 67-34 77 8 86 41 90 66 91 114 85 171 70 600 50V600H-500Z"/>
+  <path fill="#fff0cb" d="M-34 21l49-1 8 1zm17 3h29l-9 1zm112 3 25-2 16 2z"/>
+</g>`;
+const silhouette = `<path d="M43 18Q39 9 48 8q8-2 10 6l-1 3 2 4-2 1-1 4-5 1 1 3 7 4 3 13 3 12-3 3-5-13 5 21-5 1 1 17 5 3-10 1-4-27-5 24 2 3H34l6-5 1-16-8-2 7-22-5 13-3-2 5-22 8-6 1-5z"/>
+  <path fill="#48323a" d="M45 31l-5 11 2 7-6 18 9-13 1-16 8-6-3-2zM44 14l6-4 6 3-6-1z"/>
+  <path fill="#ed9c61" d="M53 10l4 3-1 5 2 3-2 1-1 3-4 2 5-1 1-4 2-1-2-4 1-3zM53 31l5 4 3 13 4 11-3-13-3-12z"/>`;
+
+export function frameSVG({ framing = "", kind = "person", ratio = 16 / 9, scenic = false } = {}) {
   // -> the frame's picture as SVG markup (the ground, the horizon, the figure); colours come from the page's tokens
   const key = framingOf(framing), f = FRAMINGS[key], k = FIGURES[kind] ? kind : "person";
   const [x, y, w, h] = viewBox(key, k, ratio);
   const sy = f.stretch || f.squash || 1;
-  const fig = sy === 1 ? FIGURES[k] : `<g transform="translate(50 92) scale(${f.stretch ? 1.08 : 1} ${sy}) translate(-50 -92)">${FIGURES[k]}</g>`;
+  const form = scenic && k === "person" ? silhouette : FIGURES[k];
+  const fig = sy === 1 ? form : `<g transform="translate(50 92) scale(${f.stretch ? 1.08 : 1} ${sy}) translate(-50 -92)">${form}</g>`;
   const ground = f.squash ? 70 : f.stretch ? 95 : 92; // seen from above there is more floor; from below, almost none
   return `<svg viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">` +
     `<rect x="${x - 1}" y="${ground}" width="${w + 2}" height="${Math.max(0, y + h - ground) + 1}" class="ground"/>` +
-    `<g class="figure">${fig}</g>` +
+    (scenic ? landscape : "") + `<g class="figure">${fig}</g>` +
     (f.shoulder ? `<path class="near" d="M${x} ${y + h}v${-h * 0.62}c${w * 0.1} ${-h * 0.2} ${w * 0.26} ${-h * 0.14} ${w * 0.28} ${h * 0.1}l${w * 0.06} ${h * 0.52}z"/>` : "") +
     `</svg>`;
 }

@@ -152,7 +152,7 @@ const MOVES = ["static shot", "push in", "pull out", "zoom in", "zoom out", "pan
   "tilt down", "pedestal up", "pedestal down", "arc shot", "tracking shot", "pov", "shake slightly", "shake strongly", "roll clockwise",
   "roll counterclockwise"];
 const SCENE = [["style"], ["place", "time", "weather", "light", "mood"], ["lens"], ["framing", "move"], ["action"], ["ambience", "music"]];
-const LEAD = { lens: "Filmed ", framing: "Camera: ", action: "Action: ", ambience: "Sound: ", music: "Music: " };
+
 const KEPT = { fully_preserved: "whole", partially_preserved: "in part", attribute_transfer: "as selected attributes", weak_reference: "loosely" };
 const PACE_TIP = { calm: "fewer, longer shots", steady: "about two seconds a shot", brisk: "more, shorter shots" };
 const TRANS = [["", "cuts"], ["fade", "fades"], ["cross-dissolve", "cross-dissolves"], ["wipe", "wipes"]];
@@ -234,7 +234,8 @@ export function openApp(node, graph, host) {
   // ----- top bar -----
   const top = el("div", "vwma-top");
   const brand = el("span", "vwma-brand");
-  brand.append("visual ", el("i", "", "word"), " magic");
+  brand.title = "Visual Word Magic";
+  brand.innerHTML = `<svg viewBox="0 0 32 28" aria-hidden="true"><path fill="currentColor" d="M0 3h8l5 18-4 6H7zm11 0h8l4 13-5 11h-1zm11 0h10l-7 10z"/></svg>Studio`;
   const modeSeg = el("span", "vwma-seg");
   for (const [val, label] of [["t2va", "Text to video"], ["ref2va", "Reference to video"]]) {
     const b = el("button", "", label);
@@ -360,7 +361,7 @@ export function openApp(node, graph, host) {
     const leads = !!source && ref() && (!n || /^(fully|partially)_preserved$/.test(nv("retention")));
     const kind = i === 1 ? res?.kind || "person" : "person";
     const thumb = el("div", "vwma-thumb"), url = ref() ? pictureOf(source) : "";
-    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1 }));
+    const figure = () => (thumb.innerHTML = frameSVG({ framing: "medium", kind, ratio: 1, scenic: true }));
     if (url) {
       const img = el("img");
       img.alt = source;
@@ -499,7 +500,7 @@ export function openApp(node, graph, host) {
     const note = el("p", "vwma-note");
     note.textContent = !ref() ? (refs.length ? "References are written in reference to video only." : "")
       : refs.length ? "Connect the same pictures, videos and audio, in this order, to ComfyUI's MiniMax H3 Reference to Video node."
-        : "Picture 1 is ref_image_0 on ComfyUI's MiniMax H3 Reference to Video node, Picture 2 is ref_image_1, and so on.";
+        : "Picture 1 connects to H3’s ref_image_0.";
     cast.body.replaceChildren(...rows, tools, ...(refs.length ? [list] : []), ...(note.textContent ? [note] : []));
     for (const c of me.cards.values()) c.sync();
   }
@@ -533,29 +534,20 @@ export function openApp(node, graph, host) {
   }
   function paintScene() {
     const res = host.res(), unused = res?.unused || {}, lines = [];
-    for (const fields of SCENE) {
-      const parts = [], ghosts = [];
-      for (const f of fields.filter((x) => graph.order.includes(x) && !unused[x])) {
-        const [s, val] = stateOf(node, f), label = graph.labels[f] || f;
-        const shown = s === "locked" ? val : s === "auto" ? res?.values?.[f] || "" : "";
-        if (shown) parts.push([f, shown, s]);
-        else ghosts.push(tok(s === "off" ? `+ ${label}` : `${label}: ${res?.why_of?.[f] || "nothing fits"}`, "ghost", s === "off" ? "Left out. Click to add it." : "The web found nothing that fits. Click to choose.", (a) => pick(f, a), f));
-      }
-      if (!parts.length && !ghosts.length) continue;
-      const line = [];
-      parts.forEach(([f, text, s], i) => {
-        const lead = LEAD[f] || "";
-        if (i) line.push(lead ? ". " + lead : ", ");
-        else if (lead) line.push(lead);
-        line.push(tok(i || lead ? text : cap(text), s, `${graph.labels[f] || f}: ${s === "auto" ? "the web's pick, " + (res?.why_of?.[f] || "") : "yours"}`, (a) => pick(f, a), f));
-      });
-      if (parts.length) line.push(".");
-      lines.push(say(...line, ...ghosts));
+    for (const f of SCENE.flat()) {
+      if (!graph.order.includes(f) || unused[f]) continue;
+      const [s, val] = stateOf(node, f), label = graph.labels[f] || f;
+      const value = s === "locked" ? val : s === "auto" ? res?.values?.[f] : "";
+      const row = el("div", "vwma-setting");
+      const field = tok(value || (s === "off" ? "None" : res?.why_of?.[f] || "Choose"), value ? s : "ghost",
+        `${label}: ${res?.why_of?.[f] || s}`, (a) => pick(f, a), f);
+      field.setAttribute("aria-label", `${label}: ${field.textContent}`);
+      row.append(el("span", "", cap(label)), field);
+      lines.push(row);
     }
     const hint = el("p", "vwma-hint");
     const names = Object.keys(unused).map((f) => graph.labels[f] || f);
-    hint.append(el("b", "a", "dotted"), " is the web's pick, ", el("b", "m", "solid"), " is yours. Click any phrase to change it.",
-      names.length ? ` The ${res?.planned ? "reel" : "beats"} set the ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "");
+    hint.textContent = names.length ? `The ${res?.planned ? "reel" : "beats"} set the ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
     scene.body.replaceChildren(...lines, hint);
   }
 
@@ -604,6 +596,8 @@ export function openApp(node, graph, host) {
       }, "replan"));
     }
     const strip = el("div", "vwma-strip"), q = ratioOf(v("aspect_ratio"));
+    monitor.reference(ref() ? pictureOf(res?.subjects?.[0]?.source || "Picture 1") : "");
+    strip.style.setProperty("--frames", Math.max(4, n + 1));
     let source = null;
     strip.style.setProperty("--ar", String(q));
     strip.style.setProperty("--fw", q >= 1 ? "148px" : Math.round(132 * q) + 18 + "px");
@@ -615,7 +609,7 @@ export function openApp(node, graph, host) {
       if (i === me.sel) monitor.show(i, framing, move, res?.kind, q, times[i + 1] - times[i], s.cut);
       f.setAttribute("aria-pressed", i === me.sel);
       f.title = `Shot ${i + 1}: ${framing || "the scene's framing"}${move ? ", " + move : ""}`;
-      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q }) + arrowSVG(move);
+      pic.innerHTML = frameSVG({ framing, kind: res?.kind, ratio: q, scenic: true }) + arrowSVG(move);
       pic.append(el("span", "no", String(i + 1)));
       f.append(pic, el("div", "cap", [framing ? SHORT[framingOf(framing)] : "", move.replace(/ shot$/, "")].filter(Boolean).join(" · ") || "—"));
       f.onclick = () => ((me.sel = i), paint(true));
@@ -775,7 +769,7 @@ export function openApp(node, graph, host) {
         button(me.help ? "Hide help" : "How beats work", "", "The beats grammar", () => ((me.help = !me.help), paint(true)), "quiet"));
     tools.append(button(me.raw ? "Back to shots" : "All shots as text", "text", "Every shot's lines as one text, as the node keeps them", () => ((me.raw = !me.raw), (me.shots = null), paint(true)), "quiet"));
     body.push(tools);
-    if (res?.planned && !me.raw) body.push(el("p", "vwma-note", "The web planned this reel. Change a shot and the reel becomes yours: a new take then leaves the shots as they are."));
+    if (res?.planned && !me.raw) body.push(el("p", "vwma-note", "The web planned this reel. Editing a shot keeps the sequence for future takes."));
     shotSec.body.replaceChildren(...body);
   }
 
