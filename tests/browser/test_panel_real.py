@@ -73,6 +73,8 @@ def open_app(page):
         page.click(".vwm-edit")
     page.wait_for_selector(".vwma .vwma-frame")
     page.wait_for_selector(".vwma .vwl-open")
+    if page.locator(".vwma.director").count():
+        page.get_by_role("button", name="Advanced", exact=True).click()
 
 
 def tok(page, key):

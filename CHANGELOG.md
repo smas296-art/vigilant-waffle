@@ -7,7 +7,8 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Studio now pairs an illustrated storyboard with a reference switch and a labeled scene inspector.
+- H3 Megastudio opens in Director with a reference-based timing preview, shot controls and a full-width timeline.
+  Simple and Advanced retain the illustrated storyboard, reference switch and scene inspector.
 - New H3 Prompt nodes and both reference examples start on Trailer: a timed character introduction with sound
   cues. Choose Showcase for the previous reel. Saved Showcase settings and custom beats still work.
 - Sequence adds visual and sound cues across existing shots in one edit.

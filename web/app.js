@@ -235,7 +235,7 @@ export function openApp(node, graph, host) {
   const top = el("div", "vwma-top");
   const brand = el("span", "vwma-brand");
   brand.title = "Visual Word Magic";
-  brand.innerHTML = `<svg viewBox="0 0 32 28" aria-hidden="true"><path fill="currentColor" d="M0 3h8l5 18-4 6H7zm11 0h8l4 13-5 11h-1zm11 0h10l-7 10z"/></svg>Studio`;
+  brand.innerHTML = `<svg viewBox="0 0 32 28" aria-hidden="true"><path fill="currentColor" d="M0 3h8l5 18-4 6H7zm11 0h8l4 13-5 11h-1zm11 0h10l-7 10z"/></svg>H3 Megastudio`;
   const modeSeg = el("span", "vwma-seg");
   for (const [val, label] of [["t2va", "Text to video"], ["ref2va", "Reference to video"]]) {
     const b = el("button", "", label);
@@ -582,7 +582,12 @@ export function openApp(node, graph, host) {
           choose(a, "Pace", "pace", [{ t: AUTO, label: "take it from the scene" }, ...values("pace").filter((p) => p !== AUTO).map((p) => ({ t: p, d: PACE_TIP[p] }))],
             `${cap(res.pace)}: ${res.pace_why}.`), "pace"),
         ` pace: ${n} shot${n === 1 ? "" : "s"}, planned by the web.`);
-      line.firstChild.textContent = /^[aeiou]/.test(res.reel) ? "An" : "A";
+      if (root.classList.contains("director")) {
+        const [preset, pace] = line.querySelectorAll(".vw-tok");
+        preset.textContent = cap(res.reel);
+        pace.textContent = cap(res.pace) + " pace";
+        line.replaceChildren(preset, "   /   ", pace, `   /   ${n} shot${n === 1 ? "" : "s"}`);
+      } else line.firstChild.textContent = /^[aeiou]/.test(res.reel) ? "An" : "A";
     } else if (!beats) {
       line = say("No reel. ", tok("Plan one", "ghost", "Choose a reel for the web to plan", (a) =>
         choose(a, "Reel", "reel", values("reel").map((t) => ({ t, label: t === OFF ? "no reel" : t, d: res?.reel_tips?.[t] || "" }))), "reel"));
@@ -596,7 +601,8 @@ export function openApp(node, graph, host) {
       }, "replan"));
     }
     const strip = el("div", "vwma-strip"), q = ratioOf(v("aspect_ratio"));
-    monitor.reference(ref() ? pictureOf(res?.subjects?.[0]?.source || "Picture 1") : "");
+    const referenceUrl = ref() ? pictureOf(res?.subjects?.[0]?.source || "Picture 1") : "";
+    monitor.reference(referenceUrl);
     strip.style.setProperty("--frames", Math.max(4, n + 1));
     let source = null;
     strip.style.setProperty("--ar", String(q));
@@ -686,6 +692,8 @@ export function openApp(node, graph, host) {
       ruler.append(h, label);
     });
     reel.body.replaceChildren(line, strip, ruler);
+    monitor.player.update({ source: referenceUrl, times, index: me.sel, shots: me.shots, res,
+      select: (index) => { me.sel = index; paint(true); } });
     const selected = strip.children[me.sel];
     if (selected) strip.scrollLeft = selected.offsetLeft - strip.firstChild.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }
@@ -736,6 +744,20 @@ export function openApp(node, graph, host) {
         const trans = TRANS.find(([t]) => t === (c.trans || ""))?.[1] || "cuts";
         line = say("At ", at, " s the camera ", tok(trans, c.trans ? mine("trans") : "locked", "How this shot begins", (a) => small(a, "How it begins", "trans", TRANS)), ` to `, framingTok,
           ". Camera: ", moveTok, " ", speedTok, " ", amountTok, ".");
+      }
+      if (root.classList.contains("director")) {
+        const camera = el("div", "vd-camera");
+        const controls = [...line.querySelectorAll("input,.vw-tok")];
+        const labels = [...(i ? ["Start (s)", "Transition"] : []), "Framing", "Movement", "Speed", "Travel"];
+        framingTok.textContent = framing || "Scene";
+        speedTok.textContent = c.speed || "Default";
+        amountTok.textContent = c.amount || "Default";
+        controls.forEach((control, k) => {
+          const item = el("div");
+          item.append(el("span", "", labels[k]), control);
+          camera.append(item);
+        });
+        line = camera;
       }
       const ta = el("textarea", "vwma-beats");
       ta.rows = Math.max(2, s.lines.length + 1);
@@ -870,7 +892,8 @@ export function openApp(node, graph, host) {
 
   const sheet = el("div", "vwma-sheet");
   sheet.append(clip, cast, scene, more);
-  const monitor = studioLayout({ root, top, sheet, reel, shotSec, out });
+  const monitor = studioLayout({ root, top, sheet, reel, shotSec, out, redraw: () => paint(true) });
+  me.inspect = monitor.player.panel;
 
   function paint(force) {
     // typing in a section leaves that section as it is, so the caret stays; everything else follows the preview
@@ -896,6 +919,7 @@ export function openApp(node, graph, host) {
   me.paint = paint;
 
   function close() {
+    monitor.player.stop();
     me.lab?.close();
     closePop();
     for (const c of me.cards.values()) c.destroy();

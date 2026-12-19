@@ -1,4 +1,5 @@
 // Studio workspace. Panels move with the viewport; only the sheet and inspectors scroll.
+import { director } from "./director.js";
 import { arrowOf, frameSVG } from "./board.js";
 import { button, css, el } from "./ui.js";
 
@@ -182,16 +183,19 @@ function splitter(root, key, label, side, panel) {
   return grip;
 }
 
-export function studioLayout({ root, top, sheet, reel, shotSec, out }) {
+export function studioLayout({ root, top, sheet, reel, shotSec, out, redraw }) {
   css("vwm-studio-css", CSS);
-  top.querySelector(".vwma-brand").append(el("small", "", "H3"));
   const modes = el("span", "vwma-seg");
-  for (const label of ["Simple", "Advanced"]) {
+  root.classList.add("director");
+  for (const label of ["Director", "Simple", "Advanced"]) {
     const b = el("button", "", label);
     b.type = "button";
-    b.setAttribute("aria-pressed", label === "Advanced");
+    b.setAttribute("aria-pressed", label === "Director");
     b.onclick = () => {
       root.classList.toggle("simple", label === "Simple");
+      root.classList.toggle("director", label === "Director");
+      player.stop();
+      redraw();
       for (const item of modes.children) item.setAttribute("aria-pressed", item === b);
     };
     modes.append(b);
@@ -202,7 +206,9 @@ export function studioLayout({ root, top, sheet, reel, shotSec, out }) {
   page.append(sheet, splitter(root, "--sheet", "Scene width", 1, sheet), desk);
   main.append(page, splitter(root, "--prompt", "Prompt width", -1, out), out);
   root.append(top, main);
-  return monitor(desk);
+  const viewer = monitor(desk);
+  const player = director({ root, main, reel, shotSec, desk });
+  return { ...viewer, player };
 }
 // Approximate the camera, not the generated video. Translate the scenery opposite the lens.
 function motion(move, amount) {
@@ -243,7 +249,7 @@ function monitor(desk) {
   }, "quiet");
   const image = el("img");
   image.alt = "Subject reference";
-  const toggle = button("View reference", "", "Compare the source picture with the framing guide", () => switchView(!image.hidden), "quiet");
+  const toggle = button("View reference", "", "Compare the source picture with the framing guide", () => switchView(!image.hidden), "quiet vd-toggle");
   function switchView(board) {
     image.hidden = board;
     screen.hidden = play.hidden = caption.hidden = !board;
