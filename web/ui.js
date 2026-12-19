@@ -198,7 +198,7 @@ export function closePop() {
 }
 export const popOpen = () => !!openPop;
 
-export function listPicker({ anchor, placeholder = "Search", items, own = true, search = true, title, note, actions, onPick }) {
+export function listPicker({ anchor, placeholder = "Search", current = "", items, own = true, search = true, title, note, actions, onPick }) {
   // items: [{t, label, d, dots, x (greyed), on (the current one)}]; onPick(item) or onPick(null, words) for your own
   // words. title and note head the list; actions are buttons above it: [{label, icon, title, run}].
   theme();
@@ -207,14 +207,22 @@ export function listPicker({ anchor, placeholder = "Search", items, own = true, 
   pop.setAttribute("role", "dialog");
   const input = el("input");
   input.placeholder = placeholder;
+  // Show current text without filtering the list until the first edit.
+  if (search && own) input.value = current;
+  let filtering = false, navigating = false;
   const list = el("ul");
   list.tabIndex = -1;
   const tip = el("div", "tip", own ? "Enter picks · type your own words to use them · Esc closes" : "Enter picks · Esc closes");
   if (title) pop.append(el("div", "hd", title));
   if (note) pop.append(el("div", "note", note));
-  if (actions?.length) {
+  const editable = search && own && current;
+  if (actions?.length || editable) {
     const row = el("div", "acts");
-    for (const a of actions) row.append(button(a.label, a.icon, a.title, () => (closePop(), a.run())));
+    if (editable) row.append(button("Edit wording", null, "Keep the current words and continue typing", () => {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }));
+    for (const a of actions || []) row.append(button(a.label, a.icon, a.title, () => (closePop(), a.run())));
     pop.append(row);
   }
   if (search) pop.append(input);
@@ -227,7 +235,7 @@ export function listPicker({ anchor, placeholder = "Search", items, own = true, 
     else if (own && words) onPick(null, words);
   };
   const paint = () => {
-    const q = input.value.trim().toLowerCase();
+    const q = filtering ? input.value.trim().toLowerCase() : "";
     shown = q ? items.filter((it) => (it.label || it.t).toLowerCase().includes(q)) : items;
     list.replaceChildren(...shown.map((it, i) => {
       const li = el("li", (it.x ? "x " : "") + (it.on ? "on" : ""));
@@ -252,13 +260,20 @@ export function listPicker({ anchor, placeholder = "Search", items, own = true, 
     }
     list.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   };
-  input.addEventListener("input", () => ((sel = 0), paint()));
+  input.addEventListener("input", () => { filtering = true; navigating = false; sel = 0; paint(); });
   pop.addEventListener("keydown", (e) => {
     e.stopPropagation(); // keep ComfyUI's shortcuts out of the list
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      navigating = true;
+    }
     if (e.key === "Escape") closePop(), anchor.focus?.();
     else if (e.key === "ArrowDown") e.preventDefault(), (sel = Math.min(sel + 1, shown.length - (ownRow ? 0 : 1))), paint();
     else if (e.key === "ArrowUp") e.preventDefault(), (sel = Math.max(sel - 1, 0)), paint();
-    else if (e.key === "Enter" && !e.target.closest(".acts")) e.preventDefault(), choose(sel < shown.length ? shown[sel] : null);
+    else if (e.key === "Enter" && !e.target.closest(".acts")) {
+      e.preventDefault();
+      if (!navigating && input.value && !filtering) closePop();
+      else choose(shown[sel] || null);
+    }
   });
   const away = (e) => !pop.contains(e.target) && e.target !== anchor && closePop();
   document.addEventListener("pointerdown", away, true);
@@ -270,6 +285,7 @@ export function listPicker({ anchor, placeholder = "Search", items, own = true, 
   openPop = pop;
   paint();
   (search ? input : list).focus();
+  if (input.value) input.select();
 }
 
 // ---------- the Subject card ----------
@@ -337,7 +353,7 @@ export function subjectCard(node, graph) {
   ui.who.title = "Who: pick from the web, or type your own words";
   ui.who.onclick = () =>
     listPicker({
-      anchor: ui.who,
+      anchor: ui.who, current: W(node, "noun_text")?.value || (W(node, "noun")?.value === AUTO ? "" : W(node, "noun")?.value),
       title: "Who",
       placeholder: "Search, or type your own words",
       items: [{ t: AUTO, d: "the web picks; kept from a picture: whoever it shows" }, ...(graph.lists.subject || []).map((o) => ({ t: o.t }))],

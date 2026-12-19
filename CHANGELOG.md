@@ -5,6 +5,14 @@ numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Sequence adds visual and sound cues across existing shots in one edit.
+- Searchable Action, Sound and Scene tools and a single button to fill empty shots. Expanded the scene and cast
+  library while keeping the default showcase. Other automatic picks may differ for the same seed.
+- More room for editing shots, less for the schematic. Drag to select prompt text without jumping shots.
+- Scene, subject and framing pickers start with the current wording instead of a blank field.
+
 ### Added
 
 - Studio: a resizable workspace with a moving storyboard preview, draggable shots and prompt undo/redo.

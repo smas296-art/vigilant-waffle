@@ -3,22 +3,27 @@ import { arrowOf, frameSVG } from "./board.js";
 import { button, css, el } from "./ui.js";
 
 const CSS = `
+.vwma,.vwma :is(.vwma-text,.vwma-say,.vw-tok,textarea,input,pre),.vwm-pop input{-webkit-user-select:text;user-select:text;caret-color:var(--vw-mine)}
+.vwma ::selection,.vwm-pop ::selection{color:var(--vw-bg);background:var(--vw-mine)}
+.vwma-text .shot{cursor:text}
+.vwma-text .shot b{cursor:pointer}
+.vwma :is(.vwma-split,.vwma-frame,.vwma-ruler){user-select:none}
 .vwma-top{flex-wrap:wrap;height:auto;padding:10px 16px;gap:6px}
 .vwma-brand{font:600 16px/1 var(--vw-sans);letter-spacing:-.04em}
 .vwma-brand i{font:italic 18px/1 var(--vw-serif)}
 .vwma-brand small{font:500 10px/1 var(--vw-sans);letter-spacing:.13em;margin-left:10px;color:var(--vw-mute)}
-.vwma-main{grid-template-columns:minmax(0,1fr) 10px clamp(320px,var(--prompt,26vw),34vw)}
-.vwma-page{display:grid;grid-template-columns:clamp(310px,var(--sheet,29vw),36vw) 10px minmax(0,1fr);padding:0;overflow:hidden}
-.vwma-sheet,.vwma-desk{min-width:0;overflow:auto;padding:20px;margin:0;max-width:none;gap:20px;scrollbar-width:thin}
+.vwma-main{grid-template-columns:minmax(0,1fr) 10px clamp(312px,var(--prompt,25vw),34vw)}
+.vwma-page{display:grid;grid-template-columns:clamp(296px,var(--sheet,23vw),34vw) 10px minmax(0,1fr);padding:0;overflow:hidden}
+.vwma-sheet,.vwma-desk{min-width:0;overflow:auto;padding:16px;margin:0;max-width:none;gap:16px;scrollbar-width:thin}
 .vwma-sheet,.vwma-out{background:var(--vw-panel)}
 .vwma-out{border:0;min-width:0}
 .vwma-tabs{padding:0 8px;flex-wrap:wrap;height:auto;min-height:48px}
-.vwma-desk{display:flex;flex-direction:column;padding:20px clamp(12px,1.5vw,28px) 36px}
+.vwma-desk{display:flex;flex-direction:column;padding:16px clamp(12px,1.5vw,28px) 28px;gap:12px}
 .vwma-sec{display:block;min-width:0;overflow-wrap:anywhere}
 .vwma-sec>h3{margin:0 0 10px;display:flex;align-items:center;gap:12px;color:var(--vw-web)}
 .vwma-sec>h3 small{margin:0;color:var(--vw-mute)}
-.vwma-sheet>.vwma-sec+.vwma-sec,.vwma-desk>.vwma-sec+.vwma-sec{border-top:1px solid var(--vw-line);padding-top:18px}
-.vwma-say{font:15px/1.75 var(--vw-sans);letter-spacing:-.01em}
+.vwma-sheet>.vwma-sec+.vwma-sec,.vwma-desk>.vwma-sec+.vwma-sec{border-top:1px solid var(--vw-line);padding-top:12px}
+.vwma-say{font:14px/1.6 var(--vw-sans);letter-spacing:-.01em}
 .vwma-dials{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
 .vwma-ratios{grid-column:1/-1;flex-wrap:wrap}
 .vwma-dial .hd,.vwma-tools{flex-wrap:wrap}
@@ -42,7 +47,7 @@ const CSS = `
 .vwma-monitor{display:flex;flex-direction:column;gap:8px;flex:none;background:var(--vw-bg)}
 .vwma-monitor.full{position:fixed;inset:0;z-index:5;padding:16px}
 .vwma-monitor.full .vwma-stage{flex:1}
-.vwma-stage{height:clamp(180px,32vh,480px);container-type:size;display:grid;place-items:center;background:var(--vw-panel);border-radius:8px;overflow:hidden}
+.vwma-stage{height:clamp(120px,calc(42dvh - 164px),324px);container-type:size;display:grid;place-items:center;background:var(--vw-panel);border-radius:8px;overflow:hidden}
 .vwma-screen{position:relative;overflow:hidden;background:var(--vw-raise);aspect-ratio:var(--ratio);width:min(100cqw,100cqh * var(--ratio))}
 .vwma-screen svg{display:block;width:100%;height:100%;fill:var(--vw-ink)}
 .vwma-screen .ground{fill:var(--vw-line)}.vwma-screen .near{fill:var(--vw-panel)}.vwma-screen .cut{fill:var(--vw-raise)}
@@ -51,6 +56,21 @@ const CSS = `
 .vwma-monitor-bar b{font:500 12px var(--vw-mono);color:var(--vw-web)}
 .vwma-monitor-bar span{flex:1;font-size:12px;color:var(--vw-mute);overflow-wrap:anywhere}
 .vwma-monitor-bar .vw-btn{padding:6px 8px}
+.vwma .vwma-text{font:14px/1.55 var(--vw-sans);padding:8px 16px 32px;overflow-wrap:anywhere}
+.vwma .vwma-text h4{font:600 12px/1.5 var(--vw-sans)}
+.vwma-text .shot[aria-current=true]{border:0;border-radius:6px;background:color-mix(in srgb,var(--vw-web) 9%,transparent)}
+.vwma .vwma-stat{padding:8px 16px;color:var(--vw-mute)}
+.vwma-split:focus-visible{outline:0;background:var(--vw-raise)}
+.vwma-desk .vwma-beats{min-height:96px;max-height:40dvh;margin-top:8px;line-height:1.5}
+.vwma-desk .vwma-tools{gap:4px;margin-top:8px}
+.vwma-desk .vwma-tools .vw-btn{padding:7px 8px}
+.vwma-desk .vwma-sec>h3{margin-bottom:6px}
+.vwma .vwma-strip{gap:8px;grid-auto-columns:minmax(72px,min(var(--fw),118px))}
+.vwma .vwma-frame .cap{font-size:11px}
+.vwma .vwma-ruler{margin-top:8px}
+.vwma-sheet .vwma-ratios{gap:2px}
+.vwma .vwma-sheet .vwma-ratio{min-width:0;padding-inline:0}
+.vwma .vwma-sheet .vwma-ratio span{font-size:10px}
 @media(max-width:1110px){
  .vwma-main{display:block;overflow:auto}.vwma-main>.vwma-split{display:none}
  .vwma-page{height:calc(100dvh - 120px);min-height:640px;grid-template-columns:clamp(300px,var(--sheet,38vw),42vw) 10px minmax(0,1fr)}
@@ -59,7 +79,10 @@ const CSS = `
 @media(max-width:760px){
  .vwma-page{display:flex;flex-direction:column;height:auto;overflow:visible}.vwma-split{display:none}
  .vwma-sheet,.vwma-desk{overflow:visible;padding:16px}.vwma-desk{order:-1}
- .vwma-top{padding:6px 10px;gap:4px;max-height:40dvh;overflow:auto}.vwma-brand,.vwma-top>.vwma-grow{display:none}
+ .vwma-top{padding:8px;gap:4px;max-height:30dvh;overflow:auto;justify-content:center}
+ .vwma-top .vwma-take{order:2;flex-basis:100%;justify-content:center}
+ .vwma .vwma-desk{padding:12px}
+ .vwma .vwma-stage{height:clamp(120px,20dvh,180px)}.vwma-brand,.vwma-top>.vwma-grow{display:none}
  .vwma-top .vw-btn,.vwma-top .vwma-seg button{padding:7px;font-size:12px}
  .vwma-ruler .tc:not(.start,.end){display:none}
 }

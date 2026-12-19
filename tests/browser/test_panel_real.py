@@ -154,6 +154,7 @@ def test_the_app_opens_on_one_screen_with_the_scene_as_a_sentence(page):
     page.wait_for_selector(".vwm-pop li")
     assert page.locator(".vwm-pop .hd").inner_text().lower() == "place"
     assert "The web's pick" in page.locator(".vwm-pop .note").inner_text()
+    assert page.locator(".vwm-pop input").input_value() == page.locator(".vwm-pop li.on .t").inner_text()
     place = page.locator(".vwm-pop li:not(.on):not(.x) .t").first.inner_text()
     shot(page, "3-picker")
     page.locator(".vwm-pop li:not(.on):not(.x) .t").first.dispatch_event("mousedown")
